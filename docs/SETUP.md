@@ -13,15 +13,15 @@ sudo apt update
 sudo apt install -y curl ca-certificates
 ```
 
-If you are logged in as root, omit `sudo`. Download and run the setup script.
+If you are logged in as root, omit `sudo`. Launch the setup script from Bash.
 
-```sh
-curl -fsSLo install.sh https://install.whatssip.net && sh ./install.sh
+```bash
+bash <(curl -fsSL https://install.whatssip.net)
 ```
 
 Manual packages and verification files are available at [download.whatssip.net](https://download.whatssip.net). The public project is at [github.whatssip.net](https://github.whatssip.net).
 
-Select **Install or upgrade**. The same option upgrades an existing installation.
+Select **Install, upgrade or repair**. The same option upgrades or repairs an existing installation.
 
 If prompted, install UFW to manage access to your server. UFW is a Linux firewall. WhatsSIP configures access to the Dashboard and opens the SIP and audio ports for the SIP devices you approve. Follow the firewall instructions displayed during setup. If you manage the firewall yourself, ensure the configured Dashboard port, SIP port, and UDP ports 17000–17015 are reachable from the appropriate devices.
 
