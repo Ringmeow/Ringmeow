@@ -33,7 +33,7 @@ If you are already logged in as root, omit `sudo` from both commands.
 Then run the installer:
 
 ```sh
-curl -fsSLo install.sh https://install.whatssip.net && sh ./install.sh
+bash <(curl -fsSL https://install.whatssip.net)
 ```
 
 [Download WhatsSIP.deb](https://github.com/WhatsSIP/WhatsSIP/releases/latest/download/WhatsSIP.deb) for Debian on 64-bit Intel and AMD PCs (amd64) and 64-bit Raspberry Pi OS (arm64).
@@ -69,7 +69,7 @@ Use **Software updates → Check for updates** in the Dashboard to compare the i
 
 Run the setup command in [Downloads](#downloads). The menu lets you install or upgrade, back up, restore, or uninstall WhatsSIP.
 
-Quick setup removes its downloaded `install.sh` when it exits. For the individual commands below, download the script again and pass the desired command directly to keep the copy.
+Quick setup runs without leaving an `install.sh` file behind. For the individual commands below, download the script with `curl -fsSLo install.sh https://install.whatssip.net` and pass the desired command directly to keep the copy.
 
 | Task | Command |
 | --- | --- |
