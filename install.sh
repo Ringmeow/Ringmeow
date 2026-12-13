@@ -379,166 +379,7 @@ while [ "$#" -eq 0 ]; do
   esac
 done
 
-case "${1:-}" in
-  install)
-    [ "$#" -le 2 ] || usage
-    if ! architecture=$(dpkg --print-architecture 2>/dev/null); then
-      printf 'This installer requires a Debian-based Linux system.\n' >&2
-      exit 1
-    fi
-    case "$architecture" in
-      amd64|arm64) asset=WhatsSIP.deb ;;
-      *)
-        printf 'WhatsSIP supports amd64 and arm64 Debian-based Linux. This system reports %s.\n' "$architecture" >&2
-        if [ "$architecture" = armhf ]; then
-          printf 'On a compatible Raspberry Pi, use 64-bit Raspberry Pi OS.\n' >&2
-        fi
-        exit 1
-        ;;
-    esac
-    if [ "$#" -eq 2 ]; then
-      package=$2
-      if [ ! -f "$package" ]; then
-        printf 'Package not found: %s\n' "$package" >&2
-        exit 1
-      fi
-    else
-      command -v curl >/dev/null || { printf 'Install curl or provide a local Debian package.\n' >&2; exit 1; }
-      download_dir=$(mktemp -d)
-      package="$download_dir/WhatsSIP.deb"
-      releases=https://github.com/WhatsSIP/WhatsSIP/releases
-      latest=$(curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o /dev/null -w '%{url_effective}' "$releases/latest")
-      case "$latest" in
-        https://github.com/WhatsSIP/WhatsSIP/releases/tag/*)
-          releases=${latest%/tag/*}
-          tag=${latest#"$releases/tag/"}
-          ;;
-        *) printf 'Unexpected WhatsSIP release address.\n' >&2; exit 1 ;;
-      esac
-      case "$tag" in
-        ''|*[!a-zA-Z0-9._-]*) printf 'Could not identify the latest WhatsSIP release.\n' >&2; exit 1 ;;
-      esac
-      release="$releases/download/$tag"
-      request=$(date +%s)
-      curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o "$package" "$release/$asset?setup=$request"
-      checksum=$(curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 "$release/$asset.sha256?setup=$request")
-      printf '%s\n' "$checksum" | grep -Eq '^[0-9a-f]{64}$' || { printf 'Invalid package checksum.\n' >&2; exit 1; }
-      printf '%s  %s\n' "$checksum" "$package" | sha256sum -c -
-      chmod 0755 "$download_dir"
-      chmod 0644 "$package"
-    fi
-    package=$(realpath -- "$package")
-    case "$(dpkg-deb -f "$package" Package)" in
-      whatssip|whatssip-personal) ;;
-      *)
-        printf 'Expected a WhatsSIP Debian package.\n' >&2
-        exit 1
-        ;;
-    esac
-    package_id=$(dpkg-deb -f "$package" Package)
-    package_architecture=$(dpkg-deb -f "$package" Architecture)
-    if [ "$package_architecture" != all ] && [ "$package_architecture" != "$architecture" ]; then
-      printf 'This package is for %s. Download the WhatsSIP package for %s.\n' "$package_architecture" "$architecture" >&2
-      exit 1
-    fi
-    package_version=$(dpkg-deb -f "$package" Version)
-    installed_version=$(dpkg-query -W -f='${db:Status-Status} ${Version}' "$package_id" 2>/dev/null || true)
-    current_version=${installed_version#* }
-    if [ -n "$installed_version" ] && dpkg --compare-versions "$current_version" gt "$package_version"; then
-      printf 'Installed version %s is newer than %s; refusing to downgrade.\n' "$current_version" "$package_version" >&2
-      exit 1
-    fi
-    repair=false
-    if [ "$installed_version" = "installed $package_version" ] || { [ -n "$installed_version" ] && [ "$current_version" = "$package_version" ]; }; then
-      if [ -t 0 ]; then
-        printf 'WhatsSIP %s is already present. Repair by reinstalling? Calls may be interrupted. Back up your settings first. [y/N] ' "$package_version"
-        IFS= read -r choice || exit 0
-        case "$choice" in y|Y|yes|YES) repair=true ;; *) exit 0 ;; esac
-      fi
-    fi
-    if [ -t 0 ]; then check_ufw; fi
-    if [ "$repair" = true ]; then
-      run_as_root apt-get install -y --reinstall -- "$package"
-    else
-      run_as_root apt-get install -y -- "$package"
-    fi
-    printf 'WhatsSIP %s package installation completed.\n' "$package_version"
-    if run_as_root systemctl is-active --quiet whatssip.service; then
-      printf 'Health check: WhatsSIP service is running.\n'
-    else
-      printf 'Health check: WhatsSIP service is not running. Check sudo systemctl status whatssip.\n' >&2
-    fi
-    if [ -t 0 ]; then offer_fail2ban; offer_os_maintenance; fi
-    printf '\n'
-    dashboard=$(run_as_root python3 -c 'import json; p=json.load(open("/run/whatssip/connection.json")); ip=p.get("adminLan"); print("https://%s:%d/" % (ip, p["webPort"]) if ip else "http://127.0.0.1:%d/" % p["webPort"])' 2>/dev/null || true)
-    case "$dashboard" in
-      https://*)
-        printf 'Open your WhatsSIP Dashboard in a browser on a device that can reach this server.\n'
-        printf '  %s\n' "$dashboard"
-        ;;
-      http://*)
-        printf 'Open your WhatsSIP Dashboard in a browser on this server.\n'
-        printf '  %s\n' "$dashboard"
-        ;;
-      *)
-        printf 'Could not read the Dashboard address. Check the service with: sudo systemctl status whatssip\n'
-        ;;
-    esac
-    if [ -t 0 ] && [ -x /usr/sbin/ufw ]; then
-      case "$(run_as_root env LC_ALL=C ufw status 2>/dev/null || true)" in
-        'Status: inactive'*)
-          printf '\nUFW is a firewall that controls which incoming connections the server accepts.\n'
-          printf 'WhatsSIP saves a rule for its Dashboard port. If you connect over SSH, allow your SSH port before enabling UFW.\n'
-          printf 'When you are ready to enable UFW, run this from the server console.\n'
-          printf '  sudo ufw enable\n'
-          ;;
-      esac
-    fi
-    if run_as_root test -s /var/lib/whatssip/secrets/admin-password; then
-      printf 'For a new installation, read the initial admin password on the server with:\n'
-      printf '  sudo cat /var/lib/whatssip/secrets/admin-password\n'
-    fi
-    ;;
-  uninstall)
-    operation=remove
-    case "${2:-}" in
-      '') [ "$#" -eq 1 ] || usage ;;
-      --backup)
-        [ "$#" -eq 3 ] || usage
-        sh "$0" backup "$3"
-        ;;
-      --purge)
-        [ "$#" -eq 2 ] || usage
-        printf 'Permanently delete WhatsSIP settings and linked-account data? Type yes to continue: '
-        read -r confirmation
-        if [ "$confirmation" != yes ]; then
-          printf 'Uninstall cancelled.\n'
-          exit 1
-        fi
-        if [ -L /var/lib/whatssip ]; then
-          printf 'Refusing to purge a symbolic link at /var/lib/whatssip.\n' >&2
-          exit 1
-        fi
-        operation=purge
-        ;;
-      *) usage ;;
-    esac
-    for package in whatssip whatssip-personal; do
-      status=$(dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null || true)
-      case "$status:$operation" in
-        installed:*|unpacked:*|half-installed:*|half-configured:*|config-files:purge)
-          run_as_root apt-get "$operation" -y -- "$package"
-          ;;
-      esac
-    done
-    if [ "$operation" = purge ]; then
-      run_as_root rm -rf --one-file-system -- /var/lib/whatssip
-      printf 'WhatsSIP and its local data were removed.\n'
-    else
-      printf 'WhatsSIP was removed. Data is kept in /var/lib/whatssip.\n'
-    fi
-    ;;
-  backup|restore)
+backup_restore() {
     if [ "$1" = backup ]; then
       [ "$#" -eq 2 ] || usage
     else
@@ -690,6 +531,169 @@ except (ValueError, OSError, URLError, EOFError) as error:
     sys.exit(str(error))
 PYTHON
 )" "$@"
+}
+
+case "${1:-}" in
+  install)
+    [ "$#" -le 2 ] || usage
+    if ! architecture=$(dpkg --print-architecture 2>/dev/null); then
+      printf 'This installer requires a Debian-based Linux system.\n' >&2
+      exit 1
+    fi
+    case "$architecture" in
+      amd64|arm64) asset=WhatsSIP.deb ;;
+      *)
+        printf 'WhatsSIP supports amd64 and arm64 Debian-based Linux. This system reports %s.\n' "$architecture" >&2
+        if [ "$architecture" = armhf ]; then
+          printf 'On a compatible Raspberry Pi, use 64-bit Raspberry Pi OS.\n' >&2
+        fi
+        exit 1
+        ;;
+    esac
+    if [ "$#" -eq 2 ]; then
+      package=$2
+      if [ ! -f "$package" ]; then
+        printf 'Package not found: %s\n' "$package" >&2
+        exit 1
+      fi
+    else
+      command -v curl >/dev/null || { printf 'Install curl or provide a local Debian package.\n' >&2; exit 1; }
+      download_dir=$(mktemp -d)
+      package="$download_dir/WhatsSIP.deb"
+      releases=https://github.com/WhatsSIP/WhatsSIP/releases
+      latest=$(curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o /dev/null -w '%{url_effective}' "$releases/latest")
+      case "$latest" in
+        https://github.com/WhatsSIP/WhatsSIP/releases/tag/*)
+          releases=${latest%/tag/*}
+          tag=${latest#"$releases/tag/"}
+          ;;
+        *) printf 'Unexpected WhatsSIP release address.\n' >&2; exit 1 ;;
+      esac
+      case "$tag" in
+        ''|*[!a-zA-Z0-9._-]*) printf 'Could not identify the latest WhatsSIP release.\n' >&2; exit 1 ;;
+      esac
+      release="$releases/download/$tag"
+      request=$(date +%s)
+      curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o "$package" "$release/$asset?setup=$request"
+      checksum=$(curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 "$release/$asset.sha256?setup=$request")
+      printf '%s\n' "$checksum" | grep -Eq '^[0-9a-f]{64}$' || { printf 'Invalid package checksum.\n' >&2; exit 1; }
+      printf '%s  %s\n' "$checksum" "$package" | sha256sum -c -
+      chmod 0755 "$download_dir"
+      chmod 0644 "$package"
+    fi
+    package=$(realpath -- "$package")
+    case "$(dpkg-deb -f "$package" Package)" in
+      whatssip|whatssip-personal) ;;
+      *)
+        printf 'Expected a WhatsSIP Debian package.\n' >&2
+        exit 1
+        ;;
+    esac
+    package_id=$(dpkg-deb -f "$package" Package)
+    package_architecture=$(dpkg-deb -f "$package" Architecture)
+    if [ "$package_architecture" != all ] && [ "$package_architecture" != "$architecture" ]; then
+      printf 'This package is for %s. Download the WhatsSIP package for %s.\n' "$package_architecture" "$architecture" >&2
+      exit 1
+    fi
+    package_version=$(dpkg-deb -f "$package" Version)
+    installed_version=$(dpkg-query -W -f='${db:Status-Status} ${Version}' "$package_id" 2>/dev/null || true)
+    current_version=${installed_version#* }
+    if [ -n "$installed_version" ] && dpkg --compare-versions "$current_version" gt "$package_version"; then
+      printf 'Installed version %s is newer than %s; refusing to downgrade.\n' "$current_version" "$package_version" >&2
+      exit 1
+    fi
+    repair=false
+    if [ "$installed_version" = "installed $package_version" ] || { [ -n "$installed_version" ] && [ "$current_version" = "$package_version" ]; }; then
+      if [ -t 0 ]; then
+        printf 'WhatsSIP %s is already present. Repair by reinstalling? Calls may be interrupted. Back up your settings first. [y/N] ' "$package_version"
+        IFS= read -r choice || exit 0
+        case "$choice" in y|Y|yes|YES) repair=true ;; *) exit 0 ;; esac
+      fi
+    fi
+    if [ -t 0 ]; then check_ufw; fi
+    if [ "$repair" = true ]; then
+      run_as_root apt-get install -y --reinstall -- "$package"
+    else
+      run_as_root apt-get install -y -- "$package"
+    fi
+    printf 'WhatsSIP %s package installation completed.\n' "$package_version"
+    if run_as_root systemctl is-active --quiet whatssip.service; then
+      printf 'Health check: WhatsSIP service is running.\n'
+    else
+      printf 'Health check: WhatsSIP service is not running. Check sudo systemctl status whatssip.\n' >&2
+    fi
+    if [ -t 0 ]; then offer_fail2ban; offer_os_maintenance; fi
+    printf '\n'
+    dashboard=$(run_as_root python3 -c 'import json; p=json.load(open("/run/whatssip/connection.json")); ip=p.get("adminLan"); print("https://%s:%d/" % (ip, p["webPort"]) if ip else "http://127.0.0.1:%d/" % p["webPort"])' 2>/dev/null || true)
+    case "$dashboard" in
+      https://*)
+        printf 'Open your WhatsSIP Dashboard in a browser on a device that can reach this server.\n'
+        printf '  %s\n' "$dashboard"
+        ;;
+      http://*)
+        printf 'Open your WhatsSIP Dashboard in a browser on this server.\n'
+        printf '  %s\n' "$dashboard"
+        ;;
+      *)
+        printf 'Could not read the Dashboard address. Check the service with: sudo systemctl status whatssip\n'
+        ;;
+    esac
+    if [ -t 0 ] && [ -x /usr/sbin/ufw ]; then
+      case "$(run_as_root env LC_ALL=C ufw status 2>/dev/null || true)" in
+        'Status: inactive'*)
+          printf '\nUFW is a firewall that controls which incoming connections the server accepts.\n'
+          printf 'WhatsSIP saves a rule for its Dashboard port. If you connect over SSH, allow your SSH port before enabling UFW.\n'
+          printf 'When you are ready to enable UFW, run this from the server console.\n'
+          printf '  sudo ufw enable\n'
+          ;;
+      esac
+    fi
+    if run_as_root test -s /var/lib/whatssip/secrets/admin-password; then
+      printf 'For a new installation, read the initial admin password on the server with:\n'
+      printf '  sudo cat /var/lib/whatssip/secrets/admin-password\n'
+    fi
+    ;;
+  uninstall)
+    operation=remove
+    case "${2:-}" in
+      '') [ "$#" -eq 1 ] || usage ;;
+      --backup)
+        [ "$#" -eq 3 ] || usage
+        backup_restore backup "$3"
+        ;;
+      --purge)
+        [ "$#" -eq 2 ] || usage
+        printf 'Permanently delete WhatsSIP settings and linked-account data? Type yes to continue: '
+        read -r confirmation
+        if [ "$confirmation" != yes ]; then
+          printf 'Uninstall cancelled.\n'
+          exit 1
+        fi
+        if [ -L /var/lib/whatssip ]; then
+          printf 'Refusing to purge a symbolic link at /var/lib/whatssip.\n' >&2
+          exit 1
+        fi
+        operation=purge
+        ;;
+      *) usage ;;
+    esac
+    for package in whatssip whatssip-personal; do
+      status=$(dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null || true)
+      case "$status:$operation" in
+        installed:*|unpacked:*|half-installed:*|half-configured:*|config-files:purge)
+          run_as_root apt-get "$operation" -y -- "$package"
+          ;;
+      esac
+    done
+    if [ "$operation" = purge ]; then
+      run_as_root rm -rf --one-file-system -- /var/lib/whatssip
+      printf 'WhatsSIP and its local data were removed.\n'
+    else
+      printf 'WhatsSIP was removed. Data is kept in /var/lib/whatssip.\n'
+    fi
+    ;;
+  backup|restore)
+    backup_restore "$@"
     ;;
   *) usage ;;
 esac
