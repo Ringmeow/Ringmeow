@@ -47,7 +47,7 @@ func TestOverviewReflectsLinkedAccountsAndDND(t *testing.T) {
 	if !strings.Contains(html, `<footer class="detail sidebar-footer"><span>WhatsSIP v0.1.50-1</span><span>© WhatsSIP.net</span></footer></aside>`) {
 		t.Fatal("sidebar footer missing or in wrong order")
 	}
-	for _, part := range []string{`data-initial-view="updates"`, `data-dashboard-view="overview"`, `data-dashboard-view="system"`, `data-dashboard-view="about"`, `© WhatsSIP.net · Free and open source · GPL-3.0`, `data-dashboard-view="updates"`, `data-dashboard-view="backup"`, `data-dashboard-view="sip-setup"`, `1 linked account`, `SIP server 192.168.50.10:5060`, `docs/SETUP.md#6-configure-a-desk-phone-or-softphone`, `action="/restore"`, `action="/backup"`} {
+	for _, part := range []string{`data-initial-view="updates"`, `data-dashboard-view="overview"`, `data-dashboard-view="system"`, `data-dashboard-view="about"`, `<dt>Copyright</dt><dd>© WhatsSIP.net</dd>`, `<dt>Licence</dt><dd>Free and open source · GPL-3.0</dd>`, `data-dashboard-view="updates"`, `data-dashboard-view="backup"`, `data-dashboard-view="sip-setup"`, `1 linked account`, `SIP server 192.168.50.10:5060`, `docs/SETUP.md#6-configure-a-desk-phone-or-softphone`, `action="/restore"`, `action="/backup"`} {
 		if !strings.Contains(html, part) {
 			t.Errorf("missing %s", part)
 		}
