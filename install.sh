@@ -6,7 +6,7 @@ cleanup() {
   # This private staging directory is created by this process. User-supplied
   # packages and the invoking script are never owned by the cleanup routine.
   if [ -n "$download_dir" ]; then
-    rm -f -- "$download_dir/WhatsSIP.deb" "$download_dir/bundle" "$download_dir/gh" "$download_dir/gh.tar.gz"
+    rm -f -- "$download_dir/WhatsSIP.deb" "$download_dir/bundle.json" "$download_dir/gh" "$download_dir/gh.tar.gz"
     rmdir -- "$download_dir" || :
   fi
 }
@@ -26,7 +26,7 @@ verify_release() {
     tar -xzOf "$download_dir/gh.tar.gz" "$archive/bin/gh" > "$verifier"
     chmod 0700 "$verifier"
   fi
-  GH_PROMPT_DISABLED=1 "$verifier" attestation verify "$package" --bundle "$download_dir/bundle" \
+  GH_PROMPT_DISABLED=1 "$verifier" attestation verify "$package" --bundle "$download_dir/bundle.json" \
     --repo WhatsSIP/WhatsSIP --source-ref refs/heads/main --deny-self-hosted-runners \
     --cert-identity https://github.com/WhatsSIP/WhatsSIP/.github/workflows/unix-installers.yml@refs/heads/main
   test "$(dpkg-deb -f "$package" Version)" = "${tag#v}"
@@ -601,7 +601,7 @@ case "${1:-}" in
       checksum=$(curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 "$release/$asset.sha256?setup=$request")
       printf '%s\n' "$checksum" | grep -Eq '^[0-9a-f]{64}$' || { printf 'Invalid package checksum.\n' >&2; exit 1; }
       printf '%s  %s\n' "$checksum" "$package" | sha256sum -c -
-      curl -q --proto '=https' --proto-redir '=https' -fsSL --retry 3 --max-filesize 2097152 -o "$download_dir/bundle" "$release/$asset.sigstore.json"
+      curl -q --proto '=https' --proto-redir '=https' -fsSL --retry 3 --max-filesize 2097152 -o "$download_dir/bundle.json" "$release/$asset.sigstore.json"
       verify_release
       chmod 0755 "$download_dir"
       chmod 0644 "$package"
