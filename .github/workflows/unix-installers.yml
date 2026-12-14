@@ -446,7 +446,7 @@ jobs:
           package_version = subprocess.check_output(["dpkg-query", "-W", "-f=${Version}", "whatssip"]).strip()
           import html
           assert "WhatsSIP v" + package_version.decode() in html.unescape(page.decode())
-          assert page.count("© WhatsSIP.net".encode()) == 2
+          assert page.count("© WhatsSIP.net".encode()) == 1
           assert b"Upgrade from file" in page
           assert b"Check for updates" in page
           assert f"SIP server {status['adminLan']}:{status['sipPort']}".encode() in page

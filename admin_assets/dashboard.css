@@ -384,15 +384,19 @@ html.christmas { background: #f5f7f2; --accent: #176044; --muted: #53685d; }
 .state[data-state="Disabled"]:before { background: #b65750; }
 
 /* About: readable spacing without changing the shared dashboard theme. */
-#about { padding: clamp(20px, 3vw, 32px); }
-#about > .brand-image { margin-bottom: 20px; }
-#about > p { margin: 0 0 12px; line-height: 1.6; overflow-wrap: anywhere; }
-#system h2, #about h2 { margin-bottom: 16px; }
-#system h2:not(:first-child), #about h2 { margin-top: 24px; }
-.about-info { display: grid; grid-template-columns: auto 1fr; gap: 12px 20px; }
-.about-info dd { margin: 0; overflow-wrap: anywhere; }
-.about-links { display: flex; gap: 12px 20px; flex-wrap: wrap; }
-.about-links p { margin: 0; }
+#system h2 { margin-bottom: 16px; }
+#system h2:not(:first-child) { margin-top: 24px; }
+.dashboard-main:has(#about:not([hidden])) .intro { display: none; }
+#about .brand-image { display: block; width: min(100%,420px); height: auto; margin: 24px auto; }
+.dashboard-sidebar a[href="#help"] span { border: 1px solid currentColor; border-radius: 50%; line-height: 19px; font-size: .9rem; }
+#help > p, #guide-security, #backup form > button, #backup .section-head { margin-top: 18px; }
+#backup form > button { min-height: 44px; width: min(100%, 20rem); }
+#guide-title { margin: 8px 0 12px; }
+#guide-help { line-height: 1.6; margin-bottom: 18px; }
+#setup-guide .guide-actions { margin-top: 22px; gap: 12px; }
+@media (max-width: 560px) {
+  #setup-guide .guide-actions > button { flex: 1 1 44%; }
+}
 #sip-setup form[action="/sip-devices"] > button { margin-top: 16px; }
 #about > p.detail:last-child { margin: 22px 0 0; padding-top: 16px; border-top: 1px solid var(--line); }
 .setup-guide { border-top: 4px solid var(--accent, #14754e); }

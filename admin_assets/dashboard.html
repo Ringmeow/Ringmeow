@@ -123,23 +123,8 @@
       <h2>Maintenance</h2>
       {{if .CanRestart}}<p class="detail">Restarting WhatsSIP ends active calls and requires you to sign in again.</p><form id="restart-form" action="/restart" method="post"><input type="hidden" name="token" value="{{.FormToken}}"><button class="logout">Restart WhatsSIP</button></form>{{else}}<p class="detail">Restart is not available on this installation.</p>{{end}}
     </section>
-    <section class="panel settings-view" id="about" data-dashboard-view="about" data-title="About WhatsSIP" data-description="Version, documentation and project information.">
+    <section class="panel settings-view" id="about" data-dashboard-view="about" data-title="About WhatsSIP" data-description="">
       <img class="brand-image" src="/whatssip-logo.svg" alt="WhatsSIP" width="420" height="112">
-      <p>Bridge WhatsApp voice calls to SIP telephone devices.</p>
-      <dl class="about-info">
-        <dt>Version</dt><dd><strong>{{.Version}}</strong></dd>
-        <dt>Copyright</dt><dd>© WhatsSIP.net</dd>
-        <dt>Licence</dt><dd>Free and open source · GPL-3.0</dd>
-      </dl>
-      <h2>Project resources</h2>
-      <div class="about-links">
-      <p><a href="https://github.com/WhatsSIP/WhatsSIP" target="_blank" rel="noopener noreferrer">GitHub repository</a></p>
-      <p><a href="https://github.com/WhatsSIP/WhatsSIP/blob/main/docs/SETUP.md" target="_blank" rel="noopener noreferrer">Documentation</a></p>
-      <p><a href="https://github.com/WhatsSIP/WhatsSIP/releases" target="_blank" rel="noopener noreferrer">Release notes</a></p>
-      <p><a href="https://github.com/WhatsSIP/WhatsSIP/issues" target="_blank" rel="noopener noreferrer">Report a bug or request a feature</a></p>
-      <p><a href="https://github.com/WhatsSIP/WhatsSIP/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">Licence</a></p>
-      </div>
-      <p class="detail">WhatsSIP is an independent project and is not affiliated with or endorsed by WhatsApp or Meta.</p>
     </section>
     <section class="panel settings-view" id="callers" data-dashboard-view="callers" data-title="Call forwarding" data-description="Choose who can ring your phones.">
       <div class="section-head"><div><h2>Call forwarding</h2><p>The global block list takes priority for every account. Individual account rules can be set under WhatsApp accounts. For group calls, rules apply to the person who starts the call.</p></div></div>
