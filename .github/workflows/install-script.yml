@@ -73,7 +73,7 @@ jobs:
             if [ "$(git rev-parse 'FETCH_HEAD^{tree}')" = "$tree" ]; then
               exit 0
             fi
-            test "$(git rev-parse FETCH_HEAD)" = 1e129eed3dbee6460cf8e3b0c05f6e1b3d3c06b0 || {
+            test "$(git rev-parse FETCH_HEAD)" = d1511a2d373239b0a809dfae9737ae3a4226c4a8 || {
               echo "Review live installer changes before replacing it." >&2
               exit 1
             }

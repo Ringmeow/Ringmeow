@@ -26,9 +26,14 @@ verify_release() {
     tar -xzOf "$download_dir/gh.tar.gz" "$archive/bin/gh" > "$verifier"
     chmod 0700 "$verifier"
   fi
-  GH_PROMPT_DISABLED=1 "$verifier" attestation verify "$package" --bundle "$download_dir/bundle.json" \
+  if verification_output=$(GH_PROMPT_DISABLED=1 "$verifier" attestation verify "$package" --bundle "$download_dir/bundle.json" \
     --repo WhatsSIP/WhatsSIP --source-ref refs/heads/main --deny-self-hosted-runners \
-    --cert-identity https://github.com/WhatsSIP/WhatsSIP/.github/workflows/unix-installers.yml@refs/heads/main
+    --cert-identity https://github.com/WhatsSIP/WhatsSIP/.github/workflows/unix-installers.yml@refs/heads/main 2>&1); then
+    printf 'Checking package authenticity... PASSED\n'
+  else
+    printf 'Checking package authenticity... FAILED\n%s\n' "$verification_output" >&2
+    exit 1
+  fi
   test "$(dpkg-deb -f "$package" Version)" = "${tag#v}"
   test "$(dpkg-deb -f "$package" Architecture)" = all
   test "$(dpkg-deb -f "$package" Package)" = whatssip
@@ -600,7 +605,12 @@ case "${1:-}" in
       curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o "$package" "$release/$asset?setup=$request"
       checksum=$(curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 "$release/$asset.sha256?setup=$request")
       printf '%s\n' "$checksum" | grep -Eq '^[0-9a-f]{64}$' || { printf 'Invalid package checksum.\n' >&2; exit 1; }
-      printf '%s  %s\n' "$checksum" "$package" | sha256sum -c -
+      if checksum_output=$(printf '%s  %s\n' "$checksum" "$package" | sha256sum -c - 2>&1); then
+        printf 'Checking package integrity...... PASSED\n'
+      else
+        printf 'Checking package integrity...... FAILED\n%s\n' "$checksum_output" >&2
+        exit 1
+      fi
       curl -q --proto '=https' --proto-redir '=https' -fsSL --retry 3 --max-filesize 2097152 -o "$download_dir/bundle.json" "$release/$asset.sigstore.json"
       verify_release
       chmod 0755 "$download_dir"
@@ -668,6 +678,11 @@ case "${1:-}" in
         'Status: inactive'*)
           printf '\nUFW is a firewall that controls which incoming connections the server accepts.\n'
           printf 'WhatsSIP saves a rule for its Dashboard port. If you connect over SSH, allow your SSH port before enabling UFW.\n'
+          printf 'For SSH on the default TCP port 22, run:\n'
+          printf '  sudo ufw allow 22/tcp\n'
+          printf 'If SSH uses a custom port, replace 22 with that port. Skip this rule if you do not use SSH.\n'
+          printf 'Review the saved rules before enabling UFW:\n'
+          printf '  sudo ufw show added\n'
           printf 'When you are ready to enable UFW, run this from the server console.\n'
           printf '  sudo ufw enable\n'
           ;;
