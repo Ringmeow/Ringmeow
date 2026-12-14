@@ -364,14 +364,14 @@ while [ "$#" -eq 0 ]; do
       ;;
     4)
       printf '\nUninstall WhatsSIP\n\n'
-      printf '  1) Keep settings\n  2) Back up, then uninstall\n  3) Delete settings and data\n  0) Back\n\n'
+      printf '  1) Keep settings and uninstall\n  2) Back up settings and uninstall\n  3) Delete everything and uninstall\n  0) Back\n\n'
       printf '© WhatsSIP.net\nChoose an option: '
       IFS= read -r choice || exit 0
       case "$choice" in
-        1) printf 'Uninstall WhatsSIP and keep settings? [y/N] '; IFS= read -r confirm || exit 0; case "$confirm" in y|Y|yes|YES) set -- uninstall ;; esac ;;
+        1) printf 'Keep settings and uninstall WhatsSIP? [y/N] '; IFS= read -r confirm || exit 0; case "$confirm" in y|Y|yes|YES) set -- uninstall ;; esac ;;
         2)
           file=$(backup_file) || exit 0
-          printf 'Back up and uninstall WhatsSIP? [y/N] '
+          printf 'Back up settings and uninstall WhatsSIP? [y/N] '
           IFS= read -r confirm || exit 0
           case "$confirm" in y|Y|yes|YES) set -- uninstall --backup "$file" ;; esac
           ;;
