@@ -266,7 +266,10 @@ fieldset { border-radius: 9px; }
 .dashboard-page .intro-aside { text-align: right; }
 .dashboard-page .intro-aside .version { display: block; }
 .callers summary .summary-action { grid-column: -2 / -1; }
-.callers summary:has(span:nth-child(4)) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto; }
+/* Same columns on every caller row so numbers line up whether or not the caller is Important. */
+@media (min-width: 721px) {
+  .callers summary, .callers summary:has(span:nth-child(4)) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 7.5em auto; }
+}
 @media (max-width: 720px) {
   .callers summary:has(span:nth-child(4)) { grid-template-columns: minmax(0, 1fr); }
   .callers summary .summary-action { grid-column: auto; }
