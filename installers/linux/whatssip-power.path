@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch for a WhatsSIP Dashboard request to shut down or restart the machine
+
+[Path]
+PathExists=/var/lib/whatssip-update-settings/power-request
+Unit=whatssip-power.service
+
+[Install]
+WantedBy=multi-user.target

@@ -379,6 +379,7 @@ jobs:
           wait "$blocker" || true
           sudo systemctl is-enabled whatssip.service
           systemctl is-enabled --quiet whatssip-update.timer
+          systemctl is-enabled --quiet whatssip-power.path
           sudo python3 -c 'import json; assert json.load(open("/var/lib/whatssip-update-settings/schedule.json")) == "03:00"'
           test "$(sudo stat -c '%u:%a' /var/lib/whatssip-call.lock)" = "0:644"
           sudo systemctl is-active whatssip.service

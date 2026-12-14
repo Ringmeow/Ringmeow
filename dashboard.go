@@ -131,6 +131,8 @@ type dashboardView struct {
 	Accounts              []accountStatus
 	CanAddAccount         bool
 	CanScheduleUpdates    bool
+	System                systemInfo
+	CanPower              bool
 	UpdateResult          string
 	AutomaticUpdates      bool
 	AutomaticUpdateTime   string
@@ -307,6 +309,8 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		view.UpdatesOpen = strings.HasPrefix(r.URL.Path, "/updates/")
 		if connection.localAdmin {
 			view.CanScheduleUpdates = true
+			view.System = readSystemInfo()
+			view.CanPower = powerAvailable()
 			view.GuidePending = passwords.snapshot().GuidePending
 			if _, err := os.Lstat("/var/lib/whatssip-update-settings/local-update"); err == nil {
 				view.UpdateResult = "Files pending verification or waiting for calls to finish."
@@ -1019,6 +1023,34 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		}
 		render(w, r, http.StatusAccepted, "Restarting WhatsSIP. Sign in again when the page returns.", false)
 		time.AfterFunc(400*time.Millisecond, p.restart)
+	})
+	mux.HandleFunc("POST /system/power", func(w http.ResponseWriter, r *http.Request) {
+		if !connection.localAdmin || !powerAvailable() {
+			render(w, r, http.StatusServiceUnavailable, "Shutting down or restarting the machine is not available here.", false)
+			return
+		}
+		action := r.PostForm.Get("action")
+		words := map[string]string{"shutdown": "SHUTDOWN", "reboot": "RESTART"}
+		word, ok := words[action]
+		if !ok {
+			render(w, r, http.StatusBadRequest, "Choose Shut down or Restart machine.", false)
+			return
+		}
+		if r.PostForm.Get("confirmation") != word {
+			render(w, r, http.StatusBadRequest, "Cancelled. Type "+word+" exactly to confirm.", false)
+			return
+		}
+		if err := powerRequest(action); err != nil {
+			log.Printf("WhatsSIP could not request machine %s: %v", action, err)
+			render(w, r, http.StatusInternalServerError, "The request could not be saved. Nothing was changed.", false)
+			return
+		}
+		log.Printf("WhatsSIP Dashboard requested machine %s", action)
+		message := "The machine is shutting down. Calls have ended. Turn it back on at the machine itself."
+		if action == "reboot" {
+			message = "The machine is restarting. Calls have ended. Sign in again when it is back, usually within a few minutes."
+		}
+		render(w, r, http.StatusAccepted, message, false)
 	})
 	mux.HandleFunc("POST /guide/finish", func(w http.ResponseWriter, r *http.Request) {
 		if !connection.localAdmin {

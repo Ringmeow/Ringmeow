@@ -122,8 +122,28 @@
       <p>WhatsApp: <strong>{{.Status.WhatsApp}}</strong></p>
       <p>SIP: <strong>{{.Status.SIP}}</strong></p>
       {{if .SIPAddress}}<p>SIP address: {{.SIPAddress}}</p>{{end}}
+      {{if .CanScheduleUpdates}}{{with .System}}<h2>System information</h2>
+      <dl class="system-info">
+        {{if .Hostname}}<dt>Host name</dt><dd>{{.Hostname}}</dd>{{end}}
+        {{if .OS}}<dt>Operating system</dt><dd>{{.OS}}</dd>{{end}}
+        {{if .Architecture}}<dt>Architecture</dt><dd>{{.Architecture}}</dd>{{end}}
+        {{if .Uptime}}<dt>Uptime</dt><dd>{{.Uptime}}</dd>{{end}}
+        {{if .CPULoad}}<dt>CPU load</dt><dd>{{.CPULoad}}</dd>{{end}}
+        {{if .Memory}}<dt>Memory</dt><dd>{{.Memory}}</dd>{{end}}
+        {{if .Storage}}<dt>Storage</dt><dd>{{.Storage}}</dd>{{end}}
+        {{if .Temperature}}<dt>Temperature</dt><dd>{{.Temperature}}</dd>{{end}}
+        {{if .Interface}}<dt>Network interface</dt><dd>{{.Interface}}</dd>{{end}}
+        {{if .IPAddress}}<dt>IP address</dt><dd>{{.IPAddress}}</dd>{{end}}
+        {{if .Gateway}}<dt>Gateway</dt><dd>{{.Gateway}}</dd>{{end}}
+      </dl>
+      <p class="detail">Values are read when this page loads. Reload the page to refresh them.</p>{{end}}{{end}}
       <h2>Maintenance</h2>
       {{if .CanRestart}}<p class="detail">Restarting WhatsSIP ends active calls and requires you to sign in again.</p><form id="restart-form" action="/restart" method="post"><input type="hidden" name="token" value="{{.FormToken}}"><button class="logout">Restart WhatsSIP</button></form>{{else}}<p class="detail">Restart is not available on this installation.</p>{{end}}
+    {{if .CanPower}}
+      <h2>Machine power</h2>
+      <p class="detail">Shutting down or restarting the machine ends all calls. After a shutdown, someone must turn the machine back on in person.</p>
+      <form class="power-form" action="/system/power" method="post"><input type="hidden" name="token" value="{{.FormToken}}"><input type="hidden" name="action" value="shutdown"><label>Type SHUTDOWN to shut down the machine <input name="confirmation" autocomplete="off" spellcheck="false" required pattern="SHUTDOWN"></label><button class="danger">Shut down</button></form>
+      <form class="power-form" action="/system/power" method="post"><input type="hidden" name="token" value="{{.FormToken}}"><input type="hidden" name="action" value="reboot"><label>Type RESTART to restart the machine <input name="confirmation" autocomplete="off" spellcheck="false" required pattern="RESTART"></label><button class="danger">Restart machine</button></form>{{end}}
     </section>
     <section class="panel settings-view" id="about" data-dashboard-view="about" data-title="About WhatsSIP" data-description="">
       <img class="brand-image" src="/whatssip-logo.svg" alt="WhatsSIP" width="420" height="112">

@@ -1,0 +1,15 @@
+#!/bin/sh
+# Runs as root when the Dashboard asks to shut down or restart the machine.
+# The request file sits in a directory the WhatsSIP service user can write,
+# so accept only a small regular file holding one of two exact words.
+set -eu
+request=/var/lib/whatssip-update-settings/power-request
+[ -f "$request" ] && [ ! -L "$request" ] || { rm -f -- "$request"; exit 0; }
+action=$(head -c 16 -- "$request" | tr -d '\n')
+# Remove the request first so it can never repeat after the restart.
+rm -f -- "$request"
+case "$action" in
+  shutdown) logger -t whatssip 'Dashboard requested machine shutdown'; exec systemctl poweroff ;;
+  reboot) logger -t whatssip 'Dashboard requested machine restart'; exec systemctl reboot ;;
+  *) logger -t whatssip "Ignored invalid machine power request"; exit 0 ;;
+esac
