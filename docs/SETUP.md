@@ -9,7 +9,7 @@ WhatsSIP can currently be installed inside Debian on Windows Subsystem for Linux
 
 1. Open **Windows PowerShell as Administrator** and run `wsl --install -d Debian`. Restart Windows if prompted, then open **Debian** from the Start menu. If Debian was not installed, run the installation command again.
 2. Create a Linux username and password when prompted. Inside Debian run `sudo apt update && sudo apt full-upgrade -y`.
-3. Check that `ps -p 1 -o comm=` prints `systemd`. Install the prerequisites with `sudo apt update && sudo apt install -y curl ca-certificates`.
+3. Check that `ps -p 1 -o comm=` prints `systemd`. If the prerequisites are missing, install them with `sudo apt install -y curl ca-certificates`.
 4. Run `bash <(curl -fsSL https://install.whatssip.net)` **inside Debian** and select the install option. Follow the prompts for UFW, Fail2Ban and updates. Before enabling UFW, check existing rules and allow SSH only if your setup requires it (`sudo ufw allow 22/tcp` for the default SSH port); then `sudo ufw enable` and `sudo ufw status`. Do not rely on unattended Linux reboots until Windows-side automatic recovery is working.
 5. On the **same Windows computer**, open `https://localhost:8443` and follow the Dashboard setup. The private WSL address displayed by the installer may not be reachable directly from Windows or LAN devices; localhost working does not establish SIP connectivity.
 6. For troubleshooting, run `hostname -I`, `sudo ss -lntp | grep 8443` and `sudo ufw status` inside Debian. In **PowerShell**, run `Test-NetConnection <WSL-IP> -Port 8443` using the actual Debian address from `hostname -I`. To restart the distribution in Windows PowerShell, use `wsl --terminate Debian` followed by `wsl -d Debian`. A Linux `sudo reboot` required manually reopening Debian during testing.
@@ -20,10 +20,15 @@ See the [Windows WSL overview and networking notes](../README.md#windows-and-win
 
 Use a 64-bit Debian PC, VM, Proxmox container, or Raspberry Pi running 64-bit Raspberry Pi OS. Your SIP device needs a network route to the WhatsSIP server, and the server needs internet access.
 
-On a minimal installation, install the download tools first.
+Before installing WhatsSIP, update the operating system (review planned changes first on existing or shared hosts):
 
 ```sh
-sudo apt update
+sudo apt update && sudo apt full-upgrade -y
+```
+
+Reboot if required. Install the download prerequisites only if missing:
+
+```sh
 sudo apt install -y curl ca-certificates
 ```
 
