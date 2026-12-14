@@ -184,6 +184,7 @@ function showDashboardView(hash, scroll = false) {
   if (!page) return;
   // The original form controls remain mounted, including any unsaved changes.
   for (const entry of pages.values()) entry.hidden = entry !== page;
+  renderGuide(page);
   // Form feedback belongs to the page that produced it, not every sidebar view.
   // Nested account anchors resolve to their containing settings page.
   for (const notice of document.querySelectorAll("[data-notice-view]")) {
@@ -219,7 +220,80 @@ document.addEventListener("click", event => {
 window.addEventListener("popstate", () => showDashboardView(location.hash, true));
 window.addEventListener("hashchange", () => showDashboardView(location.hash, true));
 document.documentElement.classList.add("dashboard-views");
-showDashboardView(location.hash, Boolean(location.hash));
+// The guide uses existing authenticated forms and never submits settings on Next.
+const guide = document.getElementById("setup-guide");
+const guideKey = "WhatsSIP.guide";
+const steps = [
+  ["security", "Protect your sign-in", "Use an authenticator app for two-step verification (MFA). Save your recovery codes, then sign in again to continue."],
+  ["connection", "Check your network", "Reserve the server address in your router. Review the ports below and save any changes before continuing. If the address changes, reopen the guide from the Dashboard."],
+  ["sip-setup", "Connect a SIP device", "Check the listening address and approve your phone or PBX below. Save changes before continuing. You can set up a dedicated account after pairing."],
+  ["pairing", "Link WhatsApp", "Choose Pair WhatsApp, then scan the QR code from Linked devices on your phone. You can cancel pairing or leave this for later."],
+  ["finish", "Finish setup", "Check linked accounts and SIP registration on the Dashboard. You can reopen this guide at any time under Finish setting up WhatsSIP."]
+];
+let step = guide ? steps.findIndex(([key]) => key === sessionStorage.getItem(guideKey)) : -1;
+function renderGuide(page) {
+  if (!guide) return;
+  pageRoot.querySelector(".intro").hidden = false;
+  guide.hidden = step < 0;
+  if (step < 0) return;
+  const [key,title,help] = steps[step];
+  const last = key === "finish";
+  const standalone = (last || key === "security") && page === pages.get("overview");
+  pageRoot.querySelector(".intro").hidden = standalone;
+  if (standalone) page.hidden = true;
+  document.getElementById("guide-title").textContent = title;
+  document.getElementById("guide-help").textContent = help;
+  document.getElementById("guide-progress").textContent = "Setup · Step " + (step+1) + " of " + steps.length;
+  document.getElementById("guide-security").hidden = key !== "security";
+  document.getElementById("guide-back").hidden = step === 0;
+  document.getElementById("guide-next").textContent = last ? "Finish" : "Next";
+  document.getElementById("guide-skip").hidden = last;
+  document.getElementById("guide-exit").hidden = last;
+  document.getElementById("guide-error").hidden = true;
+}
+function guideTarget() {
+  return "#" + (pages.has(steps[step]?.[0]) ? steps[step][0] : "overview");
+}
+async function moveGuide(to) {
+  const controls = guide.querySelectorAll("button");
+  controls.forEach(button => button.disabled = true);
+  try {
+    if (steps[step]?.[0] === "pairing") {
+      for (const form of document.querySelectorAll('#pairing form[action="/pair/cancel"]:not([hidden])')) {
+        if (form.elements.id.value !== sessionStorage.getItem("WhatsSIP.guidePair")) continue;
+        const response = await fetch(form.action, {method:"POST", body:new URLSearchParams(new FormData(form))});
+        if (!response.ok || !response.redirected || new URL(response.url).pathname !== "/") throw new Error();
+        form.hidden = true;
+      }
+    }
+    sessionStorage.removeItem("WhatsSIP.guidePair");
+    step = to >= steps.length ? -1 : to;
+    if (step < 0) sessionStorage.removeItem(guideKey);
+    else sessionStorage.setItem(guideKey, steps[step][0]);
+    history.replaceState(null, "", guideTarget());
+    showDashboardView(location.hash, true);
+    (step < 0 ? heading : document.getElementById("guide-title")).focus();
+  } catch {
+    document.getElementById("guide-error").hidden = false;
+  } finally {
+    controls.forEach(button => button.disabled = false);
+  }
+}
+if (guide) {
+  const start = document.getElementById("guide-start");
+  document.getElementById("pairing").addEventListener("submit", event => {
+    if (steps[step]?.[0] === "pairing" && event.target.matches('form[action="/pair"]')) {
+      sessionStorage.setItem("WhatsSIP.guidePair", event.target.elements.id.value);
+    }
+  });
+  start.hidden = false;
+  start.onclick = () => moveGuide(0);
+  document.getElementById("guide-next").onclick = () => moveGuide(step+1);
+  document.getElementById("guide-skip").onclick = () => moveGuide(step+1);
+  document.getElementById("guide-back").onclick = () => moveGuide(step-1);
+  document.getElementById("guide-exit").onclick = () => moveGuide(-1);
+}
+showDashboardView(step >= 0 && (!location.hash || location.hash === "#passwords") && pageRoot.dataset.initialView === "overview" ? guideTarget() : location.hash, Boolean(location.hash));
 
 document.addEventListener("reset", (event) => {
   if (event.target.matches(".callers .edit")) {

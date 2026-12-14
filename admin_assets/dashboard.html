@@ -39,6 +39,21 @@
     {{else if .NextAddress}}
     <section class="panel"><h1>Restarting WhatsSIP</h1><p>{{.Message}}</p><a class="button" href="{{.NextAddress}}">{{displayWebAddress .NextAddress}}</a></section>
     {{else}}
+    {{if .CanScheduleUpdates}}
+    <section class="panel setup-guide" id="setup-guide" aria-labelledby="guide-title" hidden>
+      <p class="detail" id="guide-progress"></p>
+      <h2 id="guide-title" tabindex="-1"></h2>
+      <p id="guide-help"></p>
+      <p id="guide-security"><a class="button" href="/mfa">Set up two-step verification</a></p>
+      <div class="guide-actions">
+        <button type="button" class="logout" id="guide-back">Back</button>
+        <button type="button" id="guide-next">Next</button>
+        <button type="button" class="logout" id="guide-skip">Skip for now</button>
+        <button type="button" class="logout" id="guide-exit">Go to Dashboard</button>
+      </div>
+      <p role="alert" id="guide-error" hidden>Could not confirm cancellation. Check the pairing status and try again.</p>
+    </section>
+    {{end}}
     <section class="intro">
       <div><h1 id="dashboard-heading">WhatsSIP dashboard</h1><p id="dashboard-description" class="detail">Everything you need to manage your WhatsApp calls.</p></div>
     </section>
@@ -58,6 +73,7 @@
       {{if .CanScheduleUpdates}}
       <details class="panel overview-panel" {{if not (linkedAccountCount .Accounts)}}open{{end}}>
         <summary>Finish setting up WhatsSIP</summary>
+        <button type="button" id="guide-start" hidden>Open setup guide</button>
         <ol>
           <li><a href="/mfa">Set up two-step verification</a> and save the recovery codes.</li>
           <li><a href="#connection">Check your server address and ports</a>. Reserve this address in your router or set a static address.</li>

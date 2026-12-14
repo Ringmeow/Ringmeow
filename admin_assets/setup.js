@@ -6,7 +6,14 @@
     const passwordView = document.querySelector("[data-linux-setup]");
     const restoreView = document.getElementById("setup-restore-view");
     const welcome = document.getElementById("setup-welcome");
+    // Navigation only. Never store passwords, setup tokens or authentication state here.
+    const guide = "WhatsSIP.guide";
+    if (params.has("signedout") || params.get("setup") === "restore") sessionStorage.removeItem(guide);
+    if (params.get("setup") === "complete" && sessionStorage.getItem(guide) === "creating") {
+      sessionStorage.setItem(guide, "security");
+    }
     if (welcome && passwordView) {
+      passwordView.querySelector("form").addEventListener("submit", () => sessionStorage.setItem(guide, "creating"));
       const flow = params.get("setup");
       const invalid = passwordView.querySelector('[role="status"]');
       welcome.hidden = !!invalid || flow === "new" || (flow === "restore" && !!restoreView);
