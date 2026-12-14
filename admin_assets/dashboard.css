@@ -388,6 +388,14 @@ html.christmas { background: #f5f7f2; --accent: #176044; --muted: #53685d; }
 #system h2:not(:first-child) { margin-top: 24px; }
 #about .brand-image { width: min(100%, 200px); height: auto; margin-bottom: 16px; }
 #about > p + p { margin-top: 8px; }
+.settings-view .inline-choice + button { margin-top: 10px; }
+#sip-walkthrough > p + p, #sip-walkthrough > h2 + p { margin-top: 10px; }
+#sip-walkthrough [data-slot="shared"], .sip-login [data-slot="login"], .sip-login label, .sip-login form > button { margin-top: 14px; }
+#restart-form, #connection form > button, .account-name-settings button, #updates .add > button { margin-top: 16px; }
+#updates > details { margin-top: 18px; }
+#updates > details[open] > p, .guide-actions + p.detail { margin-top: 12px; }
+.dnd-controls fieldset { padding-block: 12px; }
+.dnd-controls ~ .pair-actions, .overview-row.shared-line-setting { gap: 12px; }
 #help > p, #guide-security, #backup form > button, #backup .section-head { margin-top: 18px; }
 #backup form > button { min-height: 44px; width: min(100%, 20rem); }
 #guide-title { margin: 8px 0 12px; }
