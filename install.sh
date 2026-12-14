@@ -632,13 +632,14 @@ case "${1:-}" in
     fi
     package_version=$(dpkg-deb -f "$package" Version)
     installed_version=$(dpkg-query -W -f='${db:Status-Status} ${Version}' "$package_id" 2>/dev/null || true)
+    installed_status=${installed_version%% *}
     current_version=${installed_version#* }
-    if [ -n "$installed_version" ] && dpkg --compare-versions "$current_version" gt "$package_version"; then
+    if [ "$installed_status" = installed ] && dpkg --compare-versions "$current_version" gt "$package_version"; then
       printf 'Installed version %s is newer than %s; refusing to downgrade.\n' "$current_version" "$package_version" >&2
       exit 1
     fi
     repair=false
-    if [ "$installed_version" = "installed $package_version" ] || { [ -n "$installed_version" ] && [ "$current_version" = "$package_version" ]; }; then
+    if [ "$installed_status" = installed ] && [ "$current_version" = "$package_version" ]; then
       if [ -t 0 ]; then
         printf 'WhatsSIP %s is already present. Repair by reinstalling? Calls may be interrupted. Back up your settings first. [y/N] ' "$package_version"
         IFS= read -r choice || exit 0
