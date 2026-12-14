@@ -730,8 +730,15 @@ case "${1:-}" in
       printf 'WhatsSIP and its local data were removed.\n'
     else
       printf 'WhatsSIP has been uninstalled successfully.\n'
-      printf 'Your WhatsSIP settings and data have been preserved. Reinstall WhatsSIP to restore your setup.\n'
-    fi
+      printf 'Your WhatsSIP settings and data have been preserved.\\n'
+      printf 'Preserved locations (where present):\\n'
+      printf '  /var/lib/whatssip\\n'
+      printf '  /var/lib/whatssip-updater\\n'
+      printf '  /var/lib/whatssip-update-settings\\n'
+      printf '  /var/lib/whatssip-service-owner\\n'
+      printf '  /var/lib/whatssip-call.lock\\n'
+      printf '  /etc/whatssip/ (WhatsSIP configuration files)\\n'
+      printf '\\nReinstall WhatsSIP to restore your previous setup.\\n'
     ;;
   backup|restore)
     backup_restore "$@"
