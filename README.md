@@ -44,9 +44,9 @@ sudo apt install ./WhatsSIP.deb
 
 [Release notes, downloads and checksums](https://download.whatssip.net)
 
-## Windows 11 using WSL 2 (experimental — still in testing)
+## Windows and Windows Server using WSL 2 (experimental — still in testing)
 
-Windows users can try the same Debian package using Windows Subsystem for Linux (WSL 2). There is no native Windows installer. Installation and local Dashboard access have been demonstrated; SIP registration, calls, audio, firewall enforcement, background operation and automatic startup/recovery are not yet validated. Do not rely on this setup for production or emergency calls. Obtain permission before installing on a managed computer.
+Users of Windows and Windows Server versions supporting WSL 2 can try the same Debian package using Windows Subsystem for Linux (WSL 2). There is no native Windows installer. Testing so far has been on Windows 11; other Windows versions and Windows Server remain untested. WSL installation steps may vary by OS version; see Microsoft's installation guidance. Installation and local Dashboard access have been demonstrated; SIP registration, calls, audio, firewall enforcement, background operation and automatic startup/recovery are not yet validated. Do not rely on this setup for production or emergency calls. Obtain permission before installing on a managed computer.
 
 1. Open Windows PowerShell as Administrator and run:
 
@@ -150,7 +150,7 @@ Full uninstall also purges WhatsSIP’s local settings, data, and dedicated syst
 
 | Platform | Personal prototype |
 | --- | --- |
-| Windows 11 (WSL 2, Debian) | Experimental; installation and localhost Dashboard demonstrated. SIP and unattended operation still in testing. |
+| Windows / Windows Server (WSL 2, Debian) | Experimental; installation and localhost Dashboard demonstrated. SIP and unattended operation still in testing. |
 | Debian Linux (amd64 and arm64) | One universal `WhatsSIP.deb`. CI covers installation, Dashboard startup, encrypted backup and restore, firewall setup, and uninstall. Raspberry Pi hardware testing is pending. |
 
 ## Before you pair an account
