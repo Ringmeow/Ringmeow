@@ -678,6 +678,11 @@ case "${1:-}" in
         'Status: inactive'*)
           printf '\nUFW is a firewall that controls which incoming connections the server accepts.\n'
           printf 'WhatsSIP saves a rule for its Dashboard port. If you connect over SSH, allow your SSH port before enabling UFW.\n'
+          printf 'For SSH on the default TCP port 22, run:\n'
+          printf '  sudo ufw allow 22/tcp\n'
+          printf 'If SSH uses a custom port, replace 22 with that port. Skip this rule if you do not use SSH.\n'
+          printf 'Review the saved rules before enabling UFW:\n'
+          printf '  sudo ufw show added\n'
           printf 'When you are ready to enable UFW, run this from the server console.\n'
           printf '  sudo ufw enable\n'
           ;;
