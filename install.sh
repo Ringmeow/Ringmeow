@@ -729,7 +729,8 @@ case "${1:-}" in
       run_as_root rm -rf --one-file-system -- /var/lib/whatssip
       printf 'WhatsSIP and its local data were removed.\n'
     else
-      printf 'WhatsSIP was removed. Data is kept in /var/lib/whatssip.\n'
+      printf 'WhatsSIP has been uninstalled successfully.\n'
+      printf 'Your WhatsSIP settings and data have been preserved. Reinstall WhatsSIP to restore your setup.\n'
     fi
     ;;
   backup|restore)
