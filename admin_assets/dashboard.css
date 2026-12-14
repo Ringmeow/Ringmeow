@@ -421,3 +421,6 @@ html.christmas { background: #f5f7f2; --accent: #176044; --muted: #53685d; }
 #guide-start, #guide-dismiss { margin-top: 16px; }
 #setup-welcome p:has(.button) { margin: 12px 0 0; }
 #setup-welcome .button { width: 100%; display: flex; justify-content: center; text-align: center; }
+/* Keep sign-in and setup text clear of headings, and links clear of form buttons. */
+.sign-in h1 + p { margin-top: 10px; }
+.sign-in form + p { margin-top: 16px; }
