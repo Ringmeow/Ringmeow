@@ -704,7 +704,7 @@ case "${1:-}" in
       --purge)
         [ "$#" -eq 2 ] || usage
         printf 'Permanently delete WhatsSIP settings and linked-account data? Type DELETE to continue: '
-        IFS= read -r confirmation || { printf 'Uninstall cancelled.\\n'; exit 1; }
+        IFS= read -r confirmation || { printf 'Uninstall cancelled.\n'; exit 1; }
         if [ "$confirmation" != DELETE ]; then
           printf 'Uninstall cancelled.\n'
           exit 1
