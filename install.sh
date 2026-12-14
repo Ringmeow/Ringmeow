@@ -364,14 +364,14 @@ while [ "$#" -eq 0 ]; do
       ;;
     4)
       printf '\nUninstall WhatsSIP\n\n'
-      printf '  1) Keep settings and data\n  2) Back up, then uninstall\n  3) Delete settings and data\n  0) Back\n\n'
+      printf '  1) Keep settings and uninstall\n  2) Back up settings and uninstall\n  3) Delete everything and uninstall\n  0) Back\n\n'
       printf '© WhatsSIP.net\nChoose an option: '
       IFS= read -r choice || exit 0
       case "$choice" in
-        1) printf 'Uninstall WhatsSIP and keep settings? [y/N] '; IFS= read -r confirm || exit 0; case "$confirm" in y|Y|yes|YES) set -- uninstall ;; esac ;;
+        1) printf 'Keep settings and uninstall WhatsSIP? [y/N] '; IFS= read -r confirm || exit 0; case "$confirm" in y|Y|yes|YES) set -- uninstall ;; esac ;;
         2)
           file=$(backup_file) || exit 0
-          printf 'Back up and uninstall WhatsSIP? [y/N] '
+          printf 'Back up settings and uninstall WhatsSIP? [y/N] '
           IFS= read -r confirm || exit 0
           case "$confirm" in y|Y|yes|YES) set -- uninstall --backup "$file" ;; esac
           ;;
@@ -632,13 +632,14 @@ case "${1:-}" in
     fi
     package_version=$(dpkg-deb -f "$package" Version)
     installed_version=$(dpkg-query -W -f='${db:Status-Status} ${Version}' "$package_id" 2>/dev/null || true)
+    installed_status=${installed_version%% *}
     current_version=${installed_version#* }
-    if [ -n "$installed_version" ] && dpkg --compare-versions "$current_version" gt "$package_version"; then
+    if [ "$installed_status" = installed ] && dpkg --compare-versions "$current_version" gt "$package_version"; then
       printf 'Installed version %s is newer than %s; refusing to downgrade.\n' "$current_version" "$package_version" >&2
       exit 1
     fi
     repair=false
-    if [ "$installed_version" = "installed $package_version" ] || { [ -n "$installed_version" ] && [ "$current_version" = "$package_version" ]; }; then
+    if [ "$installed_status" = installed ] && [ "$current_version" = "$package_version" ]; then
       if [ -t 0 ]; then
         printf 'WhatsSIP %s is already present. Repair by reinstalling? Calls may be interrupted. Back up your settings first. [y/N] ' "$package_version"
         IFS= read -r choice || exit 0
@@ -703,9 +704,9 @@ case "${1:-}" in
         ;;
       --purge)
         [ "$#" -eq 2 ] || usage
-        printf 'Permanently delete WhatsSIP settings and linked-account data? Type yes to continue: '
-        read -r confirmation
-        if [ "$confirmation" != yes ]; then
+        printf 'Permanently delete WhatsSIP settings and linked-account data? Type DELETE to continue: '
+        IFS= read -r confirmation || { printf 'Uninstall cancelled.\n'; exit 1; }
+        if [ "$confirmation" != DELETE ]; then
           printf 'Uninstall cancelled.\n'
           exit 1
         fi
@@ -729,7 +730,15 @@ case "${1:-}" in
       run_as_root rm -rf --one-file-system -- /var/lib/whatssip
       printf 'WhatsSIP and its local data were removed.\n'
     else
-      printf 'WhatsSIP was removed. Data is kept in /var/lib/whatssip.\n'
+      printf 'WhatsSIP has been uninstalled successfully.\n'
+      printf 'Your WhatsSIP settings and data have been preserved.\n'
+      printf 'Preserved locations:\n'
+      for location in /var/lib/whatssip /var/lib/whatssip-updater /var/lib/whatssip-update-settings /var/lib/whatssip-service-owner /var/lib/whatssip-call.lock /etc/whatssip; do
+        if run_as_root test -e "$location"; then
+          printf '  %s\n' "$location"
+        fi
+      done
+      printf '\nReinstall WhatsSIP to restore your previous setup.\n'
     fi
     ;;
   backup|restore)

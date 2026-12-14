@@ -303,6 +303,7 @@ const guideKey = "WhatsSIP.guide";
 const steps = [
   ["security", "Protect your sign-in", "Use an authenticator app for two-step verification (MFA). Save your recovery codes, then sign in again to continue."],
   ["connection", "Check your network", "Reserve the server address in your router. Review the ports below and save any changes before continuing. If the address changes, reopen the guide from the Dashboard."],
+  ["outgoing", "Choose a dialling country", "Select your country and save below to dial national numbers, such as 07… for UK mobiles. If you skip this without selecting a country, use international numbers starting with + or 00. You can change this later in Outgoing calls."],
   ["sip-setup", "Connect a SIP device", "Follow the steps below to register a phone. Choose Skip for now to set it up later."],
   ["pairing", "Link WhatsApp", "Choose Pair WhatsApp, then scan the QR code from Linked devices on your phone. You can cancel pairing or leave this for later."],
   ["finish", "Finish setup", "Check linked accounts and SIP registration on the Dashboard. You can reopen this guide at any time under Help."]

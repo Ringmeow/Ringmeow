@@ -155,7 +155,7 @@ jobs:
               os.write(master, b"\n")
               wait_prompt(b"WhatsSIP", menu)
               os.write(master, b"4\n")
-              wait_prompt(b"Uninstall WhatsSIP", (b"1) Keep settings and data", b"0) Back"))
+              wait_prompt(b"Uninstall WhatsSIP", (b"1) Keep settings and uninstall", b"2) Back up settings and uninstall", b"3) Delete everything and uninstall", b"0) Back"))
               os.write(master, b"0\n")
               wait_prompt(b"WhatsSIP", menu)
               os.write(master, b"0\n")
@@ -251,7 +251,25 @@ jobs:
           test -s /var/lib/whatssip/state/session.db
           kill "$service_pid"
           wait "$service_pid" || true
-          printf 'yes\n' | sh install.sh uninstall --purge
+          sh install.sh install "$(realpath "$package")"
+          snapshot() {
+            sha256sum /var/lib/whatssip/secrets/session-key /etc/whatssip/whatssip.conf
+          }
+          before=$(snapshot)
+          for answer in yes delete '' ' DELETE' 'DELETE '; do
+            if printf '%s\n' "$answer" | sh install.sh uninstall --purge; then exit 1; fi
+            test "$(snapshot)" = "$before"
+            test "$(dpkg-query -W -f='${db:Status-Status}' whatssip)" = installed
+          done
+          if sh install.sh uninstall --purge </dev/null; then exit 1; fi
+          sh install.sh uninstall > /tmp/removal.log
+          grep -F 'Your WhatsSIP settings and data have been preserved.' /tmp/removal.log
+          for path in /var/lib/whatssip /var/lib/whatssip-updater /var/lib/whatssip-update-settings /var/lib/whatssip-service-owner /var/lib/whatssip-call.lock /etc/whatssip; do
+            if test -e "$path"; then grep -Fx "  $path" /tmp/removal.log; else ! grep -Fx "  $path" /tmp/removal.log || exit 1; fi
+          done
+          sh install.sh install "$(realpath "$package")"
+          test "$(snapshot)" = "$before"
+          printf 'DELETE\n' | sh install.sh uninstall --purge
           test ! -e /var/lib/whatssip
           if getent passwd whatssip || getent group whatssip; then exit 1; fi
 
