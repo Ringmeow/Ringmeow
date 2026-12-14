@@ -387,7 +387,26 @@ html.christmas { background: #f5f7f2; --accent: #176044; --muted: #53685d; }
 #about { padding: clamp(20px, 3vw, 32px); }
 #about > .brand-image { margin-bottom: 20px; }
 #about > p { margin: 0 0 12px; line-height: 1.6; overflow-wrap: anywhere; }
-#about > p:nth-of-type(3) { margin-bottom: 22px; }
+#system h2, #about h2 { margin-bottom: 16px; }
+#system h2:not(:first-child), #about h2 { margin-top: 24px; }
+.about-info { display: grid; grid-template-columns: auto 1fr; gap: 12px 20px; }
+.about-info dd { margin: 0; overflow-wrap: anywhere; }
+.about-links { display: flex; gap: 12px 20px; flex-wrap: wrap; }
+.about-links p { margin: 0; }
+#sip-setup form[action="/sip-devices"] > button { margin-top: 16px; }
 #about > p.detail:last-child { margin: 22px 0 0; padding-top: 16px; border-top: 1px solid var(--line); }
 .setup-guide { border-top: 4px solid var(--accent, #14754e); }
 .guide-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
+#sip-setup.guided-sip > :not(summary, #sip-walkthrough) { display: none; }
+#sip-walkthrough h2:not(:first-child) { margin-top: 2rem; }
+#sip-walkthrough details { padding: 1rem 0; border-bottom: 1px solid var(--line); }
+#sip-walkthrough summary { cursor: pointer; font-weight: 650; }
+.sip-values { display: grid; grid-template-columns: minmax(9em, 1fr) 2fr; gap: .75rem; }
+.sip-values dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  .sip-values { display: block; }
+  .sip-values dd { margin-bottom: 1rem; }
+}
+#guide-start, #guide-dismiss { margin-top: 16px; }
+#setup-welcome p:has(.button) { margin: 12px 0 0; }
+#setup-welcome .button { width: 100%; display: flex; justify-content: center; text-align: center; }

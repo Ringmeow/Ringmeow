@@ -72,6 +72,7 @@ type liveStatus struct {
 var appVersion = "0.1.12"
 
 type dashboardView struct {
+	GuidePending           bool
 	SetupPending           bool
 	LinuxSetup             bool
 	RestoreSetupAuthorized bool
@@ -108,6 +109,8 @@ type dashboardView struct {
 	Callers               []caller
 	SIPMode               string
 	SIPTransport          string
+	SIPHost               string
+	SIPListenPort         string
 	SIPAddress            string
 	SIPNetworkAddress     string
 	MissingBind           string
@@ -266,6 +269,9 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		rows, overview := listStatus()
 		view := dashboardView{Version: appVersion, Accounts: rows, CanAddAccount: accounts != nil, FormToken: formToken, CanRestart: p.restart != nil, AllowListWarning: callers.invalidFile(), Status: overview, Callers: callers.list(), Message: message, Failed: status >= 400, PasswordChanged: passwordChanged, ShowPasswords: r.URL.Path == "/password"}
 		view.InitialView = dashboardSection(r.URL.Path, r.PostForm.Get("id"))
+		if r.URL.Path == "/password" && r.PostForm.Get("account") == "sip" && r.PostForm.Get("guide") == "sip" {
+			view.InitialView = "sip-setup"
+		}
 		if r.URL.Path == "/account-callers" {
 			for _, row := range rows {
 				if row.ID == r.PostForm.Get("id") && row.CanSetSIP {
@@ -301,6 +307,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		view.UpdatesOpen = strings.HasPrefix(r.URL.Path, "/updates/")
 		if connection.localAdmin {
 			view.CanScheduleUpdates = true
+			view.GuidePending = passwords.snapshot().GuidePending
 			if _, err := os.Lstat("/var/lib/whatssip-update-settings/local-update"); err == nil {
 				view.UpdateResult = "Files pending verification or waiting for calls to finish."
 			} else if data, err := os.ReadFile("/run/whatssip-update-result"); err == nil {
@@ -338,6 +345,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			view.SIPExtension = passwords.snapshot().SIPUser
 			view.SIPDeviceStatuses = passwords.sipDeviceStatuses(registry)
 			view.SIPAddress = registry.listenAddress
+			view.SIPHost, view.SIPListenPort, _ = net.SplitHostPort(registry.listenAddress)
 			view.SIPLocalOnly = connection.address.IsLoopback()
 			view.SIPPeer = registry.peer.String()
 			if !registry.peer.IsLoopback() {
@@ -1007,6 +1015,17 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		}
 		render(w, r, http.StatusAccepted, "Restarting WhatsSIP. Sign in again when the page returns.", false)
 		time.AfterFunc(400*time.Millisecond, p.restart)
+	})
+	mux.HandleFunc("POST /guide/finish", func(w http.ResponseWriter, r *http.Request) {
+		if !connection.localAdmin {
+			http.NotFound(w, r)
+			return
+		}
+		if err := passwords.finishGuide(r.Context()); err != nil {
+			http.Error(w, "Unable to save setup progress", http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("POST /shared-line", func(w http.ResponseWriter, r *http.Request) {
 		if registry == nil {

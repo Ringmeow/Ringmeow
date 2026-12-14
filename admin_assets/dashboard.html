@@ -30,6 +30,7 @@
     <a href="#backup"><span aria-hidden="true">▤</span> Backup &amp; restore</a>{{end}}
     <div class="nav-label">System</div>
     <a href="#system"><span aria-hidden="true">⚙</span> System</a>
+    {{if .CanScheduleUpdates}}<a href="#help"><span aria-hidden="true">?</span> Help</a>{{end}}
     <a href="#about"><span aria-hidden="true">ⓘ</span> About</a>
   </nav><footer class="detail sidebar-footer"><span>WhatsSIP v{{.Version}}</span><span>© WhatsSIP.net</span></footer></aside>
   {{end}}
@@ -40,7 +41,11 @@
     <section class="panel"><h1>Restarting WhatsSIP</h1><p>{{.Message}}</p><a class="button" href="{{.NextAddress}}">{{displayWebAddress .NextAddress}}</a></section>
     {{else}}
     {{if .CanScheduleUpdates}}
-    <section class="panel setup-guide" id="setup-guide" aria-labelledby="guide-title" hidden>
+    <section class="panel settings-view" id="help" data-dashboard-view="help" data-title="Help" data-description="Return to setup or read device instructions.">
+      <button type="button" id="guide-reopen">Open setup guide</button>
+      <p><a href="https://github.com/WhatsSIP/WhatsSIP/blob/main/docs/SETUP.md" target="_blank" rel="noopener noreferrer">Installation and SIP device guide ↗</a></p>
+    </section>
+    <section data-token="{{.FormToken}}" class="panel setup-guide" id="setup-guide" aria-labelledby="guide-title" hidden>
       <p class="detail" id="guide-progress"></p>
       <h2 id="guide-title" tabindex="-1"></h2>
       <p id="guide-help"></p>
@@ -70,10 +75,12 @@
     {{end}}
     {{if .MissingBind}}<p role="alert">SIP is paused. The saved address {{.MissingBind}} is unavailable. Restore the address or <a href="#sip-setup">save your SIP network settings again</a>.</p>{{end}}
     <div id="dashboard-overview" data-dashboard-view="overview" data-title="WhatsSIP dashboard" data-description="Everything you need to manage your WhatsApp calls.">
-      {{if .CanScheduleUpdates}}
-      <details class="panel overview-panel" {{if not (linkedAccountCount .Accounts)}}open{{end}}>
+      {{if .GuidePending}}
+      <details class="panel overview-panel" id="guide-reminder" open>
         <summary>Finish setting up WhatsSIP</summary>
         <button type="button" id="guide-start" hidden>Open setup guide</button>
+        <button type="button" class="logout" id="guide-dismiss">Dismiss reminder</button>
+        <p role="alert" id="dismiss-error" hidden>Could not save this change. Try again.</p>
         <ol>
           <li><a href="/mfa">Set up two-step verification</a> and save the recovery codes.</li>
           <li><a href="#connection">Check your server address and ports</a>. Reserve this address in your router or set a static address.</li>
@@ -118,14 +125,20 @@
     </section>
     <section class="panel settings-view" id="about" data-dashboard-view="about" data-title="About WhatsSIP" data-description="Version, documentation and project information.">
       <img class="brand-image" src="/whatssip-logo.svg" alt="WhatsSIP" width="420" height="112">
-      <p>Version <strong>{{.Version}}</strong></p>
       <p>Bridge WhatsApp voice calls to SIP telephone devices.</p>
-      <p>© WhatsSIP.net · Free and open source · GPL-3.0</p>
+      <dl class="about-info">
+        <dt>Version</dt><dd><strong>{{.Version}}</strong></dd>
+        <dt>Copyright</dt><dd>© WhatsSIP.net</dd>
+        <dt>Licence</dt><dd>Free and open source · GPL-3.0</dd>
+      </dl>
+      <h2>Project resources</h2>
+      <div class="about-links">
       <p><a href="https://github.com/WhatsSIP/WhatsSIP" target="_blank" rel="noopener noreferrer">GitHub repository</a></p>
       <p><a href="https://github.com/WhatsSIP/WhatsSIP/blob/main/docs/SETUP.md" target="_blank" rel="noopener noreferrer">Documentation</a></p>
       <p><a href="https://github.com/WhatsSIP/WhatsSIP/releases" target="_blank" rel="noopener noreferrer">Release notes</a></p>
       <p><a href="https://github.com/WhatsSIP/WhatsSIP/issues" target="_blank" rel="noopener noreferrer">Report a bug or request a feature</a></p>
       <p><a href="https://github.com/WhatsSIP/WhatsSIP/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">Licence</a></p>
+      </div>
       <p class="detail">WhatsSIP is an independent project and is not affiliated with or endorsed by WhatsApp or Meta.</p>
     </section>
     <section class="panel settings-view" id="callers" data-dashboard-view="callers" data-title="Call forwarding" data-description="Choose who can ring your phones.">
@@ -336,13 +349,44 @@
           {{if .DNDHistory}}<ul>{{range .DNDHistory}}<li>{{.DisplayTime $account.DND $.GlobalDND}} · {{.Reason}}</li>{{end}}</ul>{{else}}<p class="detail">No calls silenced by Do Not Disturb.</p>{{end}}
         </details>{{end}}
         <p class="pair-status detail" aria-live="polite">{{.Pairing}}</p>
-        <div class="qr-box" {{if not .QR}}hidden{{end}}><img {{if .QR}}src="/qr?id={{.ID}}&amp;v={{.QRVersion}}"{{end}} width="240" height="240" alt="WhatsApp linked-device pairing QR code"></div>
+        <div class="qr-box" {{if not .QR}}hidden{{end}}><p class="detail">Open WhatsApp on your phone. On Android tap ⋮ (three dots). On iPhone tap Settings. Choose Linked devices → Link a device, scan this QR code and wait for Connected.</p><img {{if .QR}}src="/qr?id={{.ID}}&amp;v={{.QRVersion}}"{{end}} width="240" height="240" alt="WhatsApp linked-device pairing QR code"></div>
       </article>
       {{end}}
     </section>
     {{if .SIPAddress}}
     <details class="panel settings-view" id="sip-setup" data-dashboard-view="sip-setup" data-title="SIP devices" data-description="Set up your phone, softphone or PBX.">
       <summary class="password-summary"><h2>Set up a SIP device</h2></summary>
+      {{if .CanScheduleUpdates}}
+      <div id="sip-walkthrough" hidden>
+        <h2>1. Allow your phone or PBX</h2>
+        <p>Find the phone’s IPv4 address under Status or Network. For a softphone use the computer or mobile’s Wi-Fi address. For a PBX or FRITZ!Box use the box’s LAN address. Only approve devices you trust.</p>
+        <p>Enter that address below, not the WhatsSIP server address. Reserve it in your router so it stays the same. Save and restart if you change it, then sign back in.</p>
+        <div data-slot="device"></div>
+        <h2>2. Choose who should ring</h2>
+        <p><strong>Dedicated</strong> gives one WhatsApp account its own extension and device. Leave the shared line off. Choose Next to link WhatsApp, open that account’s SIP settings, select the approved device and save a unique login. Return with Back to check registration.</p>
+        <p><strong>Shared</strong> rings the primary device for accounts without a dedicated login. To test a phone before pairing, set the shared credentials below and explicitly enable the line. It starts off on new installations.</p>
+        <details class="sip-login"><summary>Set or replace the shared login</summary><div data-slot="login"></div></details>
+        <div data-slot="shared"></div>
+        <h2>3. Enter these details on your device</h2>
+        {{if or .MissingBind .SIPLocalOnly}}<p class="notice">Network registration is unavailable. Save the device IP above and restart before configuring a network phone.</p>
+        {{else}}
+        <dl class="sip-values">
+          <dt>Server / registrar</dt><dd>{{.SIPHost}}</dd>
+          <dt>Port</dt><dd>{{.SIPListenPort}}</dd>
+          <dt>Transport / audio</dt><dd>{{.SIPMode}}</dd>
+          <dt>Shared username / authentication ID</dt><dd>{{.SIPExtension}}{{if not .SharedLineEnabled}} (disabled){{end}}</dd>
+          {{range .Accounts}}{{if and .SIPUser .CanSetSIP}}<dt>Account {{.Number}} username / authentication ID</dt><dd>{{.SIPUser}}</dd>{{end}}{{end}}
+          <dt>Password</dt><dd>Use the SIP password saved for that username. Never enter the Dashboard password on the phone.</dd>
+        </dl>
+        {{end}}
+        <p>Use <strong>Show SIP password</strong> when creating a login. Existing passwords cannot be retrieved. If you replace one, update the phone too.</p>
+        <p>{{if eq .SIPTransport "udp"}}Use UDP with ordinary RTP on a trusted network. Disable SRTP on this account.{{else}}Use TLS with SRTP and trust the server certificate on the phone.{{end}} <a href="https://github.com/WhatsSIP/WhatsSIP/blob/main/docs/SETUP.md#6-configure-a-desk-phone-or-softphone" target="_blank" rel="noopener noreferrer">Yealink, FRITZ!Box, Zoiper and other device instructions ↗</a></p>
+        <h2>4. Check registration</h2>
+        <p>Save the account on your phone. Look for <strong>Registered</strong> next to your extension below. If it stays waiting, check the device IP, line, password and transport. You can skip this step and return under SIP devices.</p>
+        <p id="sip-offline" role="alert" hidden>Live status unavailable. Reconnecting…</p>
+        <div data-slot="status" aria-live="polite"></div>
+      </div>
+      {{end}}
       {{if .SIPExtension}}<div class="shared-line-setting overview-row">
         <div class="overview-row-details"><h2>Shared SIP line</h2><p class="detail">Extension {{.SIPExtension}} · <strong id="shared-line-status">{{if .SharedLineEnabled}}Enabled{{else}}Disabled{{end}}</strong></p><p class="detail">Turning off the shared line prevents new SIP registrations and calls using it. Accounts with dedicated SIP credentials are unaffected. Calls already in progress may finish.</p></div>
         <form action="/shared-line" method="post"><input type="hidden" name="token" value="{{.FormToken}}"><button id="shared-line-toggle" name="enabled" value="{{if .SharedLineEnabled}}no{{else}}yes{{end}}" class="{{if .SharedLineEnabled}}danger{{end}}">{{if .SharedLineEnabled}}Disable shared line{{else}}Enable shared line{{end}}</button></form>

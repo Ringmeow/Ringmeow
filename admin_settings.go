@@ -22,6 +22,7 @@ import (
 const sipRealm = "WhatsSIP"
 
 type passwordValues struct {
+	GuidePending          bool                         `json:",omitempty"`
 	AdminSetupPending     bool                         `json:",omitempty"`
 	SIPDevices            *sipDevices                  `json:",omitempty"`
 	DND                   map[string]dndSchedule       `json:",omitempty"`
@@ -134,6 +135,9 @@ func (p *adminPasswords) changePassword(current, replacement, confirmation, sipU
 		}
 	}
 	if sip == nil {
+		if setup {
+			next.GuidePending = true
+		}
 		next.AdminSetupPending = false
 		if err := next.setAdmin(replacement); err != nil {
 			return errors.New("Could not generate a password salt.")
@@ -320,6 +324,21 @@ func (p *adminPasswords) saveOutgoingCalls(ctx context.Context, enabled bool, re
 	next.OutgoingRegion = region
 	if err := p.persist(ctx, next); err != nil {
 		return errors.New("Could not save the outgoing call setting.")
+	}
+	p.values = next
+	return nil
+}
+
+func (p *adminPasswords) finishGuide(ctx context.Context) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.values.GuidePending {
+		return nil
+	}
+	next := p.values
+	next.GuidePending = false
+	if err := p.persist(ctx, next); err != nil {
+		return err
 	}
 	p.values = next
 	return nil

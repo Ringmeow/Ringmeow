@@ -34,8 +34,10 @@ async function refreshStatus() {
       window.location.replace("/login");
       return;
     }
-    if (response.ok) {
+    if (!response.ok) throw new Error("Status unavailable");
+    {
       const status = await response.json();
+      if (walkthrough) document.getElementById("sip-offline").hidden = true;
       showState(whatsapp, status.WhatsApp);
       showState(sip, status.SIP);
       if (overviewSIP) showState(overviewSIP, status.SIP);
@@ -129,6 +131,7 @@ async function refreshStatus() {
       }
     }
   } catch {
+    if (walkthrough) document.getElementById("sip-offline").hidden = false;
     for (const row of accounts.values()) {
       row.querySelector(".pair-status").textContent = "Dashboard connection interrupted. Trying again.";
     }
@@ -222,18 +225,93 @@ window.addEventListener("hashchange", () => showDashboardView(location.hash, tru
 document.documentElement.classList.add("dashboard-views");
 // The guide uses existing authenticated forms and never submits settings on Next.
 const guide = document.getElementById("setup-guide");
+// Keep the same forms, CSRF tokens and live registration nodes in both views.
+const walkthrough = document.getElementById("sip-walkthrough");
+const sipSlots = [];
+if (walkthrough) {
+  for (const [key, selector] of Object.entries({
+    device: 'form[action="/sip-devices"]',
+    login: '#passwords input[value="sip"]',
+    shared: ".shared-line-setting",
+    status: ".sip-device-list"
+  })) {
+    const element = document.querySelector(selector);
+    if (!element) continue;
+    const node = key === "login" ? element.form : element;
+    const marker = document.createComment(key);
+    node.before(marker);
+    const slot = walkthrough.querySelector('[data-slot="' + key + '"]');
+    sipSlots.push(active => {
+      if (active) slot.append(node);
+      else marker.after(node);
+      if (key === "login") node.elements.guide.disabled = !active;
+    });
+    if (key === "login") {
+      const flag = document.createElement("input");
+      flag.type = "hidden";
+      flag.name = "guide";
+      flag.value = "sip";
+      flag.disabled = true;
+      node.append(flag);
+    }
+  }
+  for (const input of document.querySelectorAll('input[name="sip-user"]')) {
+    const form = input.form;
+    const password = form.elements.replacement;
+    const confirm = form.elements.confirmation;
+    const tools = document.createElement("div");
+    tools.className = "guide-actions";
+    const generate = document.createElement("button");
+    const reveal = document.createElement("button");
+    generate.type = reveal.type = "button";
+    generate.textContent = "Generate SIP password";
+    function show(visible) {
+      password.type = visible ? "text" : "password";
+      reveal.textContent = visible ? "Hide SIP password" : "Show SIP password";
+      reveal.setAttribute("aria-pressed", String(visible));
+    }
+    show(false);
+    reveal.onclick = () => show(password.type === "password");
+    generate.onclick = () => {
+      if ((password.value || confirm.value) && !window.confirm("Replace the unsaved SIP password?")) return;
+      password.value = confirm.value = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+        b => b.toString(16).padStart(2, "0")).join("");
+      show(false);
+      password.focus();
+    };
+    const note = document.createElement("p");
+    note.className = "detail";
+    note.textContent = "Copy the new SIP password to your device or password manager before saving. WhatsSIP cannot show it again.";
+    tools.append(generate, reveal);
+    confirm.closest("label").after(tools, note);
+    form.addEventListener("submit", () => show(false));
+    document.addEventListener("visibilitychange", () => { if (document.hidden) show(false); });
+  }
+}
+function showSIPGuide(active) {
+  if (!walkthrough || walkthrough.hidden === !active) return;
+  walkthrough.hidden = !active;
+  for (const move of sipSlots) move(active);
+  pages.get("sip-setup").classList.toggle("guided-sip", active);
+  if (!active) {
+    const password = document.querySelector('#passwords input[name="sip-user"]')?.form.elements.replacement;
+    if (password?.type === "text") password.closest("form").querySelector('[aria-pressed="true"]').click();
+  }
+  if (active && location.pathname === "/password") walkthrough.querySelector(".sip-login").open = true;
+}
 const guideKey = "WhatsSIP.guide";
 const steps = [
   ["security", "Protect your sign-in", "Use an authenticator app for two-step verification (MFA). Save your recovery codes, then sign in again to continue."],
   ["connection", "Check your network", "Reserve the server address in your router. Review the ports below and save any changes before continuing. If the address changes, reopen the guide from the Dashboard."],
-  ["sip-setup", "Connect a SIP device", "Check the listening address and approve your phone or PBX below. Save changes before continuing. You can set up a dedicated account after pairing."],
+  ["sip-setup", "Connect a SIP device", "Follow the steps below to register a phone. Choose Skip for now to set it up later."],
   ["pairing", "Link WhatsApp", "Choose Pair WhatsApp, then scan the QR code from Linked devices on your phone. You can cancel pairing or leave this for later."],
-  ["finish", "Finish setup", "Check linked accounts and SIP registration on the Dashboard. You can reopen this guide at any time under Finish setting up WhatsSIP."]
+  ["finish", "Finish setup", "Check linked accounts and SIP registration on the Dashboard. You can reopen this guide at any time under Help."]
 ];
 let step = guide ? steps.findIndex(([key]) => key === sessionStorage.getItem(guideKey)) : -1;
 function renderGuide(page) {
   if (!guide) return;
   pageRoot.querySelector(".intro").hidden = false;
+  showSIPGuide(steps[step]?.[0] === "sip-setup" && page === pages.get("sip-setup"));
   guide.hidden = step < 0;
   if (step < 0) return;
   const [key,title,help] = steps[step];
@@ -254,6 +332,13 @@ function renderGuide(page) {
 function guideTarget() {
   return "#" + (pages.has(steps[step]?.[0]) ? steps[step][0] : "overview");
 }
+async function finishGuide() {
+  const reminder = document.getElementById("guide-reminder");
+  if (!reminder || reminder.hidden) return;
+  const response = await fetch("/guide/finish", {method:"POST", body:new URLSearchParams({token:guide.dataset.token})});
+  if (response.status !== 204) throw new Error("Save failed");
+  reminder.hidden = true;
+}
 async function moveGuide(to) {
   const controls = guide.querySelectorAll("button");
   controls.forEach(button => button.disabled = true);
@@ -266,6 +351,7 @@ async function moveGuide(to) {
         form.hidden = true;
       }
     }
+    if (to >= steps.length) await finishGuide();
     sessionStorage.removeItem("WhatsSIP.guidePair");
     step = to >= steps.length ? -1 : to;
     if (step < 0) sessionStorage.removeItem(guideKey);
@@ -274,7 +360,9 @@ async function moveGuide(to) {
     showDashboardView(location.hash, true);
     (step < 0 ? heading : document.getElementById("guide-title")).focus();
   } catch {
-    document.getElementById("guide-error").hidden = false;
+    const error = document.getElementById("guide-error");
+    error.textContent = to >= steps.length ? "Could not save setup progress. Try again." : "Could not confirm cancellation. Check pairing and try again.";
+    error.hidden = false;
   } finally {
     controls.forEach(button => button.disabled = false);
   }
@@ -286,8 +374,14 @@ if (guide) {
       sessionStorage.setItem("WhatsSIP.guidePair", event.target.elements.id.value);
     }
   });
-  start.hidden = false;
-  start.onclick = () => moveGuide(0);
+  document.getElementById("guide-reopen").onclick = () => moveGuide(0);
+  if (start) {
+    start.hidden = false;
+    start.onclick = () => moveGuide(0);
+    document.getElementById("guide-dismiss").onclick = () => finishGuide().catch(() => {
+      document.getElementById("dismiss-error").hidden = false;
+    });
+  }
   document.getElementById("guide-next").onclick = () => moveGuide(step+1);
   document.getElementById("guide-skip").onclick = () => moveGuide(step+1);
   document.getElementById("guide-back").onclick = () => moveGuide(step-1);
