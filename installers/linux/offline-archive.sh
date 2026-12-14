@@ -23,7 +23,7 @@ fetch() {
 fetch "$1" previous
 fetch "$2" candidate
 output="WhatsSIP-$1-to-$2.tar"
-tar --format=ustar -C "$stage" -cf "$stage/update.tar" candidate.deb candidate.deb.sigstore.json previous.deb previous.deb.sigstore.json
+tar --format=ustar --owner=0 --group=0 --numeric-owner -C "$stage" -cf "$stage/update.tar" candidate.deb candidate.deb.sigstore.json previous.deb previous.deb.sigstore.json
 set -C
 cat "$stage/update.tar" > "$output"
 echo "Created $output"

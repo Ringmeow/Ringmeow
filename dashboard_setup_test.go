@@ -91,7 +91,7 @@ func TestDebianDashboardFirstRunPassword(t *testing.T) {
 		{"LAN over HTTP", "http", "192.168.1.12:1234"},
 		{"LAN over HTTPS", "https", "192.168.1.12:1234"},
 		{"VPN over HTTPS", "https", "100.102.1.12:1234"},
-		{"Public network over HTTP", "http", "203.0.113.12:1234"},
+		{"Public network over HTTP", "http", "203.0.113.12:1234"}, // refused below: plain HTTP setup is only for the local network
 		{"Public network over HTTPS", "https", "203.0.113.12:1234"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -132,6 +132,13 @@ func TestDebianDashboardFirstRunPassword(t *testing.T) {
 				}
 			}
 			setup := url.Values{"replacement": {password}, "confirmation": {password}}
+			if tc.scheme == "http" && strings.HasPrefix(tc.remote, "203.") {
+				submit(tc.remote, setup, http.StatusForbidden)
+				if !passwords.setupPending() {
+					t.Fatal("plain HTTP setup from a public address created the admin password")
+				}
+				return
+			}
 			submit(tc.remote, setup, http.StatusSeeOther)
 			submit(tc.remote, setup, http.StatusUnauthorized)
 			submit(tc.remote, url.Values{"password": {password}}, http.StatusSeeOther)

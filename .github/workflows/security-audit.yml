@@ -14,9 +14,12 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      # Scan with the exact Go version the release is built with, so standard-library fixes are checked.
+      - id: go
+        run: echo "version=$(sed -n 's/^go //p' go.mod)" >> "$GITHUB_OUTPUT"
       - uses: golang/govulncheck-action@032d45514ae346b1db93c04b0c90b841c370344f
         with:
-          go-version-file: go.mod
+          go-version-input: ${{ steps.go.outputs.version }}
           repo-checkout: false
           cache: false
       - if: always()

@@ -481,8 +481,12 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 				renderLogin(w, r, http.StatusConflict, "WhatsSIP is restarting to restore the backup.")
 				return
 			}
-			if !passwords.setupPending() || (!connection.localAdmin && !setupAllowed(r)) {
-				renderLogin(w, r, http.StatusForbidden, "Open the local Dashboard to create the admin password.")
+			if !passwords.setupPending() || !setupAllowed(r) {
+				message := "Open the local Dashboard to create the admin password."
+				if connection.localAdmin && passwords.setupPending() {
+					message = "Use the Dashboard's https:// address to create the admin password."
+				}
+				renderLogin(w, r, http.StatusForbidden, message)
 				return
 			}
 			if !allowLogin(w, r) {
