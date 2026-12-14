@@ -356,7 +356,7 @@ async function moveGuide(to) {
     step = to >= steps.length ? -1 : to;
     if (step < 0) sessionStorage.removeItem(guideKey);
     else sessionStorage.setItem(guideKey, steps[step][0]);
-    history.replaceState(null, "", guideTarget());
+    history.replaceState(null, "", "/" + guideTarget());
     showDashboardView(location.hash, true);
     (step < 0 ? heading : document.getElementById("guide-title")).focus();
   } catch {

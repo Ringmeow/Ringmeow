@@ -368,8 +368,9 @@
         <details class="sip-login"><summary>Set or replace the shared login</summary><div data-slot="login"></div></details>
         <div data-slot="shared"></div>
         <h2>3. Enter these details on your device</h2>
-        {{if or .MissingBind .SIPLocalOnly}}<p class="notice">Network registration is unavailable. Save the device IP above and restart before configuring a network phone.</p>
+        {{if .MissingBind}}<p class="notice">SIP is paused. Save a reachable device address and restart.</p>
         {{else}}
+        {{if .SIPLocalOnly}}<p class="notice">These values work only on this server. For a network phone, save its IP and restart first.</p>{{end}}
         <dl class="sip-values">
           <dt>Server / registrar</dt><dd>{{.SIPHost}}</dd>
           <dt>Port</dt><dd>{{.SIPListenPort}}</dd>
@@ -537,13 +538,10 @@
       {{if .CanScheduleUpdates}}
       {{if .UpdateResult}}<p role="status">{{.UpdateResult}}</p>{{end}}
       <details><summary>Upgrade from file</summary>
-        <p>Upload a newer official release and the exact current release for rollback. Each requires its matching .sigstore.json bundle. Updates wait for active calls to finish.</p>
+        <p>Select one WhatsSIP offline archive for your installed version ({{.Version}}). It contains both signed releases so WhatsSIP can roll back if the upgrade fails. Updates wait for active calls to finish.</p>
         <form class="add" action="/updates/local" method="post" enctype="multipart/form-data">
           <input type="hidden" name="token" value="{{.FormToken}}">
-          <label>New DEB<input type="file" name="candidate.deb" accept=".deb" required></label>
-          <label>New signature<input type="file" name="candidate.deb.sigstore.json" accept=".json" required></label>
-          <label>Current DEB<input type="file" name="previous.deb" accept=".deb" required></label>
-          <label>Current signature<input type="file" name="previous.deb.sigstore.json" accept=".json" required></label>
+          <label>Offline upgrade archive<input type="file" name="archive" accept=".tar" required></label>
           <button>Verify and install</button>
         </form>
       </details>

@@ -184,7 +184,9 @@ A linked WhatsApp account can be given a friendly name under **WhatsApp accounts
 
 ## Signed offline updates
 
-In **Software updates**, open **Upgrade from file**. Supply the newer public DEB and its matching .sigstore.json bundle along with the DEB and signature for your exact current version. The service verifies provenance and installed dependencies and defers changes during calls. Unsigned builds and missing rollback versions are rejected. Keep your encrypted backup. Check results with `journalctl -u whatssip-update.service`.
+On a connected Debian machine with GitHub CLI, GNU tar and dpkg, run `bash installers/linux/offline-archive.sh INSTALLED_VERSION NEW_VERSION` from the WhatsSIP source. Use the exact version from About and the target release version, including the Debian revision, without a leading v. The helper downloads and verifies both signed public releases and creates one uncompressed WhatsSIP archive. Transfer the .tar file to your Dashboard computer.
+
+In **Software updates**, open **Upgrade from file**, select the archive and choose **Verify and install**. The server needs no internet connection for this step. Older Dashboards with four upload fields still require the two original DEBs and both matching signature files to upgrade to this version. The service verifies provenance and installed dependencies and defers changes during calls. Unsigned builds and missing rollback versions are rejected. Keep your encrypted backup. Check results with `journalctl -u whatssip-update.service`.
 
 ### Restoring on replacement hardware
 

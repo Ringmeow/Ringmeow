@@ -1,0 +1,29 @@
+#!/bin/bash
+# Prepare on a connected machine with GitHub CLI, GNU tar and dpkg.
+set -euo pipefail
+if [[ $# != 2 || ! $1 =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9]+$ || ! $2 =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9]+$ ]]; then
+  echo "Usage: $0 INSTALLED_VERSION NEW_VERSION (include the Debian revision)" >&2
+  exit 2
+fi
+dpkg --compare-versions "$2" gt "$1"
+repo=WhatsSIP/WhatsSIP
+stage=$(mktemp -d)
+trap 'rm -rf -- "$stage"' EXIT
+fetch() {
+  local version=$1 name=$2 dir="$stage/$2"
+  gh release download "v$version" -R "$repo" -D "$dir" -p WhatsSIP.deb -p WhatsSIP.deb.sigstore.json
+  gh attestation verify "$dir/WhatsSIP.deb" --bundle "$dir/WhatsSIP.deb.sigstore.json" --repo "$repo" \
+    --cert-identity "https://github.com/$repo/.github/workflows/unix-installers.yml@refs/heads/main" \
+    --source-ref refs/heads/main --deny-self-hosted-runners
+  test "$(dpkg-deb -f "$dir/WhatsSIP.deb" Version)" = "$version"
+  test "$(dpkg-deb -f "$dir/WhatsSIP.deb" Package)" = whatssip
+  test "$(dpkg-deb -f "$dir/WhatsSIP.deb" Architecture)" = all
+  for ext in deb deb.sigstore.json; do mv "$dir/WhatsSIP.$ext" "$stage/$name.$ext"; done
+}
+fetch "$1" previous
+fetch "$2" candidate
+output="WhatsSIP-$1-to-$2.tar"
+tar --format=ustar -C "$stage" -cf "$stage/update.tar" candidate.deb candidate.deb.sigstore.json previous.deb previous.deb.sigstore.json
+set -C
+cat "$stage/update.tar" > "$output"
+echo "Created $output"

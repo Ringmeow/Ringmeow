@@ -140,6 +140,16 @@ func TestDebianDashboardFirstRunPassword(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if !reloaded.snapshot().GuidePending || !reloaded.snapshot().SharedSIPDisabled || !reloaded.snapshot().OutgoingCalls {
+				t.Fatal("unexpected first run defaults")
+			}
+			if err := reloaded.finishGuide(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			reloaded, err = loadAdminPasswordsForSetup(t.Context(), db, path, "6001", "disposable initial admin password", "distinct initial SIP password", true)
+			if err != nil || reloaded.snapshot().GuidePending {
+				t.Fatal("guide dismissal did not persist")
+			}
 			if reloaded.setupPending() || !reloaded.snapshot().matchesAdmin(password) {
 				t.Fatal("Dashboard did not persist completed setup")
 			}

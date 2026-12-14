@@ -949,10 +949,10 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			return
 		}
 		if err := queueLocalUpdate(r, "/var/lib/whatssip-update-settings"); err != nil {
-			render(w, r, http.StatusBadRequest, "Supply both packages and their signature bundles. Wait for any pending upload to finish.", false)
+			render(w, r, http.StatusBadRequest, "Choose one valid WhatsSIP offline archive (.tar) and wait for any pending upload to finish.", false)
 			return
 		}
-		render(w, r, http.StatusAccepted, "Files queued for verification. Check the update service journal for results.", false)
+		render(w, r, http.StatusAccepted, "Archive queued for signature and version checks. Check the update service journal for results.", false)
 	})
 	mux.HandleFunc("POST /updates/settings", func(w http.ResponseWriter, r *http.Request) {
 		if !connection.localAdmin {
