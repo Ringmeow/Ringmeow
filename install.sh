@@ -364,7 +364,7 @@ while [ "$#" -eq 0 ]; do
       ;;
     4)
       printf '\nUninstall WhatsSIP\n\n'
-      printf '  1) Keep settings and data\n  2) Back up, then uninstall\n  3) Delete settings and data\n  0) Back\n\n'
+      printf '  1) Keep settings\n  2) Back up, then uninstall\n  3) Delete settings and data\n  0) Back\n\n'
       printf '© WhatsSIP.net\nChoose an option: '
       IFS= read -r choice || exit 0
       case "$choice" in
@@ -704,8 +704,8 @@ case "${1:-}" in
       --purge)
         [ "$#" -eq 2 ] || usage
         printf 'Permanently delete WhatsSIP settings and linked-account data? Type DELETE to continue: '
-        read -r confirmation
-        if [ "$confirmation" != yes ]; then
+        IFS= read -r confirmation || { printf 'Uninstall cancelled.\\n'; exit 1; }
+        if [ "$confirmation" != DELETE ]; then
           printf 'Uninstall cancelled.\n'
           exit 1
         fi
