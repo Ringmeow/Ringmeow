@@ -2,6 +2,7 @@
 
 This guide takes you from a new Debian installation to a registered SIP phone or softphone with a linked WhatsApp account. WhatsSIP is an experimental, unofficial integration. Pair an account you own or are authorised to link.
 
+
 ## 1. Install WhatsSIP
 
 Use a 64-bit Debian PC, VM, Proxmox container, or Raspberry Pi running 64-bit Raspberry Pi OS. Your SIP device needs a network route to the WhatsSIP server, and the server needs internet access.
@@ -21,9 +22,9 @@ bash <(curl -fsSL https://install.whatssip.net)
 
 Manual packages and verification files are available at [download.whatssip.net](https://download.whatssip.net). The public project is at [github.whatssip.net](https://github.whatssip.net).
 
-Select **Install, upgrade or repair**. The same option upgrades or repairs an existing installation.
+Select **Install, upgrade or repair**. Back up your installation before upgrading.
 
-If prompted, install UFW to manage access to your server. UFW is a Linux firewall. WhatsSIP configures access to the Dashboard and opens the SIP and audio ports for the SIP devices you approve. Follow the firewall instructions displayed during setup. If you manage the firewall yourself, ensure the configured Dashboard port, SIP port, and UDP ports 17000–17015 are reachable from the appropriate devices.
+If prompted, install UFW to manage access to your server. Rules are saved while UFW is inactive. Allow SSH and other essential services before enabling it at a local console. UFW is a Linux firewall. WhatsSIP configures access to the Dashboard and opens the SIP and audio ports for the SIP devices you approve. Follow the firewall instructions displayed during setup. If you manage the firewall yourself, ensure the configured Dashboard port, SIP port, and UDP ports 17000–17015 are reachable from the appropriate devices.
 
 ## 2. Open the Dashboard
 
@@ -35,7 +36,7 @@ https://192.168.50.10:8443/
 
 HTTP is also available on the default port 8443. Under **Connection and ports**, selecting 80 or 443 also enables the other standard web port if available. The selected port continues working if the other is busy. Custom ports share HTTP and HTTPS. **Allow HTTP access** is on by default on Debian; to disable it, sign in over HTTPS first. Use HTTPS on a trusted network and verify the server certificate if prompted.
 
-On the first visit, create your admin password. You will use this password for Dashboard sign-in and for administrator-only settings changes.
+Keep the unconfigured Dashboard off the internet. The first visitor to finish setup controls the installation. Select **New installation** and create a unique admin password of 24 to 128 characters. No setup code is required. Sign in to configure MFA, reserve the server address, set up SIP and pair WhatsApp. To migrate instead, choose **Restore from backup**, submit the encrypted file and passphrase and sign in after restart with the restored password and MFA. You will use this password for Dashboard sign-in and for administrator-only settings changes.
 
 ## 3. Add a SIP device
 
@@ -63,7 +64,7 @@ You can add more WhatsApp accounts using **Add WhatsApp account**.
 
 Choose one of these options.
 
-- **Shared line** — under **Passwords → SIP credentials**, set a SIP username and password. The shared line uses the primary SIP device address from step 3.
+- **Shared line** — disabled by default on fresh installations. Enable it under **SIP devices** before registering a shared phone. Then under **Passwords → SIP credentials**, set a SIP username and password. The shared line uses the primary SIP device address from step 3.
 - **Dedicated line** — under the linked WhatsApp account, open **SIP settings**. Choose the SIP device address, enter a unique SIP username and password, and save the dedicated credentials using your admin password.
 
 Use the matching SIP credentials on your phone. Dedicated SIP credentials allow each linked WhatsApp account to have its own registration and route.
@@ -133,10 +134,10 @@ Call the linked WhatsApp number from another authorised WhatsApp account. Your S
 
 ## 8. Enable outgoing WhatsApp calls
 
-Outgoing calling is experimental and disabled by default.
+Outgoing calling is experimental and enabled by default on new installations. Restores and upgrades preserve saved preferences.
 
 1. Open **Outgoing WhatsApp calls** in the Dashboard.
-2. Enable outgoing calling, choose your dialling country, and save using the current admin password.
+2. Review outgoing calling, choose your dialling country, and save using the current admin password.
 3. Dial a full national or international number using your registered WhatsSIP SIP account. International numbers start with `+` or `00`. For a UK national number, use the normal leading `0`.
 
 A shared SIP account can place outgoing calls when exactly one linked WhatsApp account uses it. If several accounts share the line, set up a dedicated SIP account for the WhatsApp identity you want to call from.
@@ -167,3 +168,19 @@ On a Docker host with the managed WhatsSIP firewall helper installed, the **SIP 
 This feature requires the matching host-side helper (`installers/docker/firewall.py`) and its restricted Unix socket, exposed to the unprivileged container. Enable `WHATSSIP_SIP_FIREWALL_DEVICES=1` only after upgrading that helper. A Docker installation without the helper continues to use its host-managed approved IP and firewall configuration. Do not expose SIP or the helper socket publicly.
 
 A linked WhatsApp account can be given a friendly name under **WhatsApp accounts → Friendly name**. Names are private dashboard labels, saved in encrypted backups, and do not affect credentials or the WhatsApp profile.
+
+## Signed offline updates
+
+In **Software updates**, open **Upgrade from file**. Supply the newer public DEB and its matching .sigstore.json bundle along with the DEB and signature for your exact current version. The service verifies provenance and installed dependencies and defers changes during calls. Unsigned builds and missing rollback versions are rejected. Keep your encrypted backup. Check results with `journalctl -u whatssip-update.service`.
+
+### Restoring on replacement hardware
+
+Use your encrypted backup and its passphrase. On another installation, WhatsSIP removes copied WhatsApp sessions and keeps dedicated SIP credentials inactive until you successfully pair the matching WhatsApp identity. Another account cannot activate them. Explicit account removal deletes its dedicated login. Same-installation restores retain their links.
+
+### Recovery and updates
+
+If a saved address disappears after a DHCP change, SIP pauses. Open the Dashboard on the new address and save the SIP network settings again. Review UFW before enabling it.
+
+The updater verifies the exact rollback release before fetching a newer package. Failed online attempts back off for 15, 30 and 60 minutes. After four failures, start a new check or wait for the next scheduled check. Review the service journal for details.
+
+On service startup, WhatsSIP renews marked installer-generated certificates nearing expiry. Custom certificates remain your responsibility. A separate locally verified certificate handles loopback probes if needed.

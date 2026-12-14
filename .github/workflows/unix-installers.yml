@@ -3,7 +3,7 @@ name: Build and test WhatsSIP for Debian
 on:
   workflow_dispatch:
     inputs:
-      publish:
+      attest:
         description: Publish the tested Debian installer
         type: boolean
         default: false
@@ -35,8 +35,8 @@ jobs:
     steps:
       - name: Install build dependencies
         run: apt-get update && apt-get install -y --no-install-recommends build-essential ca-certificates curl git libssl-dev python3 tcl zlib1g-dev
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
           go-version-file: go.mod
           cache: false
@@ -57,7 +57,7 @@ jobs:
           CGO_ENABLED=1 CGO_CFLAGS="-I$SQLCIPHER_PREFIX/include" CGO_LDFLAGS="-L$SQLCIPHER_PREFIX/lib" LD_LIBRARY_PATH="$SQLCIPHER_PREFIX/lib" go test -tags libsqlite3 -mod=readonly ./...
           version=$(cat VERSION)-1
           bash installers/linux/build-deb.sh "$version" /tmp/sqlcipher dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: linux-native-${{ matrix.arch }}
           path: dist/*.deb
@@ -67,8 +67,8 @@ jobs:
     needs: linux-native
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           pattern: linux-native-*
           path: native
@@ -79,7 +79,7 @@ jobs:
           sh installers/linux/build-universal-deb.sh native/linux-native-amd64/*.deb native/linux-native-arm64/*.deb dist/WhatsSIP.deb
           (cd dist && sha256sum WhatsSIP.deb | cut -d ' ' -f1 > WhatsSIP.deb.sha256)
           cp install.sh dist/
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: linux-package
           path: dist/
@@ -101,12 +101,12 @@ jobs:
     steps:
       - name: Install test dependencies
         run: apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git python3
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: linux-package
           path: dist
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: linux-native-${{ matrix.arch }}
           path: native
@@ -126,12 +126,13 @@ jobs:
           fi
           dpkg-deb -c "$package" > /tmp/whatssip-files
           grep -Fq "./usr/share/applications/whatssip.desktop" /tmp/whatssip-files
-          grep -Fq "./usr/share/icons/hicolor/128x128/apps/whatssip.png" /tmp/whatssip-files
+          grep -Fq "./usr/share/icons/hicolor/scalable/apps/whatssip.svg" /tmp/whatssip-files
           grep -Fq "./usr/share/metainfo/whatssip.metainfo.xml" /tmp/whatssip-files
           if grep -Fq uk.waller.WhatsSIP /tmp/whatssip-files; then exit 1; fi
           python3 -m py_compile installers/linux/firewall.py
           python3 .github/scripts/test-debian-updater.py
           sh -n install.sh
+          bash -n install.sh
           python3 - <<'PY'
           import os, pty, select, subprocess, time
           master, slave = pty.openpty()
@@ -148,15 +149,15 @@ jobs:
               for entry in entries:
                   assert entry in output, output
               assert b"5) Automatic updates" not in output, output
-          menu = (b"1) Install or upgrade", b"2) Back up", b"3) Restore a backup", b"4) Uninstall", b"0) Exit")
+          menu = (b"1) Install, upgrade or repair", b"2) Back up", b"3) Restore a backup", b"4) Uninstall", b"0) Exit")
           try:
-              wait_prompt(b"WhatsSIP Setup", menu)
+              wait_prompt(b"WhatsSIP", menu)
               os.write(master, b"\n")
-              wait_prompt(b"WhatsSIP Setup", menu)
+              wait_prompt(b"WhatsSIP", menu)
               os.write(master, b"4\n")
               wait_prompt(b"Uninstall WhatsSIP", (b"1) Keep settings and data", b"0) Back"))
               os.write(master, b"0\n")
-              wait_prompt(b"WhatsSIP Setup", menu)
+              wait_prompt(b"WhatsSIP", menu)
               os.write(master, b"0\n")
               assert process.wait(timeout=10) == 0
           finally:
@@ -187,10 +188,16 @@ jobs:
           esac
           CURL
           chmod +x /tmp/whatssip-test-bin/curl
-          PATH="/tmp/whatssip-test-bin:$PATH" WHATSSIP_TEST_ASSET=WhatsSIP.deb \
-            WHATSSIP_TEST_PACKAGE="$(realpath "$package")" sh install.sh install
+          if PATH="/tmp/whatssip-test-bin:$PATH" WHATSSIP_TEST_ASSET=WhatsSIP.deb \
+            WHATSSIP_TEST_PACKAGE="$(realpath "$package")" sh install.sh install; then
+            echo "Unsigned network fixture was accepted" >&2
+            exit 1
+          fi
+          sh install.sh install "$(realpath "$package")"
           test "$(dpkg-query -W -f='${db:Status-Status}' whatssip)" = installed
           test "$(dpkg-query -W -f='${db:Status-Status}' whatssip-personal 2>/dev/null || true)" != installed
+          cmp admin_assets/whatssip-logo.svg /usr/lib/whatssip/logo.svg
+          cmp admin_assets/whatssip-logo.svg /usr/share/icons/hicolor/scalable/apps/whatssip.svg
           test -f /var/lib/whatssip/migration-check
           test "$(sha256sum /var/lib/whatssip/secrets/session-key)" = "$key_before"
           grep -Fxq '# Migration check' /etc/whatssip/whatssip.conf
@@ -198,6 +205,8 @@ jobs:
           service_pid=$!
           curl --retry 12 --retry-connrefused --retry-delay 1 -fsSL http://127.0.0.1:8443/ -o /tmp/whatssip.html || { cat /tmp/whatssip.log; exit 1; }
           grep -qi 'create the admin password' /tmp/whatssip.html
+          grep -Fq '© WhatsSIP.net' /tmp/whatssip.html
+          curl -fsS http://127.0.0.1:8443/whatssip-logo.svg | cmp - admin_assets/whatssip-logo.svg
           python3 - <<'PY'
           from pathlib import Path
           from subprocess import run
@@ -234,7 +243,7 @@ jobs:
           python3 - <<'PY'
           from subprocess import run
           passphrase = "CI-only disposable backup passphrase"
-          run(["sh", "install.sh", "uninstall", "--backup", "/tmp/before-uninstall.wsbackup"],
+          run(["bash", "-c", 'bash <(cat install.sh) uninstall --backup /tmp/before-uninstall.wsbackup'],
               input="\n".join(["CI-only disposable Dashboard password", passphrase, passphrase]) + "\n",
               text=True, check=True, start_new_session=True)
           PY
@@ -253,7 +262,7 @@ jobs:
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Verify scoped UFW rules and cleanup
         shell: bash
         run: |
@@ -276,6 +285,8 @@ jobs:
           if grep -q '^ufw allow 8443/tcp comment' <<< "$added"; then exit 1; fi
           sudo python3 installers/linux/firewall.py
           sudo ufw --force enable
+          sudo ufw status | grep -F 'WhatsSIP (SIP)'
+          sudo ufw status | grep -F 'WhatsSIP (RTP media)'
           sudo ufw allow in proto udp from 192.168.50.21 to 192.168.50.10 port 5060 comment 'WhatsSIP managed'
           sudo ufw allow in proto tcp from 192.168.50.0/24 to 192.168.50.10 port 8443 comment WhatsSIP
           sudo python3 installers/linux/firewall.py
@@ -310,7 +321,7 @@ jobs:
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: linux-package
           path: /tmp/whatssip-package
@@ -333,7 +344,15 @@ jobs:
             sleep 1
           done
           ss -Hlun 'sport = :5060' | grep -q ':5060'
+          snapshot() {
+            sudo find /etc/ssh -type f -exec sha256sum {} + | sort
+            sudo getent shadow | grep -v '^whatssip:' | sort | sha256sum
+            getent passwd | grep -v '^whatssip:' | sort | sha256sum
+          }
+          snapshot > /tmp/before-deb
           sudo apt-get install -y "$package"
+          snapshot > /tmp/after-deb
+          cmp /tmp/before-deb /tmp/after-deb
           sip_port=$(sudo python3 -c 'import json; print(json.load(open("/run/whatssip/connection.json"))["sipPort"])')
           test "$sip_port" = 15061
           sudo grep -Fx WHATSSIP_SIP_MODE=udp /etc/whatssip/whatssip.conf
@@ -406,7 +425,10 @@ jobs:
           page = browser.open(base + "/login", urlencode({"token": token, "password": password}).encode()).read()
           assert b"SIP device or PBX IP address" in page
           package_version = subprocess.check_output(["dpkg-query", "-W", "-f=${Version}", "whatssip"]).strip()
-          assert b"WhatsSIP v" + package_version in page
+          import html
+          assert "WhatsSIP v" + package_version.decode() in html.unescape(page.decode())
+          assert page.count("© WhatsSIP.net".encode()) == 2
+          assert b"Upgrade from file" in page
           assert b"Check for updates" in page
           assert f"SIP server {status['adminLan']}:{status['sipPort']}".encode() in page
           assert b"Network setup required" in page
@@ -504,7 +526,7 @@ jobs:
           cert = subprocess.check_output(["openssl", "x509", "-in", "/var/lib/whatssip/tls/dashboard-lan.pem"], text=True)
           context = ssl.create_default_context(cadata=cert)
           password = "CI-only Debian LAN setup password"
-          for protocol, web_port in (("tls", 80), ("udp", 443), ("udp", 8443)):
+          for protocol, web_port in (("udp", 18443), ("tls", 80), ("udp", 443), ("udp", 8443)):
               base = f"https://{config['adminLan']}:{config['webPort']}"
               client = build_opener(ProxyHandler({}), HTTPSHandler(context=context), HTTPCookieProcessor(CookieJar()))
               login = client.open(base + "/login").read()
@@ -532,6 +554,9 @@ jobs:
               for scheme in ("http", "https"):
                   login = f"{scheme}://{config['adminLan']}:{web_port}/login"
                   assert b"Sign in" in client.open(login, timeout=5).read()
+              assert json.loads(Path("/run/whatssip/dashboard").read_text()) == f"http://127.0.0.1:{web_port}/"
+              if web_port == 18443:
+                  subprocess.run(["sh","/tmp/whatssip-package/install.sh","backup","/tmp/custom.wsbackup"],input=password+"\n"+"CI backup passphrase fixture\n"*2,text=True,check=True,start_new_session=True)
               if web_port in (80, 443):
                   assert config.get("webSecondaryPort") == (443 if web_port == 80 else 80)
                   for scheme, default_port in (("http", 80), ("https", 443)):
@@ -570,6 +595,8 @@ jobs:
                       config = current
                       assert b"Sign in" in client.open(f"https://{config['adminLan']}:443/login", timeout=5).read()
                       if not enabled:
+                          assert json.loads(Path("/run/whatssip/dashboard").read_text()) == "https://127.0.0.1:443/"
+                          subprocess.run(["sh","/tmp/whatssip-package/install.sh","backup","/tmp/tls.wsbackup"],input=password+"\n"+"CI backup passphrase fixture\n"*2,text=True,check=True,start_new_session=True)
                           from urllib.error import URLError
                           try:
                               client.open(f"http://{config['adminLan']}:80/login", timeout=2).close()
@@ -622,11 +649,13 @@ jobs:
           lassign $argv setup package
           spawn sh $setup install $package
           expect {
+              -exact "Repair by reinstalling?" { send -- "y\r"; exp_continue }
               -exact "Enable this protection for direct Dashboard connections?" { send -- "y\r" }
               timeout { exit 1 }
               eof { exit 1 }
           }
           expect {
+              -exact "Enable automatic OS security updates and APT cleanup?" { send -- "n\r"; exp_continue }
               eof { exit [lindex [wait] 3] }
               timeout { exit 1 }
           }
@@ -666,7 +695,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: linux-package
           path: dist
@@ -679,18 +708,17 @@ jobs:
           dpkg-deb --raw-extract scan/WhatsSIP.deb scan/unpacked
           sudo apt-get -o Acquire::Retries=3 update
           sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends clamav
-          docker pull clamav/clamav:stable
-          signatures=$(docker create clamav/clamav:stable)
-          trap 'docker rm "$signatures" >/dev/null' EXIT
-          mkdir definitions
-          docker cp "$signatures:/var/lib/clamav/." definitions/
+          sudo systemctl stop clamav-freshclam || true
+          sudo freshclam --stdout || echo 'Checking age of local definitions'
           clamscan --version
+          stamp=$(clamscan --version | cut -d/ -f3-)
+          [[ -n "$stamp" && $(date -d "$stamp" +%s) -gt $(date -d '48 hours ago' +%s) ]]
           sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs \
-            clamscan --database="$PWD/definitions" --recursive --infected --alert-exceeds-max=yes \
+            clamscan --recursive --infected --alert-exceeds-max=yes \
             --max-filesize=128M --max-scansize=512M "$PWD/scan"
 
-  publish:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish)
+  attest:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish
     needs: [linux, linux-firewall, linux-systemd, linux-antivirus, security-audit]
     runs-on: ubuntu-24.04
     permissions:
@@ -701,7 +729,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: linux-package
           path: dist
@@ -721,6 +749,46 @@ jobs:
             --bundle dist/WhatsSIP.deb.sigstore.json --repo "$GH_REPO" \
             --signer-workflow "$GH_REPO/.github/workflows/unix-installers.yml" \
             --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: signed-package
+          path: dist/WhatsSIP.deb*
+          if-no-files-found: error
+
+  signed-upgrade:
+    needs: attest
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: signed-package
+          path: dist
+      - name: Test signed offline upgrade and existing credentials
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/test-signed-upgrade.sh
+
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish
+    needs: signed-upgrade
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: signed-package
+          path: dist
       - name: Publish the tested package
         run: |
           set -euo pipefail
@@ -741,8 +809,8 @@ jobs:
 
           If logged in as root, omit `sudo`. Then run:
 
-          ```sh
-          curl -fsSLo install.sh https://install.whatssip.net && sh ./install.sh
+          ```bash
+          bash <(curl -fsSL https://install.whatssip.net)
           ```
 
           Latest downloads: https://download.whatssip.net
@@ -757,21 +825,17 @@ jobs:
 
           ### Experimental outgoing WhatsApp calls
 
-          In the Dashboard, open **Outgoing WhatsApp calls** and enable the feature. Register an approved SIP phone or PBX, then dial through the WhatsSIP line. Select your dialling country to dial full national numbers. International numbers starting with `+` or `00` also work. A physical SIP phone to WhatsApp call is still pending validation.
+          New installations enable outgoing calls and start with the shared line off. Existing settings are preserved. Review **Outgoing WhatsApp calls** and configure either a dedicated account or the shared line. Register an approved SIP phone or PBX, then dial through the WhatsSIP line. Select your dialling country to dial full national numbers. International numbers starting with `+` or `00` also work. A physical SIP phone to WhatsApp call is still pending validation.
 
           The Debian package and its unpacked contents passed a ClamAV scan before publication.
 
           Under **Software updates** in the Dashboard, check for a new release or change the automatic update setting. Clean Debian installations default to verified updates at 03:00 server local time; upgrades preserve existing preferences. An update waits while a call is active or ringing and retries once the line is idle.
 
-          The Dashboard serves HTTP and HTTPS on port 8443 by default. Create the first admin password in your browser from any network that can reach the Dashboard. Dashboard sign-in and MFA remain in place. When UFW is installed, WhatsSIP opens the Dashboard port to reachable networks and manages SIP and RTP rules for approved devices.
+          The Dashboard serves HTTP and HTTPS on port 8443 by default. Use a trusted network and HTTPS during setup. The first visitor to finish setup controls the server. Select New installation or Restore from backup. Dashboard sign-in and MFA remain in place. When UFW is installed, WhatsSIP opens the Dashboard port to reachable networks and manages SIP and RTP rules for approved devices.
           NOTES
-          if gh release view "$tag" --json assets --jq '.assets[].name' | grep -Fx WhatsSIP.deb; then
-            gh release edit "$tag" --notes-file release-notes.md
-          else
-            gh release create "$tag" --target "$GITHUB_SHA" --latest --title "WhatsSIP ${tag#v}" \
-              --notes-file release-notes.md dist/WhatsSIP.deb dist/WhatsSIP.deb.sha256 dist/WhatsSIP.deb.sigstore.json
-          fi
-          assets=$(gh release view "$tag" --json assets --jq '.assets[].name')
-          for asset in WhatsSIP.deb WhatsSIP.deb.sha256 WhatsSIP.deb.sigstore.json; do
-            grep -Fxq "$asset" <<< "$assets"
-          done
+          test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          gh release create "$tag" --draft --target "$GITHUB_SHA" --title "WhatsSIP ${tag#v}" \
+            --notes-file release-notes.md dist/WhatsSIP.deb dist/WhatsSIP.deb.sha256 dist/WhatsSIP.deb.sigstore.json
+          gh release download "$tag" -D downloaded
+          diff -qr dist downloaded
+          gh release edit "$tag" --draft=false --latest

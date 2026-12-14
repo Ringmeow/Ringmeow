@@ -60,6 +60,9 @@ func lanDashboardTLS(directory string, address netip.Addr) (*tls.Config, error) 
 		return configuration(explicit), nil
 	}
 	path := filepath.Join(directory, "dashboard-lan.pem")
+	if address.IsLoopback() {
+		path = filepath.Join(directory, "dashboard-loopback.pem")
+	}
 	if existing, err := os.ReadFile(path); err == nil {
 		pair, parseErr := tls.X509KeyPair(existing, existing)
 		if parseErr != nil {
@@ -119,8 +122,19 @@ func lanDashboardTLS(directory string, address netip.Addr) (*tls.Config, error) 
 }
 
 func useLANDashboardCertificate(config *tls.Config, directory string, address netip.Addr) error {
-	lanTLS, err := lanDashboardTLS(directory, address)
+	lanTLS := config
+	if address.IsValid() {
+		var err error
+		lanTLS, err = lanDashboardTLS(directory, address)
+		if err != nil {
+			return err
+		}
+	}
+	loop, err := lanDashboardTLS(directory, netip.MustParseAddr("127.0.0.1"))
 	if err != nil {
+		return err
+	}
+	if err := savePublicCert(directory, "loopback.crt", loop.Certificates[0].Certificate[0]); err != nil {
 		return err
 	}
 	primary := config.Certificates[0]
@@ -131,8 +145,11 @@ func useLANDashboardCertificate(config *tls.Config, directory string, address ne
 	config.Certificates = nil
 	config.GetCertificate = func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
 		local, err := netip.ParseAddrPort(hello.Conn.LocalAddr().String())
+		if err == nil && local.Addr().Unmap().IsLoopback() && hello.ServerName == "" {
+			return &loop.Certificates[0], nil
+		}
 		if hello.ServerName != "" && leaf.VerifyHostname(hello.ServerName) == nil ||
-			err == nil && local.Addr().Unmap() != address {
+			!address.IsValid() || err == nil && local.Addr().Unmap() != address {
 			return &primary, nil
 		}
 		return &lanTLS.Certificates[0], nil

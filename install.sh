@@ -1,33 +1,38 @@
 #!/bin/sh
 set -eu
 
-setup_copy=
-setup_identity=
 download_dir=
-
 cleanup() {
+  # This private staging directory is created by this process. User-supplied
+  # packages and the invoking script are never owned by the cleanup routine.
   if [ -n "$download_dir" ]; then
-    rm -f -- "$download_dir/WhatsSIP.deb" || :
+    rm -f -- "$download_dir/WhatsSIP.deb" "$download_dir/bundle" "$download_dir/gh" "$download_dir/gh.tar.gz"
     rmdir -- "$download_dir" || :
-  fi
-  if [ -n "$setup_copy" ] && [ ! -L "$setup_copy" ] &&
-    [ "$(stat -c '%d:%i:%y:%z:%s' -- "$setup_copy" 2>/dev/null || :)" = "$setup_identity" ]; then
-    rm -f -- "$setup_copy" || :
   fi
 }
 
-# The no-argument quick setup uses a disposable install.sh download.
-# Keep repository copies and copies used for explicit maintenance commands.
-if [ "$#" -eq 0 ] && [ "${0##*/}" = install.sh ] && [ -f "$0" ] && [ ! -L "$0" ]; then
-  setup_directory=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
-  if [ ! -e "$setup_directory/.git" ] && [ ! -f "$setup_directory/go.mod" ]; then
-    setup_identity=$(stat -c '%d:%i:%y:%z:%s' -- "$setup_directory/install.sh" 2>/dev/null || :)
-    if [ -n "$setup_identity" ]; then
-      setup_copy=$setup_directory/install.sh
-      printf '\n%s\n' 'This downloaded setup script will be removed when it exits.'
-    fi
+verify_release() {
+  verifier=/usr/lib/whatssip/$architecture/gh
+  if [ ! -x "$verifier" ]; then
+    case "$architecture" in
+      amd64) digest=1bbab1a7006c882dcfb729ea48dd592958b0a681b38da26692018f941955266d ;;
+      arm64) digest=b661012cb007e5bb27ddc95946c1a4280d266f93af0c99cae7623b7480b72024 ;;
+    esac
+    verifier="$download_dir/gh"
+    archive=gh_2.106.1_linux_$architecture
+    curl -q --proto '=https' --proto-redir '=https' -fsSL --retry 3 --max-time 120 \
+      "https://github.com/cli/cli/releases/download/v2.106.1/$archive.tar.gz" -o "$download_dir/gh.tar.gz"
+    printf '%s  %s\n' "$digest" "$download_dir/gh.tar.gz" | sha256sum -c -
+    tar -xzOf "$download_dir/gh.tar.gz" "$archive/bin/gh" > "$verifier"
+    chmod 0700 "$verifier"
   fi
-fi
+  GH_PROMPT_DISABLED=1 "$verifier" attestation verify "$package" --bundle "$download_dir/bundle" \
+    --repo WhatsSIP/WhatsSIP --source-ref refs/heads/main --deny-self-hosted-runners \
+    --cert-identity https://github.com/WhatsSIP/WhatsSIP/.github/workflows/unix-installers.yml@refs/heads/main
+  test "$(dpkg-deb -f "$package" Version)" = "${tag#v}"
+  test "$(dpkg-deb -f "$package" Architecture)" = all
+  test "$(dpkg-deb -f "$package" Package)" = whatssip
+}
 trap cleanup EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
@@ -73,16 +78,76 @@ check_ufw() {
   esac
 }
 
-offer_os_maintenance() {
-  # Only offer on recognised APT distributions; never manage appliance hosts.
-  [ -r /etc/os-release ] || return 0
+maintenance_supported() {
+  # Only offer on recognised APT distributions; exclude unsupported hosts.
+  [ -r /etc/os-release ] || return 1
   os_id=$( ( . /etc/os-release; printf '%s' "${ID:-}" ) )
-  case "$os_id" in debian|raspbian|ubuntu|linuxmint|zorin) ;; *) return 0 ;; esac
+  case "$os_id" in debian|raspbian|ubuntu|linuxmint|zorin) ;; *) return 1 ;; esac
   if [ -e /etc/pve ] || [ -e /usr/bin/pveversion ] ||
      [ -e /etc/umbrel ] || [ -d /home/umbrel/umbrel ] ||
      [ -e /usr/local/bin/umbrel ] || [ -e /etc/umbrel-os ]; then
+    return 1
+  fi
+  [ -d /run/systemd/system ]
+}
+
+reboot_supported() {
+  maintenance_supported || return 1
+  command -v systemd-detect-virt >/dev/null 2>&1 || return 1
+  container_type=$(systemd-detect-virt --container 2>/dev/null || :)
+  case "$container_type" in none|lxc) return 0 ;; *) return 1 ;; esac
+}
+
+configure_os_updates() {
+  apt-config dump | grep -E 'APT::Periodic::|Unattended-Upgrade::Automatic-Reboot' || :
+  if ! maintenance_supported; then
+    printf 'OS maintenance is not supported on this host.\n'
     return 0
   fi
+  offer_os_maintenance
+  if ! reboot_supported; then
+    printf 'Automatic reboot configuration is unavailable on this system.\n'
+    return 0
+  fi
+  if ! dpkg-query -W -f='${db:Status-Status}' unattended-upgrades 2>/dev/null | grep -qx installed; then
+    printf 'Install unattended-upgrades before configuring reboots.\n'
+    return 0
+  fi
+  current_reboot=$(apt-config shell VALUE Unattended-Upgrade::Automatic-Reboot | cut -d "'" -f 2)
+  current_time=$(apt-config shell VALUE Unattended-Upgrade::Automatic-Reboot-Time | cut -d "'" -f 2)
+  case "$current_reboot" in
+    true|yes|1) printf '\nAutomatic reboots: Enabled\nReboot time: %s\n' "${current_time:-now}"; reboot_value=false; action=Disable ;;
+    *) printf '\nAutomatic reboots: Disabled\n'; reboot_value=true; action=Enable ;;
+  esac
+  printf 'Automatic reboots may interrupt active calls.\n'
+  printf '1) %s automatic reboots\n0) Return to main menu\nChoose: ' "$action"
+  IFS= read -r reboot_choice || return 0
+  [ "$reboot_choice" = 1 ] || return 0
+  printf 'Apply this reboot policy? [y/N] '
+  IFS= read -r confirm || return 0
+  case "$confirm" in y|Y|yes|YES) ;; *) return 0 ;; esac
+  if ! run_as_root sh -c '
+    set -eu
+    dest=/etc/apt/apt.conf.d/99whatssip-reboot
+    if [ -e "$dest" ] || [ -L "$dest" ]; then
+      [ -f "$dest" ] && [ ! -L "$dest" ] && grep -qx "// Managed by WhatsSIP Setup" "$dest" || exit 1
+    fi
+    tmp=$(mktemp /etc/apt/apt.conf.d/.whatssip-reboot.XXXXXX)
+    trap "rm -f -- \"$tmp\"" EXIT
+    printf "// Managed by WhatsSIP Setup\nUnattended-Upgrade::Automatic-Reboot \"%s\";\nUnattended-Upgrade::Automatic-Reboot-Time \"04:00\";\nUnattended-Upgrade::Automatic-Reboot-WithUsers \"true\";\n" "$1" > "$tmp"
+    chmod 0644 "$tmp"
+    mv -T -- "$tmp" "$dest"
+  ' sh "$reboot_value"; then
+    printf 'Could not save reboot policy.\n' >&2
+    return 0
+  fi
+  printf 'Reboot policy saved. Effective settings:\n'
+  apt-config dump | grep -E 'Unattended-Upgrade::Automatic-Reboot' || :
+  printf 'Reboots depend on update reboot markers and system/container support.\n'
+}
+
+offer_os_maintenance() {
+  maintenance_supported || return 0
   # Do not alter existing maintenance policies, even if disabled.
   if dpkg-query -W -f='${db:Status-Status}' unattended-upgrades 2>/dev/null | grep -qx installed ||
      [ -e /etc/apt/apt.conf.d/20auto-upgrades ] ||
@@ -104,6 +169,8 @@ offer_os_maintenance() {
   if command -v systemd-detect-virt >/dev/null 2>&1 &&
      ! systemd-detect-virt --container --quiet; then
     kernel_cleanup=true
+  fi
+  if reboot_supported; then
     printf '\nAllow automatic reboots at 04:00 local time when required by updates? Active calls may be interrupted. [y/N] '
     IFS= read -r reboot_choice || reboot_choice=no
     case "$reboot_choice" in y|Y|yes|YES) automatic_reboot=true ;; esac
@@ -233,9 +300,11 @@ firewall_review() {
   fi
   printf 'Firewall activation and rule changes must be reviewed from a local console to avoid SSH lockout.\n'
   printf 'No firewall rules have been changed.\n'
-  printf 'Review optional WhatsSIP Fail2Ban protection? [y/N] '
-  IFS= read -r answer || return 0
-  case "$answer" in y|Y|yes|YES) offer_fail2ban ;; esac
+  if run_as_root fail2ban-client status whatssip-dashboard >/dev/null 2>&1; then
+    printf 'WhatsSIP Dashboard Fail2Ban protection: Enabled (active).\n'
+  else
+    offer_fail2ban
+  fi
 }
 
 backup_file() {
@@ -262,8 +331,9 @@ while [ "$#" -eq 0 ]; do
   printf 'Bring your WhatsApp calls to your SIP phones.\n\n'
   printf 'This setup assistant will help you install,\nupdate and maintain WhatsSIP.\n\n'
   printf '  1) Install, upgrade or repair\n  2) Back up your settings\n  3) Restore a backup\n  4) Uninstall WhatsSIP\n  5) Run health diagnostics\n  6) Configure operating system updates\n  7) Review network / static IP address\n  8) Check firewall\n  0) Exit\n\n'
-  printf 'Choose an option: '
+  printf '© WhatsSIP.net\nChoose an option: '
   IFS= read -r choice || { printf '\nInput closed; setup cancelled.\n' >&2; exit 1; }
+  choice=$(printf '%s' "$choice" | LC_ALL=C sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
   case "$choice" in
     1) set -- install ;;
     2)
@@ -290,7 +360,7 @@ while [ "$#" -eq 0 ]; do
     4)
       printf '\nUninstall WhatsSIP\n\n'
       printf '  1) Keep settings and data\n  2) Back up, then uninstall\n  3) Delete settings and data\n  0) Back\n\n'
-      printf 'Choose an option: '
+      printf '© WhatsSIP.net\nChoose an option: '
       IFS= read -r choice || exit 0
       case "$choice" in
         1) printf 'Uninstall WhatsSIP and keep settings? [y/N] '; IFS= read -r confirm || exit 0; case "$confirm" in y|Y|yes|YES) set -- uninstall ;; esac ;;
@@ -306,14 +376,185 @@ while [ "$#" -eq 0 ]; do
       esac
       ;;
     5) health_diagnostics ;;
-    6) apt-config dump | grep -E 'APT::Periodic::|Unattended-Upgrade::Automatic-Reboot' || :; offer_os_maintenance ;;
+    6) configure_os_updates ;;
     7) network_review ;;
     8) firewall_review ;;
-    0) exit 0 ;;
+    0) printf '\nThank you for using WhatsSIP. Goodbye!\n'; exit 0 ;;
     '') continue ;;
     *) printf 'Choose an option from 0 to 8.\n' ;;
   esac
 done
+
+backup_restore() {
+    if [ "$1" = backup ]; then
+      [ "$#" -eq 2 ] || usage
+    else
+      [ "$#" -ge 2 ] && [ "$#" -le 4 ] || usage
+    fi
+    command -v python3 >/dev/null || { printf 'Install Python 3 to use backup and restore.\n' >&2; exit 1; }
+    if [ -z "${WHATSSIP_DASHBOARD_PORT:-}" ]; then
+      dashboard_port=$(run_as_root python3 -c 'import json; print(json.load(open("/run/whatssip/connection.json"))["webPort"])' 2>/dev/null || true)
+      if [ -n "$dashboard_port" ]; then
+        export WHATSSIP_DASHBOARD_PORT="$dashboard_port"
+      fi
+    fi
+    dashboard_mode=$(run_as_root python3 -c 'import json; print(json.load(open("/run/whatssip/connection.json"))["adminMode"])' 2>/dev/null || true)
+    case "$dashboard_mode" in
+      https)
+        cert_path=/var/lib/whatssip/tls/loopback.crt
+        run_as_root test -f "$cert_path" || cert_path=/var/lib/whatssip/tls/server.crt
+        WHATSSIP_LOCAL_CERT=$(run_as_root openssl x509 -in "$cert_path" -outform PEM)
+        export WHATSSIP_LOCAL_CERT ;;
+      https-mtls) echo "Use the Dashboard with your client certificate for backup or restore." >&2; exit 1 ;;
+      *) unset WHATSSIP_LOCAL_CERT ;;
+    esac
+    python3 -c "$(cat <<'PYTHON'
+import getpass
+import ssl
+from urllib.request import HTTPSHandler
+import http.cookiejar
+import os
+from html.parser import HTMLParser
+from pathlib import Path
+import sys
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import HTTPCookieProcessor, HTTPRedirectHandler, ProxyHandler, Request, build_opener
+from uuid import uuid4
+
+
+class FormToken(HTMLParser):
+    value = None
+    next_address = None
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "a" and attrs.get("class") == "button":
+            self.next_address = attrs.get("href")
+        if tag == "input" and attrs.get("name") == "token":
+            self.value = attrs.get("value")
+
+
+class LocalRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not newurl.startswith(base + "/"):
+            raise ValueError("The Dashboard redirected away from its local address.")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def request(path, fields=None, content_type="application/x-www-form-urlencoded"):
+    body = urlencode(fields).encode() if isinstance(fields, dict) else fields
+    return client.open(Request(base + path, data=body, headers={"Content-Type": content_type}), timeout=120)
+
+
+def multipart(fields, data):
+    boundary = uuid4().hex
+    parts = [
+        f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode()
+        for name, value in fields.items()
+    ]
+    parts.extend((
+        f'--{boundary}\r\nContent-Disposition: form-data; name="backup"; filename="restore.wsbackup"\r\n'
+        'Content-Type: application/octet-stream\r\n\r\n'.encode(),
+        data, f'\r\n--{boundary}--\r\n'.encode(),
+    ))
+    return b"".join(parts), f"multipart/form-data; boundary={boundary}"
+
+
+action, filename, *sip_options = sys.argv[1:]
+path = Path(filename)
+limit = 64 << 20
+try:
+    port = int(os.environ.get("WHATSSIP_DASHBOARD_PORT", "8443"))
+    if not 1 <= port <= 65535:
+        raise ValueError("Invalid local Dashboard port.")
+    cert = os.environ.get("WHATSSIP_LOCAL_CERT")
+    scheme = "https" if cert else "http"
+    base = f"{scheme}://127.0.0.1:{port}"
+    cookies = http.cookiejar.CookieJar()
+    tls_context = ssl.create_default_context(cadata=cert)
+    if cert:
+        tls_context.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
+    client = build_opener(ProxyHandler({}), HTTPCookieProcessor(cookies), LocalRedirect(), HTTPSHandler(context=tls_context))
+    if action == "backup" and (path.exists() or path.is_symlink()):
+        raise ValueError("The backup destination already exists.")
+    if action == "restore":
+        with path.open("rb") as source:
+            data = source.read(limit + 1)
+        if not 0 < len(data) <= limit:
+            raise ValueError("The backup file is empty or exceeds 64 MiB.")
+        if input("Replace the current WhatsSIP data? Type yes to continue: ") != "yes":
+            raise ValueError("Restore cancelled.")
+
+    with request("/login") as response:
+        page = response.read().decode()
+    parser = FormToken()
+    parser.feed(page)
+    if not parser.value:
+        raise ValueError("Could not find the Dashboard sign-in token.")
+    password = getpass.getpass("Dashboard admin password: ")
+    code = getpass.getpass("Authenticator or recovery code (Enter if disabled): ") if 'name="code"' in page else ""
+    with request("/login", {"token": parser.value, "password": password, "code": code}) as response:
+        if response.geturl() != base + "/":
+            raise ValueError("Dashboard sign-in did not complete.")
+    try:
+        passphrase = getpass.getpass("Backup passphrase: ")
+        fields = {"token": parser.value, "password": password, "passphrase": passphrase}
+        if action == "backup":
+            fields["confirm-passphrase"] = getpass.getpass("Confirm backup passphrase: ")
+            with request("/backup", fields) as response:
+                if response.headers.get_content_type() != "application/octet-stream":
+                    raise ValueError("The Dashboard did not return a backup file.")
+                data = response.read(limit + 1)
+            if not 0 < len(data) <= limit:
+                raise ValueError("The Dashboard returned an invalid backup size.")
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            try:
+                with os.fdopen(fd, "wb") as destination:
+                    destination.write(data)
+            except OSError:
+                path.unlink()
+                raise
+            print(f"Encrypted backup written to {path}")
+        else:
+            fields["replace"] = "yes"
+            for option in sip_options:
+                if option == "--available-ports":
+                    fields["restore-free-ports"] = "yes"
+                elif option == "--local-only":
+                    fields["restore-local-only"] = "yes"
+                else:
+                    fields["restore-sip-device"] = option
+            body, content_type = multipart(fields, data)
+            with request("/restore", body, content_type) as response:
+                if response.status != 202:
+                    raise ValueError("The Dashboard did not accept the restore.")
+                result = FormToken()
+                result.feed(response.read().decode())
+            print("Restore accepted. WhatsSIP will restart to apply it.")
+            if result.next_address:
+                print(f"Dashboard after restart: {result.next_address}")
+    finally:
+        try:
+            request("/logout", {"token": parser.value}).close()
+        except (URLError, OSError):
+            pass
+except HTTPError as error:
+    text = error.read().decode(errors="replace")
+    from html import unescape
+    import re
+    message = re.search(r'<[^>]+class="[^"]*(?:alert|message|error)[^"]*"[^>]*>([^<]+)', text)
+    if message:
+        reason = unescape(message.group(1)).strip()
+        if "No LAN SIP device is configured" in reason:
+            reason = "The backup has no LAN SIP device address. Choose Restore again and enter your phone or PBX IP, or type local to keep SIP on this computer."
+        sys.exit(reason)
+    sys.exit(f"Dashboard request failed (HTTP {error.code}).")
+except (ValueError, OSError, URLError, EOFError) as error:
+    sys.exit(str(error))
+PYTHON
+)" "$@"
+}
 
 case "${1:-}" in
   install)
@@ -360,6 +601,8 @@ case "${1:-}" in
       checksum=$(curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 "$release/$asset.sha256?setup=$request")
       printf '%s\n' "$checksum" | grep -Eq '^[0-9a-f]{64}$' || { printf 'Invalid package checksum.\n' >&2; exit 1; }
       printf '%s  %s\n' "$checksum" "$package" | sha256sum -c -
+      curl -q --proto '=https' --proto-redir '=https' -fsSL --retry 3 --max-filesize 2097152 -o "$download_dir/bundle" "$release/$asset.sigstore.json"
+      verify_release
       chmod 0755 "$download_dir"
       chmod 0644 "$package"
     fi
@@ -441,7 +684,7 @@ case "${1:-}" in
       '') [ "$#" -eq 1 ] || usage ;;
       --backup)
         [ "$#" -eq 3 ] || usage
-        sh "$0" backup "$3"
+        backup_restore backup "$3"
         ;;
       --purge)
         [ "$#" -eq 2 ] || usage
@@ -475,157 +718,7 @@ case "${1:-}" in
     fi
     ;;
   backup|restore)
-    if [ "$1" = backup ]; then
-      [ "$#" -eq 2 ] || usage
-    else
-      [ "$#" -ge 2 ] && [ "$#" -le 4 ] || usage
-    fi
-    command -v python3 >/dev/null || { printf 'Install Python 3 to use backup and restore.\n' >&2; exit 1; }
-    if [ -z "${WHATSSIP_DASHBOARD_PORT:-}" ]; then
-      dashboard_port=$(run_as_root python3 -c 'import json; print(json.load(open("/run/whatssip/connection.json"))["webPort"])' 2>/dev/null || true)
-      if [ -n "$dashboard_port" ]; then
-        export WHATSSIP_DASHBOARD_PORT="$dashboard_port"
-      fi
-    fi
-    python3 -c "$(cat <<'PYTHON'
-import getpass
-import http.cookiejar
-import os
-from html.parser import HTMLParser
-from pathlib import Path
-import sys
-from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
-from urllib.request import HTTPCookieProcessor, HTTPRedirectHandler, ProxyHandler, Request, build_opener
-from uuid import uuid4
-
-
-class FormToken(HTMLParser):
-    value = None
-    next_address = None
-
-    def handle_starttag(self, tag, attrs):
-        attrs = dict(attrs)
-        if tag == "a" and attrs.get("class") == "button":
-            self.next_address = attrs.get("href")
-        if tag == "input" and attrs.get("name") == "token":
-            self.value = attrs.get("value")
-
-
-class LocalRedirect(HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        if not newurl.startswith(base + "/"):
-            raise ValueError("The Dashboard redirected away from its local address.")
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
-
-
-def request(path, fields=None, content_type="application/x-www-form-urlencoded"):
-    body = urlencode(fields).encode() if isinstance(fields, dict) else fields
-    return client.open(Request(base + path, data=body, headers={"Content-Type": content_type}), timeout=120)
-
-
-def multipart(fields, data):
-    boundary = uuid4().hex
-    parts = [
-        f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode()
-        for name, value in fields.items()
-    ]
-    parts.extend((
-        f'--{boundary}\r\nContent-Disposition: form-data; name="backup"; filename="restore.wsbackup"\r\n'
-        'Content-Type: application/octet-stream\r\n\r\n'.encode(),
-        data, f'\r\n--{boundary}--\r\n'.encode(),
-    ))
-    return b"".join(parts), f"multipart/form-data; boundary={boundary}"
-
-
-action, filename, *sip_options = sys.argv[1:]
-path = Path(filename)
-limit = 64 << 20
-try:
-    port = int(os.environ.get("WHATSSIP_DASHBOARD_PORT", "8443"))
-    if not 1 <= port <= 65535:
-        raise ValueError("Invalid local Dashboard port.")
-    base = f"http://127.0.0.1:{port}"
-    cookies = http.cookiejar.CookieJar()
-    client = build_opener(ProxyHandler({}), HTTPCookieProcessor(cookies), LocalRedirect())
-    if action == "backup" and (path.exists() or path.is_symlink()):
-        raise ValueError("The backup destination already exists.")
-    if action == "restore":
-        with path.open("rb") as source:
-            data = source.read(limit + 1)
-        if not 0 < len(data) <= limit:
-            raise ValueError("The backup file is empty or exceeds 64 MiB.")
-        if input("Replace the current WhatsSIP data? Type yes to continue: ") != "yes":
-            raise ValueError("Restore cancelled.")
-
-    with request("/login") as response:
-        page = response.read().decode()
-    parser = FormToken()
-    parser.feed(page)
-    if not parser.value:
-        raise ValueError("Could not find the Dashboard sign-in token.")
-    password = getpass.getpass("Dashboard admin password: ")
-    code = getpass.getpass("Authenticator or recovery code (Enter if disabled): ") if 'name="code"' in page else ""
-    with request("/login", {"token": parser.value, "password": password, "code": code}) as response:
-        if response.geturl() != base + "/":
-            raise ValueError("Dashboard sign-in did not complete.")
-    try:
-        passphrase = getpass.getpass("Backup passphrase: ")
-        fields = {"token": parser.value, "password": password, "passphrase": passphrase}
-        if action == "backup":
-            fields["confirm-passphrase"] = getpass.getpass("Confirm backup passphrase: ")
-            with request("/backup", fields) as response:
-                if response.headers.get_content_type() != "application/octet-stream":
-                    raise ValueError("The Dashboard did not return a backup file.")
-                data = response.read(limit + 1)
-            if not 0 < len(data) <= limit:
-                raise ValueError("The Dashboard returned an invalid backup size.")
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            try:
-                with os.fdopen(fd, "wb") as destination:
-                    destination.write(data)
-            except OSError:
-                path.unlink()
-                raise
-            print(f"Encrypted backup written to {path}")
-        else:
-            fields["replace"] = "yes"
-            for option in sip_options:
-                if option == "--available-ports":
-                    fields["restore-free-ports"] = "yes"
-                elif option == "--local-only":
-                    fields["restore-local-only"] = "yes"
-                else:
-                    fields["restore-sip-device"] = option
-            body, content_type = multipart(fields, data)
-            with request("/restore", body, content_type) as response:
-                if response.status != 202:
-                    raise ValueError("The Dashboard did not accept the restore.")
-                result = FormToken()
-                result.feed(response.read().decode())
-            print("Restore accepted. WhatsSIP will restart to apply it.")
-            if result.next_address:
-                print(f"Dashboard after restart: {result.next_address}")
-    finally:
-        try:
-            request("/logout", {"token": parser.value}).close()
-        except (URLError, OSError):
-            pass
-except HTTPError as error:
-    text = error.read().decode(errors="replace")
-    from html import unescape
-    import re
-    message = re.search(r'<[^>]+class="[^"]*(?:alert|message|error)[^"]*"[^>]*>([^<]+)', text)
-    if message:
-        reason = unescape(message.group(1)).strip()
-        if "No LAN SIP device is configured" in reason:
-            reason = "The backup has no LAN SIP device address. Choose Restore again and enter your phone or PBX IP, or type local to keep SIP on this computer."
-        sys.exit(reason)
-    sys.exit(f"Dashboard request failed (HTTP {error.code}).")
-except (ValueError, OSError, URLError, EOFError) as error:
-    sys.exit(str(error))
-PYTHON
-)" "$@"
+    backup_restore "$@"
     ;;
   *) usage ;;
 esac

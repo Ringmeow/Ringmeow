@@ -25,7 +25,7 @@ ProtectHome=yes
 ProtectSystem=strict
 ReadWritePaths=/var/lib/whatssip-update-settings
 RuntimeDirectory=whatssip
-RuntimeDirectoryMode=0700
+RuntimeDirectoryMode=0711
 StateDirectory=whatssip
 StateDirectoryMode=0700
 

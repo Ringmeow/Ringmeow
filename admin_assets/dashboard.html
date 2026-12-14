@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>WhatsSIP Admin</title>
   <link rel="stylesheet" href="/dashboard.css">
-  <link rel="icon" href="/whatssip-icon.svg" type="image/svg+xml">
+  <link rel="icon" href="/whatssip-logo.svg" type="image/svg+xml">
   {{if not (or .PasswordChanged .NextAddress)}}<script src="/dashboard.js" defer></script>{{end}}
 </head>
 <body{{if not (or .PasswordChanged .NextAddress)}} class="dashboard-page"{{end}}>
@@ -53,7 +53,20 @@
     </div>
     {{else}}<p class="notice {{if .Failed}}error{{end}}" role="status" data-notice-view="{{.InitialView}}">{{.Message}}</p>{{end}}
     {{end}}
+    {{if .MissingBind}}<p role="alert">SIP is paused. The saved address {{.MissingBind}} is unavailable. Restore the address or <a href="#sip-setup">save your SIP network settings again</a>.</p>{{end}}
     <div id="dashboard-overview" data-dashboard-view="overview" data-title="WhatsSIP dashboard" data-description="Everything you need to manage your WhatsApp calls.">
+      {{if .CanScheduleUpdates}}
+      <details class="panel overview-panel" {{if not (linkedAccountCount .Accounts)}}open{{end}}>
+        <summary>Finish setting up WhatsSIP</summary>
+        <ol>
+          <li><a href="/mfa">Set up two-step verification</a> and save the recovery codes.</li>
+          <li><a href="#connection">Check your server address and ports</a>. Reserve this address in your router or set a static address.</li>
+          <li><a href="#pairing">Pair WhatsApp</a>. Create a dedicated SIP account or enable the shared line under SIP devices.</li>
+          <li><a href="#sip-setup">Configure your SIP phone or PBX</a> and check registration. Review outgoing calls and choose your dialling country for national numbers.</li>
+        </ol>
+        <p>{{if linkedAccountCount .Accounts}}Check the registration below and make a test call to confirm setup.{{else}}Your linked accounts and SIP registration will appear below.{{end}}</p>
+      </details>
+      {{end}}
       <div class="status-grid" aria-live="polite">
         <section class="status-card"><h2>WhatsApp <span aria-hidden="true">◉</span></h2><p id="wa-status" class="state" data-state="{{.Status.WhatsApp}}">{{.Status.WhatsApp}}</p><span id="overview-linked-count">{{linkedAccountCount .Accounts}}{{if eq (linkedAccountCount .Accounts) 1}} linked account{{else}} linked accounts{{end}}</span><a class="status-link" href="#pairing">Manage accounts <span aria-hidden="true">›</span></a></section>
         <section class="status-card"><h2>SIP phones <span aria-hidden="true">☎</span></h2><p id="sip-status" class="state" data-state="{{.Status.SIP}}">{{.Status.SIP}}</p><span id="registered-sip-users"{{if not .Status.RegisteredSIPUsers}} hidden{{end}}>{{.Status.RegisteredSIPUsers}}</span>{{if .SIPMode}}<div>{{.SIPMode}}</div>{{end}}{{if .SIPAddress}}<a class="status-link" href="#sip-setup">Manage SIP devices <span aria-hidden="true">›</span></a>{{end}}</section>
@@ -89,7 +102,6 @@
     </section>
     <section class="panel settings-view" id="about" data-dashboard-view="about" data-title="About WhatsSIP" data-description="Version, documentation and project information.">
       <img class="brand-image" src="/whatssip-logo.svg" alt="WhatsSIP" width="420" height="112">
-      <h2>WhatsSIP</h2>
       <p>Version <strong>{{.Version}}</strong></p>
       <p>Bridge WhatsApp voice calls to SIP telephone devices.</p>
       <p>© WhatsSIP.net · Free and open source · GPL-3.0</p>
@@ -463,6 +475,18 @@
       </form>
       {{end}}
       {{if .CanScheduleUpdates}}
+      {{if .UpdateResult}}<p role="status">{{.UpdateResult}}</p>{{end}}
+      <details><summary>Upgrade from file</summary>
+        <p>Upload a newer official release and the exact current release for rollback. Each requires its matching .sigstore.json bundle. Updates wait for active calls to finish.</p>
+        <form class="add" action="/updates/local" method="post" enctype="multipart/form-data">
+          <input type="hidden" name="token" value="{{.FormToken}}">
+          <label>New DEB<input type="file" name="candidate.deb" accept=".deb" required></label>
+          <label>New signature<input type="file" name="candidate.deb.sigstore.json" accept=".json" required></label>
+          <label>Current DEB<input type="file" name="previous.deb" accept=".deb" required></label>
+          <label>Current signature<input type="file" name="previous.deb.sigstore.json" accept=".json" required></label>
+          <button>Verify and install</button>
+        </form>
+      </details>
       <form class="update-schedule" action="/updates/settings" method="post">
         <input type="hidden" name="token" value="{{.FormToken}}">
         <label class="inline-choice"><input type="checkbox" name="automatic-updates" value="yes" {{if .AutomaticUpdates}}checked{{end}}> Install updates automatically</label>

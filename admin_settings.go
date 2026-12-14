@@ -229,6 +229,8 @@ func loadAdminPasswordsForSetup(ctx context.Context, db *sql.DB, legacyPath, use
 	if migrate && os.IsNotExist(err) {
 		// Only a fresh installation defaults to accepting non-blocked callers.
 		values.AllowAllCalls = true
+		values.SharedSIPDisabled = true
+		values.OutgoingCalls = true
 	}
 	if migrate {
 		switch {

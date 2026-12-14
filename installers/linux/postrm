@@ -14,8 +14,10 @@ rm -f -- /etc/whatssip/automatic-updates /run/whatssip-ufw.lock /run/whatssip-ad
 
 # Only remove a local service identity with the package's expected home and private group.
 account=$(getent -s files passwd whatssip || true)
-if [ -n "$account" ]; then
-  IFS=: read -r name password uid gid gecos home shell <<ACCOUNT
+owner=/var/lib/whatssip-service-owner
+if [ -n "$account" ] && [ -f "$owner" ] && [ ! -L "$owner" ] &&
+   [ "$(stat -c %u "$owner")" = 0 ] && [ "$(cat "$owner")" = "$account" ]; then
+  IFS=: read -r _name _password uid gid _gecos home shell <<ACCOUNT
 $account
 ACCOUNT
   group=$(getent -s files group whatssip || true)
@@ -27,3 +29,4 @@ ACCOUNT
     fi
   fi
 fi
+rm -f -- "$owner"

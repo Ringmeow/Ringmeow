@@ -8,5 +8,5 @@
     <p>Link a WhatsApp account, choose which callers can reach you, and send incoming calls to a SIP device. Manage connections and encrypted backups in the local Dashboard.</p>
   </description>
   <launchable type="desktop-id">whatssip.desktop</launchable>
-  <url type="homepage">https://github.com/JohnWallerUK/WhatsSIP</url>
+  <url type="homepage">https://www.whatssip.net</url>
 </component>

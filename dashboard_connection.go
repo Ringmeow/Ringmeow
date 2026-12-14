@@ -15,6 +15,7 @@ import (
 )
 
 type dashboardConnection struct {
+	sipRecovery         bool
 	firewallSocket      string
 	managedHostFirewall bool
 	mode                string

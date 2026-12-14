@@ -5,6 +5,13 @@
   if (!field) {
     const passwordView = document.querySelector("[data-linux-setup]");
     const restoreView = document.getElementById("setup-restore-view");
+    const welcome = document.getElementById("setup-welcome");
+    if (welcome && passwordView) {
+      const flow = params.get("setup");
+      const invalid = passwordView.querySelector('[role="status"]');
+      welcome.hidden = !!invalid || flow === "new" || (flow === "restore" && !!restoreView);
+      passwordView.hidden = !welcome.hidden;
+    }
     if (passwordView && restoreView && params.get("setup") === "restore") {
       passwordView.hidden = true;
       restoreView.hidden = false;

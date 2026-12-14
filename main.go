@@ -154,6 +154,11 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 	}
 
 	linuxSetup := os.Getenv("WHATSSIP_DEBIAN_SETUP") == "1"
+	if linuxSetup {
+		if err := renewGeneratedCertificate(certificates, time.Now()); err != nil {
+			return fmt.Errorf("renew dashboard certificate: %w", err)
+		}
+	}
 	sipPassword, _ := secret(secrets, "sip-password")
 	if linuxSetup && sipPassword == "" {
 		sipPassword = rand.Text()
@@ -205,17 +210,24 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		}
 	}
 	savedDevices := saved.SIPDevices
+	sipRecovery := false
 	peersSetting := os.Getenv("WHATSSIP_ADDITIONAL_SIP_PEERS")
 	if savedDevices != nil {
 		bind, err = savedDevices.bindAddress(bind)
-		if err != nil {
+		if err != nil && linuxSetup && missingLocalBind(savedDevices.Bind) {
+			sipRecovery = true
+			log.Print("Saved SIP address unavailable. SIP paused until the network settings are repaired.")
+			bind = netip.MustParseAddr("127.0.0.1")
+			peer, peersSetting = bind, ""
+		} else if err != nil {
 			return err
+		} else {
+			peer, _, err = savedDevices.resolve(bind)
+			if err != nil {
+				return err
+			}
+			peersSetting = savedDevices.Additional
 		}
-		peer, _, err = savedDevices.resolve(bind)
-		if err != nil {
-			return err
-		}
-		peersSetting = savedDevices.Additional
 	}
 	webPort, err := strconv.Atoi(adminPort)
 	if err != nil {
@@ -231,7 +243,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 	}
 	saveLocalSIPPort := false
 	if os.Getenv("WHATSSIP_SYSTEMD_RESTART") == "1" &&
-		savedPorts == (servicePorts{}) && ports.SIP == 5060 && bind.IsLoopback() {
+		!sipRecovery && savedPorts == (servicePorts{}) && ports.SIP == 5060 && bind.IsLoopback() {
 		original := ports.SIP
 		ports, err = ports.chooseLocalSIPPort(bind, protocol)
 		if err != nil {
@@ -252,7 +264,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 	if linuxSetup && mode == "http" {
 		mode = "both"
 	}
-	connection := dashboardConnection{firewallSocket: os.Getenv("WHATSSIP_SIP_FIREWALL_SOCKET"), managedHostFirewall: os.Getenv("WHATSSIP_SIP_FIREWALL_DEVICES") == "1" && os.Getenv("WHATSSIP_SIP_FIREWALL_SOCKET") != "", localAdmin: linuxSetup, mode: mode, certificates: certificates, address: bind, lanAddress: lanAddress, ports: ports, sipProtocol: protocol, savedSIPTransport: saved.SIPTransport, savedDevices: savedDevices, savedHTTPDisabled: saved.HTTPDisabled, backup: &backupManager{db: db, state: state, config: config, key: key, user: user, settings: passwords}}
+	connection := dashboardConnection{sipRecovery: sipRecovery, firewallSocket: os.Getenv("WHATSSIP_SIP_FIREWALL_SOCKET"), managedHostFirewall: os.Getenv("WHATSSIP_SIP_FIREWALL_DEVICES") == "1" && os.Getenv("WHATSSIP_SIP_FIREWALL_SOCKET") != "", localAdmin: linuxSetup, mode: mode, certificates: certificates, address: bind, lanAddress: lanAddress, ports: ports, sipProtocol: protocol, savedSIPTransport: saved.SIPTransport, savedDevices: savedDevices, savedHTTPDisabled: saved.HTTPDisabled, backup: &backupManager{db: db, state: state, config: config, key: key, user: user, settings: passwords}}
 	connection, adminTLS, err := connection.resolveTLS()
 	if err != nil {
 		return err
@@ -264,7 +276,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 	if linuxSetup && saved.HTTPDisabled && adminTLS == nil {
 		return errors.New("HTTP access is disabled but a Dashboard TLS certificate is unavailable. Repair the certificate before starting WhatsSIP.")
 	}
-	if lanAddress.IsValid() && adminTLS != nil {
+	if linuxSetup && adminTLS != nil {
 		if err := useLANDashboardCertificate(adminTLS, certificates, lanAddress); err != nil {
 			return fmt.Errorf("could not prepare the network Dashboard certificate: %w", err)
 		}
@@ -386,6 +398,9 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		client.AddEventHandler(func(event any) {
 			switch event := event.(type) {
 			case *events.PairSuccess:
+				if err := passwords.activatePairedSIP(ctx, event.ID.ToNonAD().String(), registry); err != nil {
+					log.Print("Could not reactivate restored SIP account. Re-pair to retry.")
+				}
 				identityMu.Lock()
 				identity = event.ID
 				identityMu.Unlock()
@@ -468,8 +483,10 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 	if err := connection.syncDeviceFirewall(ctx, protocol, sipPort, false, bind, peer, approvedPeers); err != nil {
 		return err
 	}
-	if err := phone.ServeBackground(ctx, outgoing.serve); err != nil {
-		return fmt.Errorf("SIP listener failed on %s (%s): %w", net.JoinHostPort(bind.String(), strconv.Itoa(sipPort)), protocol, err)
+	if !sipRecovery {
+		if err := phone.ServeBackground(ctx, outgoing.serve); err != nil {
+			return fmt.Errorf("SIP listener failed on %s (%s): %w", net.JoinHostPort(bind.String(), strconv.Itoa(sipPort)), protocol, err)
+		}
 	}
 	if saveLocalSIPPort {
 		if err := passwords.saveInitialPorts(ctx, ports); err != nil {
@@ -500,6 +517,21 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 			return fmt.Errorf("could not record service readiness: %w", err)
 		}
 		defer os.Remove(runtimeFile)
+		if linuxSetup && runtimeFile == "/run/whatssip/connection.json" {
+			// Expose only the local protocol and port to unprivileged desktop users.
+			launch := "/run/whatssip/dashboard"
+			scheme := "http"
+			if connection.mode == "https" || connection.mode == "https-mtls" {
+				scheme = "https"
+			}
+			if err := saveAdminFile(launch, fmt.Sprintf("%s://127.0.0.1:%d/", scheme, ports.Web)); err != nil {
+				return err
+			}
+			if err := os.Chmod(launch, 0644); err != nil {
+				return err
+			}
+			defer os.Remove(launch)
+		}
 	}
 	errc := make(chan error, 1)
 	switch {

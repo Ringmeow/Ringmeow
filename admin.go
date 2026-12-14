@@ -239,7 +239,7 @@ func (p *pairing) pair(qrContext context.Context, cancel context.CancelFunc) {
 		return
 	}
 	if p.client.ConnectContext(p.root) != nil {
-		status = "Umbrel could not open a connection to WhatsApp."
+		status = "WhatsSIP could not open a connection to WhatsApp."
 		return
 	}
 	for {

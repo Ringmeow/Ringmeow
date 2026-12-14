@@ -1,6 +1,6 @@
 # WhatsSIP
 
-<img src="installers/linux/whatssip.png" alt="WhatsSIP logo" width="96" height="96">
+<img src="admin_assets/whatssip-logo.svg" alt="WhatsSIP logo" width="320">
 
 WhatsSIP is an open-source, experimental bridge for incoming WhatsApp voice calls. It runs on your own computer and rings a compatible SIP phone, softphone, or PBX when an allowed caller calls your linked WhatsApp account. WhatsSIP waits for the SIP phone to answer before answering the WhatsApp call.
 
@@ -32,7 +32,7 @@ If you are already logged in as root, omit `sudo` from both commands.
 
 Then run the installer:
 
-```sh
+```bash
 bash <(curl -fsSL https://install.whatssip.net)
 ```
 
@@ -69,7 +69,7 @@ Use **Software updates → Check for updates** in the Dashboard to compare the i
 
 Run the setup command in [Downloads](#downloads). The menu lets you install or upgrade, back up, restore, or uninstall WhatsSIP.
 
-Quick setup runs without leaving an `install.sh` file behind. For the individual commands below, download the script with `curl -fsSLo install.sh https://install.whatssip.net` and pass the desired command directly to keep the copy.
+Quick setup verifies the release attestation before installing and cleans its own staging directory. The quick command leaves no script behind. For the individual commands below, save a copy with `curl -fsSLo install.sh https://install.whatssip.net`. Your saved copy and local packages are kept. Only pass a local file you have independently verified.
 
 | Task | Command |
 | --- | --- |
@@ -85,17 +85,15 @@ On supported Debian packages, interactive setup offers optional Fail2Ban protect
 
 On a headless Linux server, open the Dashboard address printed by setup in your browser. The Debian Dashboard serves HTTPS and HTTP on port 8443 by default. Under **Connection and ports**, choose 80, 443, or another supported port. Custom ports share HTTP and HTTPS. On Debian, choosing 80 or 443 also enables the other standard port when available. The **Allow HTTP access** setting is enabled by default; disable it only while signed in over HTTPS. If the server uses the generated certificate, your browser may ask you to verify and trust it. On a fresh install, create the admin password in your browser from any network that can reach the Dashboard. The first visitor to complete setup sets the password. After setup, sign in with the password you created. Use HTTPS to encrypt browser traffic.
 
-Interactive setup offers to install UFW if it is missing. When UFW is active, WhatsSIP manages SIP signalling and RTP audio rules for approved devices. If UFW is installed, WhatsSIP opens the Dashboard TCP port to reachable networks, including VPNs. The rule is saved even while UFW is inactive and follows the Dashboard port when it changes. To enable UFW after installation, run `sudo ufw enable` from the server console. Uninstall removes WhatsSIP’s UFW rules and its Fail2Ban jail. UFW and Fail2Ban remain installed.
+Interactive setup offers to install UFW if it is missing. WhatsSIP saves scoped SIP signalling and RTP audio rules for approved devices even when UFW is inactive. The installer does not enable UFW. Allow SSH and any other required services before you enable it. If UFW is installed, WhatsSIP opens the Dashboard TCP port to reachable networks, including VPNs. The rule is saved even while UFW is inactive and follows the Dashboard port when it changes. To enable UFW after installation, run `sudo ufw enable` from the server console. Uninstall removes WhatsSIP’s UFW rules and its Fail2Ban jail. UFW and Fail2Ban remain installed.
 
 Full uninstall also purges WhatsSIP’s local settings, data, and dedicated system account. Saved backups, downloaded installers, and system logs remain on the machine.
-
-For non-Debian Linux distributions, see the [Docker Compose setup](#manual-docker-compose-setup). Manage the firewall on the host.
 
 ## Platform status
 
 | Platform | Personal prototype |
 | --- | --- |
-| Debian Linux (amd64 and arm64) | Native packages. CI covers installation, Dashboard startup, encrypted backup and restore, firewall setup, and uninstall. Raspberry Pi hardware testing is pending. |
+| Debian Linux (amd64 and arm64) | One universal `WhatsSIP.deb`. CI covers installation, Dashboard startup, encrypted backup and restore, firewall setup, and uninstall. Raspberry Pi hardware testing is pending. |
 
 ## Before you pair an account
 
@@ -105,7 +103,9 @@ WhatsSIP forwards call audio and caller ID to the SIP device you configure. Use 
 
 ## License
 
-Copyright © 2026 WhatsSIP.net. WhatsSIP is licensed under [GNU GPL version 3](LICENSE). Its dependencies retain their own licenses. The Personal build includes the GPL-3.0 dependency `github.com/polymorfa/libsignal-protocol-go`.
+© WhatsSIP.net
+
+WhatsSIP is licensed under [GNU GPL version 3](LICENSE). Its dependencies retain their own licenses. The Personal build includes the GPL-3.0 dependency `github.com/polymorfa/libsignal-protocol-go`.
 
 ## Features
 
@@ -115,7 +115,7 @@ Copyright © 2026 WhatsSIP.net. WhatsSIP is licensed under [GNU GPL version 3](L
 - Manage WhatsApp accounts and SIP registration from the dashboard. Protect dashboard sign-in with an admin password and optional authenticator MFA.
 - Back up and restore settings, credentials, and linked sessions with a passphrase-encrypted backup.
 
-## Manual Docker Compose setup
+## Docker Compose development environment
 
 Docker Compose builds WhatsSIP directly from the source checkout using the `Dockerfile`. It does not use `WhatsSIP.deb` or `install.sh`. The Debian automatic updater applies only to native `.deb` installations. To update a Compose installation, rebuild the image from the desired source version and recreate the container.
 
@@ -150,7 +150,7 @@ Administrators can set `WHATSSIP_ADMIN_MODE` in the Compose environment to pin `
 
 ### Install a software update from the Dashboard
 
-Open **Software updates**, select **Check for updates**, then choose **Install update** if a newer release is available. Debian checks the signed package and a rollback copy before installing, then restarts WhatsSIP. The Debian package includes the verifier. Scheduled updates remain optional.
+Open **Software updates**, select **Check for updates**, then choose **Install update** if a newer release is available. Debian checks the signed package and a rollback copy before installing, then restarts WhatsSIP. The Debian package includes the verifier. Scheduled updates remain optional. For an offline upgrade choose **Upgrade from file**. Provide the new and currently installed DEBs and both matching signature bundles. See the [verification and restore guide](docs/SETUP.md#signed-offline-updates).
 
 ## Connect a SIP device
 
@@ -162,7 +162,7 @@ Open **Software updates**, select **Check for updates**, then choose **Install u
 
 ## Outgoing WhatsApp calls
 
-Outgoing voice calls are experimental and off by default. In the Dashboard, open **Outgoing WhatsApp calls**, enable the feature, and enter your current admin password. Select a dialling country to use full national numbers, including the area code where needed. For example, **United Kingdom** accepts UK numbers such as `07400123456`, and **United States** accepts 10-digit numbers such as `2025550143`. International numbers starting with `+` or `00` work with any selection. Have the approved SIP device register with its WhatsSIP credentials before calling. Configure the SIP phone or PBX to select the WhatsSIP line for that call.
+Outgoing voice calls are experimental and enabled on new installations. The shared SIP line starts disabled. Upgrades and restores preserve both preferences. In the Dashboard, open **Outgoing WhatsApp calls**, review the setting, and enter your current admin password. Select a dialling country to use full national numbers, including the area code where needed. For example, **United Kingdom** accepts UK numbers such as `07400123456`, and **United States** accepts 10-digit numbers such as `2025550143`. International numbers starting with `+` or `00` work with any selection. Have the approved SIP device register with its WhatsSIP credentials before calling. Configure the SIP phone or PBX to select the WhatsSIP line for that call.
 
 A shared SIP line can place a call when exactly one linked WhatsApp account uses it. If several linked accounts share the line, configure a dedicated SIP login for the account you want to call from. WhatsSIP uses WhatsApp voice calling for this route. Keep your normal phone service for emergency calls.
 
@@ -170,7 +170,7 @@ A shared SIP line can place a call when exactly one linked WhatsApp account uses
 
 Open **Backup and restore** in the Dashboard over either HTTP or HTTPS. The backup file is encrypted in both modes. Use HTTPS over the network to encrypt the admin password and backup passphrase in transit. Download an encrypted backup using a separate passphrase of at least 16 characters. This includes linked WhatsApp sessions, admin and SIP credentials, MFA, global and per-account caller lists, call policies, HTTP access preference, and ports. The download is limited to 64 MiB. Host-specific installation settings, firewall rules, and TLS certificate files are maintained separately.
 
-To restore, choose the backup, enter its passphrase and your current admin password, and confirm replacement. The app checks the backup before scheduling a restart. Sign in with the admin password and MFA from the restored backup. Update any SIP clients and firewall rules if the restored ports differ. WhatsSIP keeps the prior database and caller lists in the protected state directory for rollback. WhatsApp may require a fresh QR if it has revoked a restored session.
+To restore, choose the backup, enter its passphrase and your current admin password, and confirm replacement. The app checks the backup before scheduling a restart. Sign in with the admin password and MFA from the restored backup. Update any SIP clients and firewall rules if the restored ports differ. WhatsSIP keeps the prior database and caller lists in the protected state directory for rollback. On a different installation, pair again. Dedicated SIP logins stay inactive until you pair the same WhatsApp identity.
 
 ## Testing and technical notes
 

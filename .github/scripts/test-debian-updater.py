@@ -17,6 +17,13 @@ spec.loader.exec_module(updater)
 
 
 class DebianUpdaterTest(unittest.TestCase):
+    def test_direct_rollback(self):
+        with patch.object(updater, "download", return_value='{"tag_name":"v1.0.0-1"}') as fetch, patch.object(updater,"download_package",return_value=True):
+            updater.find_rollback(Path("previous.deb"),"1.0.0-1")
+            fetch.assert_called_once_with(updater.API+"/releases/tags/v1.0.0-1",updater.MAX_METADATA)
+            with self.assertRaises(RuntimeError):
+                updater.find_rollback(Path("previous.deb"),"2.0.0-1")
+
     def test_schedule_runs_only_in_the_chosen_minute_once_daily(self):
         now = datetime(2026, 12, 8, 3, 15)
         self.assertTrue(updater.scheduled_today("03:15", now, "2026-12-07"))
@@ -64,7 +71,6 @@ class DebianUpdaterTest(unittest.TestCase):
                 patch.object(updater, "run", side_effect=["amd64", "1.0.0-1", "amd64", "1.0.0-1"]), \
                 patch.object(updater, "download", return_value=json.dumps(release)), \
                 patch.object(updater.subprocess, "run", return_value=SimpleNamespace(returncode=1)), \
-                patch.object(updater, "available_releases", return_value=[release]), \
                 patch.object(updater, "download_package", return_value=True) as verify, \
                 patch.object(updater, "find_rollback") as rollback, \
                 patch.object(updater, "dashboard_ready"), \
@@ -153,7 +159,6 @@ class DebianUpdaterTest(unittest.TestCase):
                 patch.object(updater, "download", return_value=json.dumps(release)), \
                 patch.object(updater.subprocess, "run", return_value=SimpleNamespace(returncode=1)), \
                 patch.object(updater, "download_package", return_value=True), \
-                patch.object(updater, "available_releases", return_value=[release]), \
                 patch.object(updater, "find_rollback"), \
                 patch.object(updater, "dashboard_ready"), \
                 patch.object(updater, "apply") as apply:
@@ -217,6 +222,28 @@ class DebianUpdaterTest(unittest.TestCase):
             for path in managed:
                 self.assertEqual((path / "fixture").read_text(), "original")
 
+
+
+    def test_refuse_missing_offline_dependencies(self):
+        with patch.object(updater, "run", return_value="Inst foreign\nInst whatssip\n"):
+            with self.assertRaises(RuntimeError):
+                updater.check_dependencies(Path("/tmp/candidate.deb"))
+
+    def test_local_upload_never_installs_on_signature_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            queue = root / "local-update"
+            queue.mkdir()
+            for name in ("candidate.deb", "candidate.deb.sigstore.json"):
+                (queue / name).write_bytes(b"fixture")
+            with patch.object(updater, "ROOT", root), patch.object(updater, "SCHEDULE", root/"schedule.json"), \
+                patch.object(updater, "update_call_lock", return_value=nullcontext(True)), \
+                patch.object(updater.pwd, "getpwnam", return_value=SimpleNamespace(pw_uid=os.getuid())), \
+                patch.object(updater, "verify_signature", side_effect=RuntimeError("untrusted")), \
+                patch.object(updater, "apply") as apply:
+                with self.assertRaisesRegex(RuntimeError, "untrusted"):
+                    updater.local_update()
+                apply.assert_not_called()
 
 if __name__ == "__main__":
     unittest.main()

@@ -381,6 +381,11 @@ func (b *backupManager) prepareRestore(ctx context.Context, blob []byte, passphr
 		return servicePorts{}, netip.Addr{}, err
 	}
 	if !hmac.Equal([]byte(data.Installation), []byte(b.backupInstallationID())) {
+		// Keep each dedicated login dormant until a matching PairSuccess.
+		for id, route := range values.AccountSIP {
+			route.PendingPair = true
+			values.AccountSIP[id] = route
+		}
 		// Do not reconnect copied linked-device sessions on a different installation.
 		devices, err := sqlstore.NewWithDB(target, "sqlite3", nil).GetAllDevices(ctx)
 		if err != nil {

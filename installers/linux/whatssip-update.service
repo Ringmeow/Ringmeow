@@ -4,6 +4,7 @@ Wants=network-online.target
 After=network-online.target
 ConditionPathExists=|/var/lib/whatssip-update-settings/schedule.json
 ConditionPathExists=|/var/lib/whatssip-update-settings/manual-update.json
+ConditionPathExists=|/var/lib/whatssip-update-settings/local-update
 ConditionPathExists=|/var/lib/whatssip-updater/pending
 ConditionPathExists=|/var/lib/whatssip-updater/manual-deferred.json
 

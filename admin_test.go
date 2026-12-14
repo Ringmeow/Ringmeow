@@ -383,7 +383,7 @@ func testAdminAccess(t *testing.T, mode string) {
 		"action": {"save"}, "key": {"447700900199@s.whatsapp.net"},
 		"phone": {"+447700900199"}, "username": {"Alex Smith"},
 	}, 303)
-	if got := get("/", 200); !strings.Contains(html.UnescapeString(string(got)), "+447700900199") || !strings.Contains(string(got), "Alex Smith") || !strings.Contains(string(got), "© Waller.UK") {
+	if got := get("/", 200); !strings.Contains(html.UnescapeString(string(got)), "+447700900199") || !strings.Contains(string(got), "Alex Smith") || !strings.Contains(string(got), "© WhatsSIP.net") {
 		t.Fatal("dashboard is missing the block entry or copyright")
 	}
 	post("/ports", url.Values{"web": {"5060"}, "sip": {"5060"}, "password": {nextAdmin}}, 400)

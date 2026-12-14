@@ -2,6 +2,11 @@ name: Test and publish the WhatsSIP setup script
 
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish validated installer from main
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths: [install.sh, .github/workflows/install-script.yml]
@@ -16,29 +21,32 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Check shell syntax and the setup menu
         run: |
           set -euo pipefail
           sh -n install.sh
+          bash -n install.sh
+          printf ' 0 \n' | SHELL=/bin/bash script -qec 'bash <(cat install.sh)' /dev/null > quick.txt
+          grep -F "Thank you for using WhatsSIP" quick.txt
           printf '0\n' | script -qec 'sh install.sh' /dev/null > menu.txt
-          grep -F 'Welcome to WhatsSIP Setup' menu.txt
-          grep -F '1) Install or upgrade' menu.txt
+          grep -F 'Welcome to WhatsSIP' menu.txt
+          grep -F '1) Install, upgrade or repair' menu.txt
           grep -F '0) Exit' menu.txt
       - name: Scan the setup script
         run: |
           set -euo pipefail
           sudo apt-get -o Acquire::Retries=3 update
           sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends clamav
-          docker pull clamav/clamav:stable
-          signatures=$(docker create clamav/clamav:stable)
-          trap 'docker rm "$signatures" >/dev/null' EXIT
-          mkdir definitions
-          docker cp "$signatures:/var/lib/clamav/." definitions/
-          clamscan --database="$PWD/definitions" --infected install.sh
+          sudo systemctl stop clamav-freshclam || true
+          sudo freshclam --stdout || echo 'Checking age of local definitions'
+          clamscan --version
+          stamp=$(clamscan --version | cut -d/ -f3-)
+          [[ -n "$stamp" && $(date -d "$stamp" +%s) -gt $(date -d '48 hours ago' +%s) ]]
+          clamscan --infected install.sh
 
   publish:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish
     needs: check
     runs-on: ubuntu-24.04
     concurrency:
@@ -46,7 +54,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Publish the scanned script
         run: |
           set -euo pipefail
@@ -65,6 +73,10 @@ jobs:
             if [ "$(git rev-parse 'FETCH_HEAD^{tree}')" = "$tree" ]; then
               exit 0
             fi
+            test "$(git rev-parse FETCH_HEAD)" = 1e129eed3dbee6460cf8e3b0c05f6e1b3d3c06b0 || {
+              echo "Review live installer changes before replacing it." >&2
+              exit 1
+            }
             commit=$(git commit-tree "$tree" -p FETCH_HEAD -m "Publish setup script from $GITHUB_SHA")
           else
             commit=$(git commit-tree "$tree" -m "Publish setup script from $GITHUB_SHA")

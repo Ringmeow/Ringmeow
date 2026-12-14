@@ -33,7 +33,10 @@ func TestEncryptedBackupAndRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := settings.setSharedLineEnabled(ctx, &registrar{}, false); err != nil {
+	if err := settings.setSharedLineEnabled(ctx, &registrar{}, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := settings.saveOutgoingCalls(ctx, false, "GB", admin); err != nil {
 		t.Fatal(err)
 	}
 	if err := settings.setAllowAll(ctx, true); err != nil {
@@ -68,6 +71,12 @@ func TestEncryptedBackupAndRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	addFixtureWhatsAppDevice(t, ctx, db)
+	shared := &registrar{peer: netip.MustParseAddr("127.0.0.1")}
+	settings.initializeRoutes(shared)
+	dedicated := "dedicated test password for backup"
+	if err := settings.changeAccountSIP(ctx, shared, account, admin, "6222", dedicated, dedicated, "", false); err != nil {
+		t.Fatal(err)
+	}
 	passphrase := "Fixture backup passphrase"
 	ports := servicePorts{Web: 8443, SIP: 15061}
 	if err := settings.savePorts(ctx, dashboardConnection{ports: ports, sipProtocol: "udp"}, ports, "udp", admin, true); err != nil {
@@ -102,6 +111,44 @@ func TestEncryptedBackupAndRestore(t *testing.T) {
 	access.HTTPSRequest = true
 	if got, _, err := manager.prepareRestore(ctx, blob, passphrase, connection, "", true, false, &access); err != nil || got != ports || !access.HTTPDisabled {
 		t.Fatalf("stage restore: %v, %v", got, err)
+	}
+	other := backupManager{db: db, config: root, user: "6001", activeDevices: activeDevices}
+	other.key = strings.Repeat("34", 32)
+	other.state = filepath.Join(t.TempDir(), "other.db")
+	if _, _, err := other.prepareRestore(ctx, blob, passphrase, connection, "", true, false, &access); err != nil {
+		t.Fatal(err)
+	}
+	target, err := openSessionDB(other.state+".restore", other.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer target.Close()
+	devices, err := sqlstore.NewWithDB(target, "sqlite3", nil).GetAllDevices(ctx)
+	if err != nil || len(devices) != 0 {
+		t.Fatal("copied sessions")
+	}
+	resumed, err := loadAdminPasswords(ctx, target, "", "6001", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := resumed.pruneOrphanSIP(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	resumed.initializeRoutes(shared)
+	if err := resumed.activatePairedSIP(ctx, "999@s.whatsapp.net", shared); err != nil {
+		t.Fatal(err)
+	}
+	if resumed.outgoingRegistrar("6222", shared) != nil {
+		t.Fatal("mismatched identity activated")
+	}
+	if err := resumed.activatePairedSIP(ctx, account, shared); err != nil {
+		t.Fatal(err)
+	}
+	if resumed.outgoingRegistrar("6222", shared) == nil {
+		t.Fatal("matching identity did not activate")
+	}
+	if err := resumed.removeAccountSIP(ctx, account); err != nil || resumed.outgoingRegistrar("6222", shared) != nil {
+		t.Fatal("explicit removal failed")
 	}
 	var marker string
 	if err := db.QueryRow("SELECT value FROM fixture").Scan(&marker); err != nil || marker != "changed" {
@@ -148,10 +195,13 @@ func TestEncryptedBackupAndRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	restoredValues := restored.snapshot()
+	if restoredValues.AccountSIP[account].PendingPair || restoredValues.AccountSIP[account].User != "6222" {
+		t.Fatal("same installation lost SIP account")
+	}
 	if restoredValues.AccountNames[account] != "Granny" {
 		t.Fatal("friendly account name was not restored")
 	}
-	if !restoredValues.SharedSIPDisabled {
+	if restoredValues.SharedSIPDisabled || restoredValues.OutgoingCalls {
 		t.Fatal("shared SIP line preference was not restored")
 	}
 	if !restoredValues.HTTPDisabled {

@@ -13,6 +13,7 @@ import (
 )
 
 type accountSIP struct {
+	PendingPair bool   `json:",omitempty"`
 	PeerIP      string `json:",omitempty"`
 	User        string
 	SHA256      string
@@ -47,7 +48,9 @@ func (v accountSIP) registrar(shared *registrar) *registrar {
 func (p *adminPasswords) initializeRoutes(shared *registrar) {
 	p.routes = make(map[string]*registrar, len(p.values.AccountSIP))
 	for account, saved := range p.values.AccountSIP {
-		p.routes[account] = saved.registrar(shared)
+		if !saved.PendingPair {
+			p.routes[account] = saved.registrar(shared)
+		}
 	}
 }
 
@@ -65,7 +68,7 @@ func (p *adminPasswords) register(shared *registrar, req *sip.Request, tx sip.Se
 	p.mu.RLock()
 	if to := req.To(); to != nil {
 		for account, saved := range p.values.AccountSIP {
-			if to.Address.User == saved.User {
+			if !saved.PendingPair && to.Address.User == saved.User {
 				route = p.routes[account]
 				break
 			}
@@ -133,6 +136,7 @@ func (p *adminPasswords) changeAccountSIP(ctx context.Context, shared *registrar
 			credentials.setSIP(username, password)
 			entry = accountSIP{User: username, SHA256: credentials.SIP256, MD5: credentials.SIPMD5, Fingerprint: fingerprint}
 		}
+		entry.PendingPair = false
 		entry.PeerIP = peerIP
 		next.AccountSIP[account] = entry
 	}
@@ -161,7 +165,7 @@ func (p *adminPasswords) removeAccountSIP(ctx context.Context, account string) e
 
 // Remove stale routes from installations upgraded from older releases.
 func (p *adminPasswords) pruneOrphanSIP(ctx context.Context, linked map[string]bool) error {
-	return p.pruneAccountSIP(ctx, func(identity string) bool { return !linked[identity] })
+	return p.pruneAccountSIP(ctx, func(identity string) bool { return !linked[identity] && !p.values.AccountSIP[identity].PendingPair })
 }
 
 func (p *adminPasswords) pruneAccountSIP(ctx context.Context, remove func(string) bool) error {
@@ -196,5 +200,25 @@ func (p *adminPasswords) pruneAccountSIP(ctx context.Context, remove func(string
 		}
 	}
 	p.values = next
+	return nil
+}
+
+// Restore credentials only after a successful pair for this exact identity.
+func (p *adminPasswords) activatePairedSIP(ctx context.Context, identity string, shared *registrar) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	saved := p.values.AccountSIP[identity]
+	if !saved.PendingPair {
+		return nil
+	}
+	next := p.values
+	next.AccountSIP = maps.Clone(next.AccountSIP)
+	saved.PendingPair = false
+	next.AccountSIP[identity] = saved
+	if err := p.persist(ctx, next); err != nil {
+		return err
+	}
+	p.values = next
+	p.routes[identity] = saved.registrar(shared)
 	return nil
 }

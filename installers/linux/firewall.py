@@ -102,14 +102,12 @@ def main():
     with open("/run/whatssip-ufw.lock", "a") as lock:
         import fcntl
         fcntl.flock(lock, fcntl.LOCK_EX)
-        status = ufw("status", "numbered")
-        active = status.startswith("Status: active")
         saved = saved_rules()
         if args == ["--remove"]:
             remove_saved_rules(saved)
             return
         config = config if config is not None else connection()
-        desired = list(rules(config) if active else dashboard_rules(config))
+        desired = list(rules(config))
         existing = {command for command, comment in saved if comment not in MANAGED_TAGS}
         remove_saved_rules(saved)
         try:

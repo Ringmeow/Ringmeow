@@ -84,7 +84,7 @@ func (p *adminPasswords) saveSIPDevices(ctx context.Context, connection dashboar
 	}
 	approved := registrar{peer: peer, approvedPeers: extra}
 	for _, route := range p.values.AccountSIP {
-		if route.PeerIP == "" {
+		if route.PendingPair || route.PeerIP == "" {
 			continue
 		}
 		addr, _ := netip.ParseAddr(route.PeerIP)
@@ -107,4 +107,13 @@ func (p *adminPasswords) saveSIPDevices(ctx context.Context, connection dashboar
 	}
 	p.values = next
 	return nil
+}
+
+func missingLocalBind(value string) bool {
+	addr, err := localIP(value)
+	if err != nil || !addr.IsPrivate() {
+		return false
+	}
+	_, err = dashboardSubnet(addr)
+	return err != nil
 }

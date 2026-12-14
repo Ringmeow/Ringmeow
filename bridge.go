@@ -200,21 +200,25 @@ func (b *bridge) install(ctx context.Context, slot *callGate) *meowcaller.Client
 			b.note("Call type differs from the verified offer")
 			return
 		}
-		if slot.acquire() {
-			go func() { defer slot.release(); b.forward(ctx, call, accepted.caller) }()
+		groupID := ""
+		if accepted.group {
+			groupID = call.ID()
+		}
+		route := b.route()
+		if ring, answer, done, ok := slot.ring(ctx, groupID, route); ok {
+			go func() { defer done(); b.forward(ring, call, accepted.caller, route, answer) }()
 		}
 	})
 	return client
 }
 
-func (b *bridge) forward(parent context.Context, call *meowcaller.Call, identity caller) {
+func (b *bridge) forward(parent context.Context, call *meowcaller.Call, identity caller, route *registrar, answer func() bool) {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	call.OnEnd(func(string) { cancel() })
 	if call.State() != meowcaller.CallPhaseRinging {
 		return
 	}
-	route := b.route()
 	target, ok := route.target()
 	if !ok {
 		return
@@ -263,6 +267,9 @@ func (b *bridge) forward(parent context.Context, call *meowcaller.Call, identity
 		return
 	}
 	if !validAnswer(dialog.InviteResponse.Body(), route.peer, route.protocol == "tls") {
+		return
+	}
+	if !answer() {
 		return
 	}
 	if err := call.Answer(); err != nil {

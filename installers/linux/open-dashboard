@@ -1,0 +1,15 @@
+#!/usr/bin/python3
+"""Desktop entry point. Never open a host supplied by another process."""
+import json
+import os
+import re
+from pathlib import Path
+
+try:
+    url = json.loads(Path("/run/whatssip/dashboard").read_text())
+except FileNotFoundError:
+    url = "http://127.0.0.1:8443/"
+match = re.fullmatch(r"https?://127\.0\.0\.1:([0-9]{1,5})/", url)
+if not match or not 1 <= int(match[1]) <= 65535:
+    raise SystemExit("Invalid local Dashboard address")
+os.execl("/usr/bin/xdg-open", "xdg-open", url)

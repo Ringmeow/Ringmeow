@@ -2,7 +2,7 @@
 Type=Application
 Name=WhatsSIP
 Comment=Open the local WhatsSIP Dashboard
-Exec=xdg-open http://127.0.0.1:8443/
+Exec=/usr/lib/whatssip/open-dashboard
 TryExec=xdg-open
 Icon=whatssip
 Terminal=false

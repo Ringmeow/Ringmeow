@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{if .SetupPending}}Set up{{else}}Sign in to{{end}} WhatsSIP</title>
   <link rel="stylesheet" href="/dashboard.css">
-  <link rel="icon" href="/whatssip-icon.svg" type="image/svg+xml">
+  <link rel="icon" href="/whatssip-logo.svg" type="image/svg+xml">
   <script src="/setup.js" defer></script>
 </head>
 <body>
@@ -21,8 +21,18 @@
       <p role="status">{{.Message}}</p>
       <p><a href="{{.NextAddress}}">Open WhatsSIP after it restarts</a></p>
       {{else}}
+      {{if .LinuxSetup}}
+      <div id="setup-welcome">
+        <h1>Welcome to WhatsSIP</h1>
+        <p>Set up WhatsSIP in your browser.</p>
+        <p class="notice">The first visitor to finish setup controls this server. Use HTTPS and keep the Dashboard off the public internet.</p>
+        <p><a class="button" href="/login?setup=new">New installation</a></p>
+        {{if .CanBackup}}<p><a class="button logout" href="/login?setup=restore">Restore from backup</a></p>{{end}}
+      </div>
+      {{end}}
       <div id="setup-password-view"{{if .LinuxSetup}} data-linux-setup{{end}}>
       <h1>Create the admin password</h1>
+      {{if .LinuxSetup}}<p>After signing in, follow the setup guide for two-step verification, network settings, SIP and WhatsApp pairing.</p>{{end}}
       <p class="detail">Choose a password of at least 24 characters.</p>
       {{if not .LinuxSetup}}<p id="setup-unavailable" class="notice" hidden>Open the Dashboard using the setup link.</p>{{end}}
       {{if .Message}}<p class="notice {{if .Failed}}error{{end}}" role="status">{{.Message}}</p>{{end}}

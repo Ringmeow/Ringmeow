@@ -110,6 +110,7 @@ type dashboardView struct {
 	SIPTransport          string
 	SIPAddress            string
 	SIPNetworkAddress     string
+	MissingBind           string
 	SIPDeviceIP           string
 	SIPDeviceStatuses     []sipDeviceStatus
 	SIPBrowserIP          string
@@ -127,6 +128,7 @@ type dashboardView struct {
 	Accounts              []accountStatus
 	CanAddAccount         bool
 	CanScheduleUpdates    bool
+	UpdateResult          string
 	AutomaticUpdates      bool
 	AutomaticUpdateTime   string
 	UpdatesOpen           bool
@@ -299,6 +301,11 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		view.UpdatesOpen = strings.HasPrefix(r.URL.Path, "/updates/")
 		if connection.localAdmin {
 			view.CanScheduleUpdates = true
+			if _, err := os.Lstat("/var/lib/whatssip-update-settings/local-update"); err == nil {
+				view.UpdateResult = "Files pending verification or waiting for calls to finish."
+			} else if data, err := os.ReadFile("/run/whatssip-update-result"); err == nil {
+				view.UpdateResult = string(data)
+			}
 			view.AvailableUpdate = updateTag
 			view.AutomaticUpdates, view.AutomaticUpdateTime = savedUpdateSchedule()
 		}
@@ -325,6 +332,9 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			view.BlockWarning = callers.blocked.invalidFile()
 		}
 		if registry != nil {
+			if connection.sipRecovery {
+				view.MissingBind = connection.savedDevices.Bind
+			}
 			view.SIPExtension = passwords.snapshot().SIPUser
 			view.SIPDeviceStatuses = passwords.sipDeviceStatuses(registry)
 			view.SIPAddress = registry.listenAddress
@@ -369,6 +379,9 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 	var setupMu sync.Mutex
 	setupRestoring := false
 	setupAllowed := func(r *http.Request) bool {
+		if connection.localAdmin && r.TLS != nil {
+			return true
+		}
 		remote, err := netip.ParseAddrPort(r.RemoteAddr)
 		if err != nil {
 			return false
@@ -416,7 +429,32 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		renderLogin(w, r, http.StatusOK, message)
 	})
 	loginSlots := make(chan struct{}, 4)
-	mfaLoginLimit := rate.NewLimiter(rate.Every(12*time.Second), 5)
+	var limitsMu sync.Mutex
+	sources := make(map[netip.Addr]*rate.Limiter)
+	global := rate.NewLimiter(rate.Every(3*time.Second), 15)
+	allowLogin := func(w http.ResponseWriter, r *http.Request) bool {
+		source, _ := netip.ParseAddrPort(r.RemoteAddr)
+		ip := source.Addr().Unmap()
+		now := loginNow()
+		limitsMu.Lock()
+		defer limitsMu.Unlock()
+		if len(sources) >= 1024 && sources[ip] == nil {
+			for key, lim := range sources {
+				if lim.TokensAt(now) >= 5 {
+					delete(sources, key)
+				}
+			}
+		}
+		if sources[ip] == nil && len(sources) < 1024 {
+			sources[ip] = rate.NewLimiter(rate.Every(12*time.Second), 5)
+		}
+		if lim := sources[ip]; lim != nil && lim.AllowN(now, 1) && global.AllowN(now, 1) {
+			return true
+		}
+		w.Header().Set("Retry-After", "12")
+		log.Printf("WhatsSIP Dashboard authentication rate limited from %s", ip)
+		return false
+	}
 	mux.HandleFunc("POST /login", func(w http.ResponseWriter, r *http.Request) {
 		select {
 		case loginSlots <- struct{}{}:
@@ -439,7 +477,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 				renderLogin(w, r, http.StatusForbidden, "Open the local Dashboard to create the admin password.")
 				return
 			}
-			if !mfaLoginLimit.AllowN(loginNow(), 1) {
+			if !allowLogin(w, r) {
 				renderLogin(w, r, http.StatusTooManyRequests, "Too many setup attempts. Try again in a moment.")
 				return
 			}
@@ -455,7 +493,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			http.Redirect(w, r, "/login?setup=complete", http.StatusSeeOther)
 			return
 		}
-		if !mfaLoginLimit.AllowN(loginNow(), 1) {
+		if !allowLogin(w, r) {
 			renderLogin(w, r, http.StatusTooManyRequests, "Too many sign-in attempts. Try again in a moment.")
 			return
 		}
@@ -821,8 +859,8 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 					show(http.StatusForbidden, "Open Restore from backup on the WhatsSIP Dashboard from the server, a private LAN, or a VPN.")
 					return
 				}
-				if !mfaLoginLimit.AllowN(loginNow(), 1) || (!connection.localAdmin && !passwords.snapshot().matchesAdmin(r.PostForm.Get("setup-code"))) {
-					show(http.StatusUnauthorized, "Check the Dashboard setup code and try again.")
+				if !allowLogin(w, r) || (!connection.localAdmin && !passwords.snapshot().matchesAdmin(r.PostForm.Get("setup-code"))) {
+					show(http.StatusUnauthorized, "Setup could not be authorized. Try again later.")
 					return
 				}
 			} else if !passwords.snapshot().matchesAdmin(r.PostForm.Get("password")) {
@@ -897,6 +935,17 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		mux.HandleFunc("POST /backup", backupAction)
 		mux.HandleFunc("POST /restore", backupAction)
 	}
+	mux.HandleFunc("POST /updates/local", func(w http.ResponseWriter, r *http.Request) {
+		if !connection.localAdmin {
+			http.NotFound(w, r)
+			return
+		}
+		if err := queueLocalUpdate(r, "/var/lib/whatssip-update-settings"); err != nil {
+			render(w, r, http.StatusBadRequest, "Supply both packages and their signature bundles. Wait for any pending upload to finish.", false)
+			return
+		}
+		render(w, r, http.StatusAccepted, "Files queued for verification. Check the update service journal for results.", false)
+	})
 	mux.HandleFunc("POST /updates/settings", func(w http.ResponseWriter, r *http.Request) {
 		if !connection.localAdmin {
 			http.NotFound(w, r)
@@ -1095,7 +1144,19 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 				return
 			}
 			var parseErr error
-			if r.URL.Path == "/restore" && connection.backup != nil {
+			if r.URL.Path == "/updates/local" && connection.localAdmin {
+				controller := http.NewResponseController(w)
+				_ = controller.SetReadDeadline(time.Now().Add(10 * time.Minute))
+				_ = controller.SetWriteDeadline(time.Now().Add(11 * time.Minute))
+				r.Body = http.MaxBytesReader(w, r.Body, 205<<20)
+				parseErr = r.ParseMultipartForm(1 << 20)
+				if r.MultipartForm != nil {
+					defer r.MultipartForm.RemoveAll()
+				}
+				if r.MultipartForm == nil {
+					parseErr = errors.New("multipart required")
+				}
+			} else if r.URL.Path == "/restore" && connection.backup != nil {
 				r.Body = http.MaxBytesReader(w, r.Body, backupLimit+8192)
 				r, parseErr = parseRestoreForm(r)
 			} else {

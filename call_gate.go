@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"os"
+	"sync"
 	"syscall"
 )
 
@@ -10,8 +12,12 @@ import (
 // advisory lock with the privileged updater, so an active/ringing call cannot
 // race a verified package installation.
 type callGate struct {
-	slot chan struct{}
-	lock *os.File
+	slot     chan struct{}
+	mu       sync.Mutex
+	group    string
+	ringing  map[*registrar]context.CancelFunc
+	answered bool
+	lock     *os.File
 }
 
 func newCallGate(path string) (*callGate, error) {
@@ -56,4 +62,46 @@ func (g *callGate) close() {
 	if g.lock != nil {
 		_ = g.lock.Close()
 	}
+}
+
+// Multiple linked accounts may receive the same group offer. Ring each eligible
+// line once while retaining one update lock and one two-way audio bridge.
+func (g *callGate) ring(parent context.Context, group string, route *registrar) (context.Context, func() bool, func(), bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if len(g.ringing) == 0 {
+		if !g.acquire() {
+			return nil, nil, nil, false
+		}
+		g.group, g.answered = group, false
+		g.ringing = make(map[*registrar]context.CancelFunc)
+	} else if group == "" || group != g.group || g.answered || g.ringing[route] != nil {
+		return nil, nil, nil, false
+	}
+	ctx, cancel := context.WithCancel(parent)
+	g.ringing[route] = cancel
+	answer := func() bool {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		if g.answered || ctx.Err() != nil {
+			return false
+		}
+		g.answered = true
+		for line, stop := range g.ringing {
+			if line != route {
+				stop()
+			}
+		}
+		return true
+	}
+	done := func() {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		cancel()
+		delete(g.ringing, route)
+		if len(g.ringing) == 0 {
+			g.release()
+		}
+	}
+	return ctx, answer, done, true
 }

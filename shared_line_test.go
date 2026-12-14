@@ -24,6 +24,12 @@ func TestDisableSharedLineDoesNotDisableDedicatedAccounts(t *testing.T) {
 	shared := &registrar{peer: primary, approvedPeers: []netip.Addr{extra}, protocol: "udp"}
 	shared.applyPassword(p.snapshot())
 	p.initializeRoutes(shared)
+	if !p.snapshot().SharedSIPDisabled || !p.snapshot().OutgoingCalls {
+		t.Fatal("incorrect new installation defaults")
+	}
+	if err := p.setSharedLineEnabled(t.Context(), shared, true); err != nil {
+		t.Fatal(err)
+	}
 	identity := "123456@s.whatsapp.net"
 	secret := "test dedicated SIP password long enough"
 	if err := p.changeAccountSIP(t.Context(), shared, identity, admin, "6002", secret, secret, extra.String(), false); err != nil {
@@ -33,7 +39,7 @@ func TestDisableSharedLineDoesNotDisableDedicatedAccounts(t *testing.T) {
 	shared.bindingExpiry = time.Now().Add(time.Hour)
 	dedicated.bindingExpiry = time.Now().Add(time.Hour)
 	if _, ok := shared.target(); !ok {
-		t.Fatal("shared line is not enabled by default")
+		t.Fatal("shared line is not explicitly enabled")
 	}
 	if err := p.setSharedLineEnabled(t.Context(), shared, false); err != nil {
 		t.Fatal(err)

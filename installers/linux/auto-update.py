@@ -42,10 +42,6 @@ def run(*args, timeout=120, capture=False):
     return subprocess.run(args, check=True, text=True, capture_output=capture, timeout=timeout).stdout
 
 
-def available_releases():
-    return json.loads(download(f"{API}/releases?per_page=20", MAX_METADATA))
-
-
 def download(url, size, destination=None):
     args = ["curl", "--disable", "--fail", "--silent", "--show-error", "--location",
             "--proto", "=https", "--proto-redir", "=https", "--max-time", "90",
@@ -59,7 +55,7 @@ def package_field(package, field):
     return run("dpkg-deb", "--field", str(package), field, capture=True).strip()
 
 
-def download_package(release, destination):
+def download_package(release, destination, verifier=None):
     tag = release["tag_name"]
     if release.get("draft") or release.get("prerelease") or not TAG.fullmatch(tag):
         return False
@@ -73,18 +69,7 @@ def download_package(release, destination):
     download(f"{url}/{BUNDLE}", MAX_METADATA, bundle)
     if VERIFIER_ARCH is None:
         raise RuntimeError("The update verifier is unavailable on this architecture.")
-    verifier = f"/usr/lib/whatssip/{VERIFIER_ARCH}/gh"
-    for signer in RELEASE_SIGNERS:
-        try:
-            run(verifier, "attestation", "verify", str(destination), "--repo", signer,
-                "--bundle", str(bundle),
-                "--cert-identity", f"https://github.com/{signer}/{WORKFLOW_PATH}@{SOURCE_REF}",
-                "--source-ref", SOURCE_REF, "--deny-self-hosted-runners")
-        except subprocess.CalledProcessError:
-            if signer == RELEASE_SIGNERS[-1]:
-                raise
-        else:
-            break
+    verify_signature(destination, bundle, verifier)
     if (package_field(destination, "Package") != "whatssip"
             or package_field(destination, "Architecture") != "all"
             or package_field(destination, "Version") != tag.removeprefix("v")):
@@ -92,7 +77,86 @@ def download_package(release, destination):
     return True
 
 
+def verify_signature(destination, bundle, verifier=None, offline=False):
+    verifier = verifier or f"/usr/lib/whatssip/{VERIFIER_ARCH}/gh"
+    options = ["--custom-trusted-root", "/usr/lib/whatssip/trusted-root.jsonl"] if offline else []
+    for signer in RELEASE_SIGNERS:
+        try:
+            run(verifier, "attestation", "verify", str(destination), "--repo", signer,
+                "--bundle", str(bundle),
+                "--cert-identity", f"https://github.com/{signer}/{WORKFLOW_PATH}@{SOURCE_REF}",
+                "--source-ref", SOURCE_REF, "--deny-self-hosted-runners", *options)
+        except subprocess.CalledProcessError:
+            if signer == RELEASE_SIGNERS[-1]:
+                raise
+        else:
+            break
+def check_dependencies(package):
+    plan = run("apt-get", "-s", "--no-download", "--no-remove", "install", str(package), capture=True)
+    changes = [line.split()[1] for line in plan.splitlines() if line.startswith(("Inst ", "Remv "))]
+    if changes != ["whatssip"]:
+        raise RuntimeError("Offline dependencies unavailable or unexpected package changes")
+
+
+def checked_copy(directory, name, target, limit):
+    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+    with os.fdopen(fd, "rb") as source:
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != pwd.getpwnam("whatssip").pw_uid
+                or not 0 < info.st_size <= limit):
+            raise ValueError("Invalid local update input")
+        data = source.read(limit + 1)
+        if len(data) != info.st_size:
+            raise ValueError("Local update input changed")
+        target.write_bytes(data)
+
+
+def local_update():
+    upload = SCHEDULE.parent / "local-update"
+    if upload.is_symlink() or (upload.exists() and not upload.is_dir()):
+        print("Ignoring invalid local update entry")
+        return False
+    if not upload.exists():
+        return False
+    with update_call_lock() as idle:
+        if not idle:
+            print("Local update deferred during an active call")
+            return True
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        stage = Path(tmp)
+        source = os.open(upload, os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY)
+        try:
+            for name in ("candidate.deb", "previous.deb"):
+                package = stage / name
+                bundle = stage / (name + ".sigstore.json")
+                checked_copy(source, name, package, MAX_PACKAGE)
+                checked_copy(source, bundle.name, bundle, MAX_METADATA)
+                verify_signature(package, bundle, offline=True)
+                if (package_field(package, "Package") != "whatssip"
+                        or package_field(package, "Architecture") != "all"
+                        or not TAG.fullmatch("v" + package_field(package, "Version"))):
+                    raise RuntimeError("Incompatible offline update")
+            current = run("dpkg-query", "-W", "-f=${Version}", "whatssip", capture=True).strip()
+            candidate, previous = stage / "candidate.deb", stage / "previous.deb"
+            if (package_field(previous, "Version") != current
+                    or run("dpkg", "--print-architecture", capture=True).strip() not in ("amd64", "arm64")):
+                raise RuntimeError("No matching rollback or unsupported host")
+            run("dpkg", "--compare-versions", package_field(candidate, "Version"), "gt", current)
+            check_dependencies(candidate)
+            dashboard_ready()
+            with update_call_lock() as idle:
+                if not idle:
+                    return True
+                apply(candidate, previous)
+        finally:
+            os.close(source)
+        shutil.rmtree(upload)
+        report("Verified local upgrade installed.")
+    return True
+
+
 def dashboard_ready():
+    reason = "unexpected response"
     for _ in range(30):
         try:
             fd = os.open(RUNTIME, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -108,8 +172,11 @@ def dashboard_ready():
                 raise ValueError("Dashboard runtime is not current.")
             mode = status["adminMode"]
             if mode in ("https", "https-mtls"):
-                conn = http.client.HTTPSConnection("127.0.0.1", port, timeout=2,
-                                                   context=ssl._create_unverified_context())
+                tls = Path("/var/lib/whatssip/tls")
+                cert = tls / "loopback.crt"
+                ctx = ssl.create_default_context(cafile=str(cert if cert.exists() else tls / "server.crt"))
+                ctx.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
+                conn = http.client.HTTPSConnection("127.0.0.1", port, timeout=2, context=ctx)
             else:
                 conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
             try:
@@ -121,10 +188,10 @@ def dashboard_ready():
                     return
             finally:
                 conn.close()
-        except (OSError, ValueError, KeyError, subprocess.SubprocessError, http.client.HTTPException):
-            pass
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError, http.client.HTTPException) as error:
+            reason = str(error)
         time.sleep(1)
-    raise RuntimeError("The updated local dashboard did not become ready.")
+    raise RuntimeError(f"The updated local dashboard did not become ready: {reason}")
 
 
 def install_package(package):
@@ -172,14 +239,13 @@ def apply(candidate, previous):
     shutil.rmtree(TRANSACTION)
 
 
-def find_rollback(releases, destination, current):
-    for release in releases:
-        tag = release["tag_name"]
-        if tag != f"v{current}":
-            continue
-        if download_package(release, destination):
-            return
-    raise RuntimeError("No attested package for the installed version is available for rollback.")
+def find_rollback(destination, current):
+    tag = "v" + current
+    if not TAG.fullmatch(tag):
+        raise RuntimeError("No stable rollback for this version")
+    release = json.loads(download(f"{API}/releases/tags/{tag}", MAX_METADATA))
+    if release.get("tag_name") != tag or not download_package(release, destination):
+        raise RuntimeError("No attested package for the installed version is available for rollback.")
 
 
 def read_update_setting(path, size):
@@ -271,6 +337,17 @@ def finish_automatic(now):
     (ROOT / "automatic-deferred.json").unlink(missing_ok=True)
 
 
+def report(message):
+    # Never follow a service-owned path when writing status as root.
+    try:
+        with tempfile.NamedTemporaryFile(dir="/run", delete=False, mode="w") as f:
+            f.write(message)
+            os.fchmod(f.fileno(), 0o644)
+        os.replace(f.name, "/run/whatssip-update-result")
+    except OSError as error:
+        print("Could not report update status:", error)
+
+
 def main():
     if os.geteuid() != 0:
         raise RuntimeError("The Debian update service requires administrator privileges.")
@@ -288,8 +365,19 @@ def main():
                     return
                 rollback()
 
+        try:
+            if local_update():
+                return
+        except Exception:
+            upload = SCHEDULE.parent / "local-update"
+            report("Local upgrade failed. See the WhatsSIP update service journal.")
+            if upload.is_dir() and not upload.is_symlink():
+                shutil.rmtree(upload)
+            raise
+
         manual_pending = ROOT / "manual-deferred.json"
-        manual_requested = MANUAL_UPDATE.exists() or manual_pending.exists()
+        fresh_request = MANUAL_UPDATE.exists()
+        manual_requested = fresh_request or manual_pending.exists()
         at = None
         now = datetime.now().astimezone()
         if not manual_requested:
@@ -319,42 +407,64 @@ def main():
                 return
 
         def finished():
+            retry.unlink(missing_ok=True)
             if manual is not None:
                 manual_pending.unlink(missing_ok=True)
             else:
                 finish_automatic(now)
 
-        architecture = run("dpkg", "--print-architecture", capture=True).strip()
-        if architecture not in ("amd64", "arm64"):
-            raise RuntimeError("This Debian architecture has no automatic update package.")
-        current = run("dpkg-query", "-W", "-f=${Version}", "whatssip", capture=True).strip()
-        release = json.loads(download(f"{API}/releases/latest", MAX_METADATA))
-        tag = release["tag_name"]
-        if release.get("draft") or release.get("prerelease") or not TAG.fullmatch(tag):
-            raise RuntimeError("No stable WhatsSIP release is available.")
-        if manual is not None and manual != tag:
-            manual_pending.unlink(missing_ok=True)
-            raise RuntimeError("The requested release is no longer the latest stable version. Check for updates again.")
-        published = tag.removeprefix("v")
-        if subprocess.run(("dpkg", "--compare-versions", published, "le", current), check=False).returncode == 0:
-            finished()
-            return
-        with tempfile.TemporaryDirectory(prefix="download-", dir=ROOT) as temp:
-            candidate = Path(temp) / "candidate.deb"
-            if not download_package(release, candidate):
-                raise RuntimeError("The latest release has no eligible package.")
-            previous = Path(temp) / "previous.deb"
-            find_rollback(available_releases(), previous, current)
-            dashboard_ready()
-            if manual is None and configured_time() != at:
-                (ROOT / "automatic-deferred.json").unlink(missing_ok=True)
-                return
-            with update_call_lock() as idle:
-                if not idle:
-                    print("WhatsSIP update deferred because a call started during verification.")
+        retry = ROOT / "retry.json"
+        failures = 0
+        if retry.exists() and not (manual_requested and fresh_request):
+            state = json.loads(retry.read_text())
+            if state.get("manual") == manual:
+                if time.time() < state["after"]:
                     return
-                apply(candidate, previous)
-            finished()
+                failures = state["failures"]
+        try:
+            architecture = run("dpkg", "--print-architecture", capture=True).strip()
+            if architecture not in ("amd64", "arm64"):
+                raise RuntimeError("This Debian architecture has no automatic update package.")
+            current = run("dpkg-query", "-W", "-f=${Version}", "whatssip", capture=True).strip()
+            release = json.loads(download(f"{API}/releases/latest", MAX_METADATA))
+            tag = release["tag_name"]
+            if release.get("draft") or release.get("prerelease") or not TAG.fullmatch(tag):
+                raise RuntimeError("No stable WhatsSIP release is available.")
+            if manual is not None and manual != tag:
+                manual_pending.unlink(missing_ok=True)
+                raise RuntimeError("The requested release is no longer the latest stable version. Check for updates again.")
+            published = tag.removeprefix("v")
+            if subprocess.run(("dpkg", "--compare-versions", published, "le", current), check=False).returncode == 0:
+                finished()
+                return
+            with tempfile.TemporaryDirectory(prefix="download-", dir=ROOT) as temp:
+                previous = Path(temp) / "previous.deb"
+                find_rollback(previous, current)
+                candidate = Path(temp) / "candidate.deb"
+                if not download_package(release, candidate):
+                    raise RuntimeError("The latest release has no eligible package.")
+                dashboard_ready()
+                if manual is None and configured_time() != at:
+                    (ROOT / "automatic-deferred.json").unlink(missing_ok=True)
+                    return
+                with update_call_lock() as idle:
+                    if not idle:
+                        print("WhatsSIP update deferred because a call started during verification.")
+                        return
+                    apply(candidate, previous)
+                report("Verified online upgrade installed.")
+                finished()
+        except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError):
+            report("Update failed. Check the WhatsSIP update service journal before retrying.")
+            failures += 1
+            if failures >= 4:
+                finished()
+            else:
+                tmp = retry.with_suffix(".tmp")
+                tmp.write_text(json.dumps({"manual": manual, "failures": failures,
+                                           "after": time.time() + 900 * 2 ** (failures - 1)}))
+                tmp.replace(retry)
+            raise
 
 
 if __name__ == "__main__":

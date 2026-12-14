@@ -7,6 +7,7 @@ if [ "$1" = configure ]; then
   if ! getent passwd whatssip >/dev/null; then
     install -d -m 0700 "$data"
     adduser --system --group --home "$data" --no-create-home whatssip
+    getent -s files passwd whatssip > /var/lib/whatssip-service-owner
   fi
   install -d -o whatssip -g whatssip -m 0700 "$data" "$data/state" "$data/config" "$data/secrets" "$data/tls"
   update_settings=/var/lib/whatssip-update-settings
@@ -44,15 +45,15 @@ if [ "$1" = configure ]; then
     if [ -z "${2:-}" ]; then
       sed -i 's/^WHATSSIP_SIP_MODE=tls$/WHATSSIP_SIP_MODE=udp/' /etc/whatssip/whatssip.conf
     fi
-    for name in session-key; do
-      target="$data/secrets/$name"
-      if [ ! -e "$target" ]; then
-        temporary=$(mktemp "$data/secrets/.$name.XXXXXX")
-        openssl rand -hex 32 > "$temporary"
-        chown whatssip:whatssip "$temporary"
-        mv -T "$temporary" "$target"
-      fi
-    done
+    name=session-key
+    target="$data/secrets/$name"
+    if [ ! -s "$target" ] && [ ! -L "$target" ]; then
+      temporary=$(mktemp "$data/secrets/.$name.XXXXXX")
+      openssl rand -hex 32 > "$temporary"
+      chown whatssip:whatssip "$temporary"
+      sync "$temporary"
+      mv -T "$temporary" "$target"
+    fi
   fi
   if [ ! -e "$data/tls/server.crt" ] && [ ! -e "$data/tls/server.key" ]; then
     certificate_dir=$(mktemp -d "$data/tls/.cert.XXXXXX")
@@ -65,6 +66,9 @@ if [ "$1" = configure ]; then
       }
     rm "$certificate_dir/openssl.log"
     chown whatssip:whatssip "$certificate_dir/server.key" "$certificate_dir/server.crt"
+    sha256sum "$certificate_dir/server.crt" | cut -d' ' -f1 > "$certificate_dir/generated.sha256"
+    chown whatssip:whatssip "$certificate_dir/generated.sha256"
+    mv "$certificate_dir/generated.sha256" "$data/tls/"
     mv "$certificate_dir/server.key" "$certificate_dir/server.crt" "$data/tls/"
     rmdir "$certificate_dir"
     trap - EXIT
@@ -78,8 +82,5 @@ if [ "$1" = configure ]; then
       journalctl --no-pager -u whatssip.service -n 30 >&2 || true
       exit 1
     fi
-  fi
-  if [ -s "/secrets/admin-setup-code" ]; then
-    printf '%s\n' 'Open the WhatsSIP Dashboard to create your admin password.'
   fi
 fi
