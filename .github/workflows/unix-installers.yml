@@ -3,7 +3,7 @@ name: Build and test WhatsSIP for Debian
 on:
   workflow_dispatch:
     inputs:
-      attest:
+      publish:
         description: Publish the tested Debian installer
         type: boolean
         default: false
