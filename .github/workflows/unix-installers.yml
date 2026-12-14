@@ -826,6 +826,10 @@ jobs:
 
           New Debian installations use standard SIP over UDP. Debian UDP uses MD5 Digest for softphones that require it, including Zoiper versions without SHA-256 Digest support. Under **Connection and ports**, choose UDP or TLS and save to restart. Upgrades keep their current transport until you change it. When using TLS, configure your SIP device to trust the server certificate.
 
+          ### Guided setup and offline updates
+
+          New administrators can follow the setup guide or skip optional steps and reopen it from Help. Existing installations keep their configuration. For an offline update, use the [archive preparation instructions](https://github.com/WhatsSIP/WhatsSIP/blob/main/docs/SETUP.md#recovery-and-updates). Dashboards that still have four upload fields require both original packages and their signatures for the transition.
+
           ### Experimental outgoing WhatsApp calls
 
           New installations enable outgoing calls and start with the shared line off. Existing settings are preserved. Review **Outgoing WhatsApp calls** and configure either a dedicated account or the shared line. Register an approved SIP phone or PBX, then dial through the WhatsSIP line. Select your dialling country to dial full national numbers. International numbers starting with `+` or `00` also work. A physical SIP phone to WhatsApp call is still pending validation.
@@ -835,6 +839,18 @@ jobs:
           Under **Software updates** in the Dashboard, check for a new release or change the automatic update setting. Clean Debian installations default to verified updates at 03:00 server local time; upgrades preserve existing preferences. An update waits while a call is active or ringing and retries once the line is idle.
 
           The Dashboard serves HTTP and HTTPS on port 8443 by default. Use a trusted network and HTTPS during setup. The first visitor to finish setup controls the server. Select New installation or Restore from backup. Dashboard sign-in and MFA remain in place. When UFW is installed, WhatsSIP opens the Dashboard port to reachable networks and manages SIP and RTP rules for approved devices.
+
+          ### Windows and Windows Server with Debian on WSL 2 (experimental)
+
+          Testing so far covers Windows 11 only. Other Windows and Windows Server versions supporting WSL 2 remain untested. Check Microsoft's [Windows instructions](https://learn.microsoft.com/windows/wsl/install) or [Windows Server instructions](https://learn.microsoft.com/windows/wsl/install-on-server) for your version.
+
+          1. In an elevated PowerShell window run `wsl --install -d Debian`. Restart if prompted.
+          2. Open Debian and create your Linux username and password.
+          3. In Debian run `sudo apt update && sudo apt full-upgrade -y`, then `sudo apt install -y curl ca-certificates`.
+          4. In Debian run `bash <(curl -fsSL https://install.whatssip.net)` and choose Install.
+          5. Open [the Dashboard](https://localhost:8443) on the same computer. Verify the local certificate and complete setup or restore a backup.
+
+          Keep Debian open and Windows security enabled. LAN SIP registration and audio, firewall enforcement, unattended startup and recovery remain unverified. See the [README WSL section](https://github.com/WhatsSIP/WhatsSIP/blob/main/README.md#windows-and-windows-server-using-wsl-2-experimental--still-in-testing) and [setup guide](https://github.com/WhatsSIP/WhatsSIP/blob/main/docs/SETUP.md).
           NOTES
           test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$GITHUB_SHA"
           gh release create "$tag" --draft --target "$GITHUB_SHA" --title "WhatsSIP ${tag#v}" \
