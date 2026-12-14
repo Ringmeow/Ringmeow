@@ -44,6 +44,57 @@ sudo apt install ./WhatsSIP.deb
 
 [Release notes, downloads and checksums](https://download.whatssip.net)
 
+## Windows 11 using WSL 2 (experimental — still in testing)
+
+Windows users can try the same Debian package using Windows Subsystem for Linux (WSL 2). There is no native Windows installer. Installation and local Dashboard access have been demonstrated; SIP registration, calls, audio, firewall enforcement, background operation and automatic startup/recovery are not yet validated. Do not rely on this setup for production or emergency calls. Obtain permission before installing on a managed computer.
+
+1. Open Windows PowerShell as Administrator and run:
+
+   ```powershell
+   wsl --install -d Debian
+   ```
+
+2. Restart Windows if prompted. Open Debian from the Start menu. If Debian was not installed before the restart, repeat the install command. Create your Linux username and password when prompted.
+3. Inside the Debian terminal, check that systemd is running (`ps -p 1 -o comm=` should return `systemd`). Install prerequisites:
+
+   ```bash
+   sudo apt update && sudo apt install -y curl ca-certificates
+   ```
+
+4. Inside Debian, run the official installer and choose Install/Upgrade:
+
+   ```bash
+   bash <(curl -fsSL https://install.whatssip.net)
+   ```
+
+5. Follow the installer prompts. UFW and Fail2Ban can be installed; leave Windows antivirus and firewall protection enabled. If enabling UFW, review its saved rules first and allow SSH only if needed. Run `sudo ufw enable` from the Debian console, then `sudo ufw status`. Automatic Debian security updates are optional; avoid unattended OS reboots until automatic WSL recovery has been tested.
+6. On the same Windows computer, open [https://localhost:8443](https://localhost:8443) in your browser (default port). Verify the local certificate before trusting it. Complete the new installation or restore flow and configure your admin password and MFA. Keep the Dashboard off the public internet.
+7. Keep Debian open during testing. To reopen it, select Debian from Start or run `wsl -d Debian` in PowerShell. Check its status with `wsl -l -v`. To restart Debian, run `wsl --terminate Debian` followed by `wsl -d Debian` in PowerShell when no calls or updates are active. In our test, Linux `sudo reboot` required manually reopening Debian.
+
+### WSL networking and troubleshooting
+
+The installer may print a private WSL IP address that changes after restarting WSL. Localhost worked in our test even though direct access to the WSL IP was blocked. To diagnose this, run the following inside Debian:
+
+```bash
+hostname -I
+sudo ss -lntp | grep 8443
+sudo ufw status
+```
+
+In Windows PowerShell, replace the example address with the current Debian IP:
+
+```powershell
+Test-NetConnection 172.20.182.102 -Port 8443
+```
+
+Alternatively, from inside Debian:
+
+```bash
+powershell.exe -Command "Test-NetConnection 172.20.182.102 -Port 8443"
+```
+
+Check `TcpTestSucceeded`. Do not disable antivirus or firewall protection to make the test pass. Localhost access does not establish that physical SIP phones can reach WSL. Mirrored networking, LAN SIP/RTP access and unattended Windows startup are still being investigated; no supported configuration is promised yet. See [Microsoft's WSL installation guide](https://learn.microsoft.com/en-us/windows/wsl/install) and [WSL networking documentation](https://learn.microsoft.com/en-us/windows/wsl/networking).
+
 ## Web filtering for schools and organisations
 
 The official project addresses are [www.whatssip.net](https://www.whatssip.net) (website), [github.whatssip.net](https://github.whatssip.net) (public source repository), [install.whatssip.net](https://install.whatssip.net) (setup script) and [download.whatssip.net](https://download.whatssip.net) (release downloads).
@@ -93,6 +144,7 @@ Full uninstall also purges WhatsSIP’s local settings, data, and dedicated syst
 
 | Platform | Personal prototype |
 | --- | --- |
+| Windows 11 (WSL 2, Debian) | Experimental; installation and localhost Dashboard demonstrated. SIP and unattended operation still in testing. |
 | Debian Linux (amd64 and arm64) | One universal `WhatsSIP.deb`. CI covers installation, Dashboard startup, encrypted backup and restore, firewall setup, and uninstall. Raspberry Pi hardware testing is pending. |
 
 ## Before you pair an account
