@@ -739,6 +739,7 @@ case "${1:-}" in
       printf '  /var/lib/whatssip-call.lock\n'
       printf '  /etc/whatssip/ (WhatsSIP configuration files)\n'
       printf '\nReinstall WhatsSIP to restore your previous setup.\n'
+    fi
     ;;
   backup|restore)
     backup_restore "$@"
