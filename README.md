@@ -22,13 +22,19 @@ Follow the [step-by-step WhatsSIP setup guide](docs/SETUP.md) to install, pair W
 
 Install or upgrade on a Debian PC (`amd64`) or a Raspberry Pi running 64-bit Raspberry Pi OS (`arm64`).
 
-On a fresh or minimal Debian installation (including Proxmox LXC), install the download prerequisites first if they are missing:
+Before installing WhatsSIP, update your operating system (review planned changes first on existing or shared hosts):
 
 ```sh
-sudo apt update && sudo apt install -y curl ca-certificates
+sudo apt update && sudo apt full-upgrade -y
 ```
 
-If you are already logged in as root, omit `sudo` from both commands.
+Reboot if required. On a fresh or minimal installation (including Proxmox LXC), install the download prerequisites only if they are missing:
+
+```sh
+sudo apt install -y curl ca-certificates
+```
+
+If you are already logged in as root, omit `sudo` from the commands.
 
 Then run the installer:
 
@@ -61,10 +67,10 @@ Users of Windows and Windows Server versions supporting WSL 2 can try the same D
    ```bash
    sudo apt update && sudo apt full-upgrade -y
    ```
-3. Inside the Debian terminal, check that systemd is running (`ps -p 1 -o comm=` should return `systemd`). Install prerequisites:
+3. Inside the Debian terminal, check that systemd is running (`ps -p 1 -o comm=` should return `systemd`). Install prerequisites only if missing:
 
    ```bash
-   sudo apt update && sudo apt install -y curl ca-certificates
+   sudo apt install -y curl ca-certificates
    ```
 
 4. Inside Debian, run the official installer and choose Install/Upgrade:
