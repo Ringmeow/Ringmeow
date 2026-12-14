@@ -15,13 +15,13 @@ verify_release() {
   verifier=/usr/lib/whatssip/$architecture/gh
   if [ ! -x "$verifier" ]; then
     case "$architecture" in
-      amd64) digest=3ff57ee1d323cf8ccb836f8fa4e59b9490aec0ebf596478e90f2ddd796bbb270 ;;
-      arm64) digest=2aa49071b5cc4665ae6f3af7d513f874fa9a648daf0aa4107f0630444ffbca1f ;;
+      amd64) digest=1bbab1a7006c882dcfb729ea48dd592958b0a681b38da26692018f941955266d ;;
+      arm64) digest=b661012cb007e5bb27ddc95946c1a4280d266f93af0c99cae7623b7480b72024 ;;
     esac
     verifier="$download_dir/gh"
-    archive=gh_2.107.0_linux_$architecture
+    archive=gh_2.106.1_linux_$architecture
     curl -q --proto '=https' --proto-redir '=https' -fsSL --retry 3 --max-time 120 \
-      "https://github.com/cli/cli/releases/download/v2.107.0/$archive.tar.gz" -o "$download_dir/gh.tar.gz"
+      "https://github.com/cli/cli/releases/download/v2.106.1/$archive.tar.gz" -o "$download_dir/gh.tar.gz"
     printf '%s  %s\n' "$digest" "$download_dir/gh.tar.gz" | sha256sum -c -
     tar -xzOf "$download_dir/gh.tar.gz" "$archive/bin/gh" > "$verifier"
     chmod 0700 "$verifier"
@@ -732,13 +732,12 @@ case "${1:-}" in
     else
       printf 'WhatsSIP has been uninstalled successfully.\n'
       printf 'Your WhatsSIP settings and data have been preserved.\n'
-      printf 'Preserved locations (where present):\n'
-      printf '  /var/lib/whatssip\n'
-      printf '  /var/lib/whatssip-updater\n'
-      printf '  /var/lib/whatssip-update-settings\n'
-      printf '  /var/lib/whatssip-service-owner\n'
-      printf '  /var/lib/whatssip-call.lock\n'
-      printf '  /etc/whatssip/ (WhatsSIP configuration files)\n'
+      printf 'Preserved locations:\n'
+      for location in /var/lib/whatssip /var/lib/whatssip-updater /var/lib/whatssip-update-settings /var/lib/whatssip-service-owner /var/lib/whatssip-call.lock /etc/whatssip; do
+        if run_as_root test -e "$location"; then
+          printf '  %s\n' "$location"
+        fi
+      done
       printf '\nReinstall WhatsSIP to restore your previous setup.\n'
     fi
     ;;
