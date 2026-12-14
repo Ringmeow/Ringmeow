@@ -55,6 +55,12 @@ Windows users can try the same Debian package using Windows Subsystem for Linux 
    ```
 
 2. Restart Windows if prompted. Open Debian from the Start menu. If Debian was not installed before the restart, repeat the install command. Create your Linux username and password when prompted.
+
+   Update Debian inside its terminal before continuing:
+
+   ```bash
+   sudo apt update && sudo apt full-upgrade -y
+   ```
 3. Inside the Debian terminal, check that systemd is running (`ps -p 1 -o comm=` should return `systemd`). Install prerequisites:
 
    ```bash
