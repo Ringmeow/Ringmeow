@@ -386,9 +386,8 @@ html.christmas { background: #f5f7f2; --accent: #176044; --muted: #53685d; }
 /* About: readable spacing without changing the shared dashboard theme. */
 #system h2 { margin-bottom: 16px; }
 #system h2:not(:first-child) { margin-top: 24px; }
-.dashboard-main:has(#about:not([hidden])) .intro { display: none; }
-#about .brand-image { display: block; width: min(100%,420px); height: auto; margin: 24px auto; }
-.dashboard-sidebar a[href="#help"] span { border: 1px solid currentColor; border-radius: 50%; line-height: 19px; font-size: .9rem; }
+#about .brand-image { width: min(100%, 200px); height: auto; margin-bottom: 16px; }
+#about > p + p { margin-top: 8px; }
 #help > p, #guide-security, #backup form > button, #backup .section-head { margin-top: 18px; }
 #backup form > button { min-height: 44px; width: min(100%, 20rem); }
 #guide-title { margin: 8px 0 12px; }

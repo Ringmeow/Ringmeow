@@ -41,10 +41,6 @@
     <section class="panel"><h1>Restarting WhatsSIP</h1><p>{{.Message}}</p><a class="button" href="{{.NextAddress}}">{{displayWebAddress .NextAddress}}</a></section>
     {{else}}
     {{if .CanScheduleUpdates}}
-    <section class="panel settings-view" id="help" data-dashboard-view="help" data-title="Help" data-description="Return to setup or read device instructions.">
-      <button type="button" id="guide-reopen">Open setup guide</button>
-      <p><a href="https://github.com/WhatsSIP/WhatsSIP/blob/main/docs/SETUP.md" target="_blank" rel="noopener noreferrer">Installation and SIP device guide ↗</a></p>
-    </section>
     <section data-token="{{.FormToken}}" class="panel setup-guide" id="setup-guide" aria-labelledby="guide-title" hidden>
       <p class="detail" id="guide-progress"></p>
       <h2 id="guide-title" tabindex="-1"></h2>
@@ -114,6 +110,12 @@
         <a href="#backup"><span aria-hidden="true" class="quick-icon">▤</span><span><strong>Backup &amp; restore</strong><small>Keep your settings safe</small></span><b aria-hidden="true">›</b></a>{{end}}
       </div></section>
     </div>
+    {{if .CanScheduleUpdates}}
+    <section class="panel settings-view" id="help" data-dashboard-view="help" data-title="Help" data-description="Return to setup or read device instructions.">
+      <button type="button" id="guide-reopen">Open setup guide</button>
+      <p><a href="https://github.com/WhatsSIP/WhatsSIP/blob/main/docs/SETUP.md" target="_blank" rel="noopener noreferrer">Installation and SIP device guide ↗</a></p>
+    </section>
+    {{end}}
     <section class="panel settings-view" id="system" data-dashboard-view="system" data-title="System" data-description="Service information and maintenance.">
       <h2>Service information</h2>
       <p>WhatsSIP version: <strong>{{.Version}}</strong></p>
@@ -125,6 +127,9 @@
     </section>
     <section class="panel settings-view" id="about" data-dashboard-view="about" data-title="About WhatsSIP" data-description="">
       <img class="brand-image" src="/whatssip-logo.svg" alt="WhatsSIP" width="420" height="112">
+      <p>WhatsSIP version: <strong>{{.Version}}</strong></p>
+      <p>Copyright: <strong>© WhatsSIP.net</strong></p>
+      <p>Licence: <strong>Free and open source · GPL-3.0</strong></p>
     </section>
     <section class="panel settings-view" id="callers" data-dashboard-view="callers" data-title="Call forwarding" data-description="Choose who can ring your phones.">
       <div class="section-head"><div><h2>Call forwarding</h2><p>The global block list takes priority for every account. Individual account rules can be set under WhatsApp accounts. For group calls, rules apply to the person who starts the call.</p></div></div>

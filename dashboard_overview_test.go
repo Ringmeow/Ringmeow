@@ -36,23 +36,29 @@ func TestOverviewReflectsLinkedAccountsAndDND(t *testing.T) {
 		t.Fatal("global do not disturb was omitted")
 	}
 	var buf bytes.Buffer
-	view := dashboardView{Version: "0.1.50-1", Accounts: rows, InitialView: "updates", DNDOverview: "Off", CanBackup: true, SIPAddress: "192.168.50.10:5060"}
+	view := dashboardView{Version: "0.1.50-1", CanScheduleUpdates: true, Accounts: rows, InitialView: "updates", DNDOverview: "Off", CanBackup: true, SIPAddress: "192.168.50.10:5060"}
 	if err := dashboardTemplate.Execute(&buf, view); err != nil {
 		t.Fatal(err)
 	}
 	html := buf.String()
-	if strings.Count(html, "WhatsSIP v0.1.50-1") != 1 || strings.Count(html, "© WhatsSIP.net") != 1 {
-		t.Fatal("sidebar version should appear once and copyright should appear in sidebar")
+	if strings.Count(html, "WhatsSIP v0.1.50-1") != 1 || strings.Count(html, "© WhatsSIP.net") != 2 {
+		t.Fatal("sidebar version should appear once and copyright should appear in sidebar and About")
 	}
 	if !strings.Contains(html, `<footer class="detail sidebar-footer"><span>WhatsSIP v0.1.50-1</span><span>© WhatsSIP.net</span></footer></aside>`) {
 		t.Fatal("sidebar footer missing or in wrong order")
 	}
 	for _, part := range []string{`data-initial-view="updates"`, `data-dashboard-view="overview"`, `data-dashboard-view="system"`, `data-dashboard-view="about"`, `data-title="About WhatsSIP" data-description="">
       <img class="brand-image" src="/whatssip-logo.svg" alt="WhatsSIP" width="420" height="112">
+      <p>WhatsSIP version: <strong>0.1.50-1</strong></p>
+      <p>Copyright: <strong>© WhatsSIP.net</strong></p>
+      <p>Licence: <strong>Free and open source · GPL-3.0</strong></p>
     </section>`, `data-dashboard-view="updates"`, `data-dashboard-view="backup"`, `data-dashboard-view="sip-setup"`, `1 linked account`, `SIP server 192.168.50.10:5060`, `docs/SETUP.md#6-configure-a-desk-phone-or-softphone`, `action="/restore"`, `action="/backup"`} {
 		if !strings.Contains(html, part) {
 			t.Errorf("missing %s", part)
 		}
+	}
+	if strings.Contains(html, "Project resources") || strings.Index(html, `id="help"`) <= strings.Index(html, `id="dashboard-heading"`) {
+		t.Fatal("unexpected About resources or Help before heading")
 	}
 }
 
