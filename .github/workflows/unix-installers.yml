@@ -804,13 +804,13 @@ jobs:
 
           ### Install or upgrade using the setup script
 
-          On fresh or minimal Debian systems (including Proxmox LXC), install the prerequisites first if they are missing:
+          On Debian, Raspberry Pi OS and Proxmox LXC, update the OS first. Review upgrades on existing or shared hosts and reboot if required. Omit sudo when running as root.
 
           ```sh
-          sudo apt update && sudo apt install -y curl ca-certificates
+          sudo apt update && sudo apt full-upgrade -y
           ```
 
-          If logged in as root, omit `sudo`. Then run:
+          Optional, only if curl or ca-certificates is missing, run `sudo apt install -y curl ca-certificates`. Then run:
 
           ```bash
           bash <(curl -fsSL https://install.whatssip.net)
@@ -846,7 +846,7 @@ jobs:
 
           1. In an elevated PowerShell window run `wsl --install -d Debian`. Restart if prompted.
           2. Open Debian and create your Linux username and password.
-          3. In Debian run `sudo apt update && sudo apt full-upgrade -y`, then `sudo apt install -y curl ca-certificates`.
+          3. In Debian run `sudo apt update && sudo apt full-upgrade -y`, restarting if required. Optional, only if curl or ca-certificates is missing, run `sudo apt install -y curl ca-certificates`.
           4. In Debian run `bash <(curl -fsSL https://install.whatssip.net)` and choose Install.
           5. Open [the Dashboard](https://localhost:8443) on the same computer. Verify the local certificate and complete setup or restore a backup.
 
