@@ -198,7 +198,7 @@ jobs:
           test "$(dpkg-query -W -f='${db:Status-Status}' whatssip)" = installed
           test "$(dpkg-query -W -f='${db:Status-Status}' whatssip-personal 2>/dev/null || true)" != installed
           cmp admin_assets/whatssip-logo.svg /usr/lib/whatssip/logo.svg
-          cmp admin_assets/whatssip-logo.svg /usr/share/icons/hicolor/scalable/apps/whatssip.svg
+          cmp admin_assets/whatssip-icon.svg /usr/share/icons/hicolor/scalable/apps/whatssip.svg
           test -f /var/lib/whatssip/migration-check
           test "$(sha256sum /var/lib/whatssip/secrets/session-key)" = "$key_before"
           grep -Fxq '# Migration check' /etc/whatssip/whatssip.conf

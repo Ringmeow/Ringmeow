@@ -641,7 +641,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		}{appVersion, overview, rows, dndOverview(passwords.snapshot().DND[allAccountsDND], rows, time.Now()), linkedAccountCount(rows), passwords.sipDeviceStatuses(registry), !passwords.snapshot().SharedSIPDisabled})
 	})
 	assets, _ := fs.Sub(dashboardFiles, "admin_assets")
-	for _, filename := range []string{"dashboard.css", "dashboard.js", "setup.js", "login-cartoon.webp", "login-christmas.webp", "whatssip-logo.svg", "whatssip-icon.svg"} {
+	for _, filename := range []string{"dashboard.css", "dashboard.js", "setup.js", "login-cartoon.webp", "login-christmas.webp", "whatssip-logo.svg", "whatssip-icon.svg", "favicon.svg"} {
 		mux.HandleFunc("GET /"+filename, func(w http.ResponseWriter, r *http.Request) {
 			http.ServeFileFS(w, r, assets, filename)
 		})
@@ -1355,7 +1355,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			return
 		}
 		public := (r.URL.Path == "/login" && (r.Method == http.MethodGet || r.Method == http.MethodPost)) ||
-			((r.URL.Path == "/dashboard.css" || r.URL.Path == "/setup.js" || r.URL.Path == "/login-cartoon.webp" || r.URL.Path == "/login-christmas.webp" || r.URL.Path == "/whatssip-logo.svg" || r.URL.Path == "/whatssip-icon.svg") && r.Method == http.MethodGet)
+			((r.URL.Path == "/dashboard.css" || r.URL.Path == "/setup.js" || r.URL.Path == "/login-cartoon.webp" || r.URL.Path == "/login-christmas.webp" || r.URL.Path == "/whatssip-logo.svg" || r.URL.Path == "/whatssip-icon.svg" || r.URL.Path == "/favicon.svg") && r.Method == http.MethodGet)
 		setupRestore := r.Method == http.MethodPost && r.URL.Path == "/restore" && r.URL.Query().Get("setup") == "restore" &&
 			connection.backup != nil && setupAllowed(r) && passwords.setupPending()
 		if !public && !setupRestore && !sessions.authorized(r, passwords.snapshot().sessionCredential()) {
