@@ -6,7 +6,7 @@ cleanup() {
   # This private staging directory is created by this process. User-supplied
   # packages and the invoking script are never owned by the cleanup routine.
   if [ -n "$download_dir" ]; then
-    rm -f -- "$download_dir/WhatsSIP.deb" "$download_dir/bundle.json" "$download_dir/gh" "$download_dir/gh.tar.gz"
+    rm -f -- "$download_dir/Ringmeow.deb" "$download_dir/bundle.json" "$download_dir/gh" "$download_dir/gh.tar.gz"
     rmdir -- "$download_dir" || :
   fi
 }
@@ -27,8 +27,8 @@ verify_release() {
     chmod 0700 "$verifier"
   fi
   if verification_output=$(GH_PROMPT_DISABLED=1 "$verifier" attestation verify "$package" --bundle "$download_dir/bundle.json" \
-    --repo WhatsSIP/WhatsSIP --source-ref refs/heads/main --deny-self-hosted-runners \
-    --cert-identity https://github.com/WhatsSIP/WhatsSIP/.github/workflows/unix-installers.yml@refs/heads/main 2>&1); then
+    --repo Ringmeow/Ringmeow --source-ref refs/heads/main --deny-self-hosted-runners \
+    --cert-identity https://github.com/Ringmeow/Ringmeow/.github/workflows/unix-installers.yml@refs/heads/main 2>&1); then
     printf 'Checking package authenticity... PASSED\n'
   else
     printf 'Checking package authenticity... FAILED\n%s\n' "$verification_output" >&2
@@ -336,7 +336,7 @@ while [ "$#" -eq 0 ]; do
   printf 'Bring your WhatsApp calls to your SIP phones.\n\n'
   printf 'This setup assistant will help you install,\nupdate and maintain WhatsSIP.\n\n'
   printf '  1) Install, upgrade or repair\n  2) Back up your settings\n  3) Restore a backup\n  4) Uninstall WhatsSIP\n  5) Run health diagnostics\n  6) Configure operating system updates\n  7) Review network / static IP address\n  8) Check firewall\n  0) Exit\n\n'
-  printf '© WhatsSIP.net\nChoose an option: '
+  printf '© Ringmeow.com\nChoose an option: '
   IFS= read -r choice || { printf '\nInput closed; setup cancelled.\n' >&2; exit 1; }
   choice=$(printf '%s' "$choice" | LC_ALL=C sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
   case "$choice" in
@@ -365,7 +365,7 @@ while [ "$#" -eq 0 ]; do
     4)
       printf '\nUninstall WhatsSIP\n\n'
       printf '  1) Keep settings and uninstall\n  2) Back up settings and uninstall\n  3) Delete everything and uninstall\n  0) Back\n\n'
-      printf '© WhatsSIP.net\nChoose an option: '
+      printf '© Ringmeow.com\nChoose an option: '
       IFS= read -r choice || exit 0
       case "$choice" in
         1) printf 'Keep settings and uninstall WhatsSIP? [y/N] '; IFS= read -r confirm || exit 0; case "$confirm" in y|Y|yes|YES) set -- uninstall ;; esac ;;
@@ -569,7 +569,7 @@ case "${1:-}" in
       exit 1
     fi
     case "$architecture" in
-      amd64|arm64) asset=WhatsSIP.deb ;;
+      amd64|arm64) asset=Ringmeow.deb ;;
       *)
         printf 'WhatsSIP supports amd64 and arm64 Debian-based Linux. This system reports %s.\n' "$architecture" >&2
         if [ "$architecture" = armhf ]; then
@@ -587,11 +587,11 @@ case "${1:-}" in
     else
       command -v curl >/dev/null || { printf 'Install curl or provide a local Debian package.\n' >&2; exit 1; }
       download_dir=$(mktemp -d)
-      package="$download_dir/WhatsSIP.deb"
-      releases=https://github.com/WhatsSIP/WhatsSIP/releases
+      package="$download_dir/Ringmeow.deb"
+      releases=https://github.com/Ringmeow/Ringmeow/releases
       latest=$(curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o /dev/null -w '%{url_effective}' "$releases/latest")
       case "$latest" in
-        https://github.com/WhatsSIP/WhatsSIP/releases/tag/*)
+        https://github.com/Ringmeow/Ringmeow/releases/tag/*)
           releases=${latest%/tag/*}
           tag=${latest#"$releases/tag/"}
           ;;
