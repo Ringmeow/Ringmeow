@@ -52,6 +52,7 @@ func TestOverviewReflectsLinkedAccountsAndDND(t *testing.T) {
       <p>Ringmeow version: <strong>0.1.50-1</strong></p>
       <p>Copyright: <strong>© Ringmeow.com</strong></p>
       <p>Licence: <strong>Free and open source · GPL-3.0</strong></p>
+      <p>Chief Ringing Officer: <strong>Misty the Cat 🐾</strong></p>
     </section>`, `data-dashboard-view="updates"`, `data-dashboard-view="backup"`, `data-dashboard-view="sip-setup"`, `1 linked account`, `SIP server 192.168.50.10:5060`, `docs/SETUP.md#6-configure-a-desk-phone-or-softphone`, `action="/restore"`, `action="/backup"`} {
 		if !strings.Contains(html, part) {
 			t.Errorf("missing %s", part)
