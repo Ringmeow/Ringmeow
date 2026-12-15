@@ -905,7 +905,7 @@ jobs:
 
           ### A friendlier sign-in page
 
-          The sign-in page has a new picture: a girl shouts **Ringmeeeooow?!** into her mobile while Granny answers her rotary telephone, and the startled cat wonders: *meow?* The Christmas version gets the same treatment. The About page now credits our Chief Ringing Officer, **Misty the Cat** 🐾. The project has a new website at https://www.ringmeow.com, and the setup guide and links now use the ringmeow.com addresses.
+          The sign-in page has a new picture: a girl shouts **Ringmeeeooow?!** into her mobile while Granny answers her rotary telephone, and the startled cat wonders: *Meow?* The Christmas version gets the same treatment. The About page now credits our Chief Ringing Officer, **Misty the Cat** 🐾. The project has a new website at https://www.ringmeow.com, and the setup guide and links now use the ringmeow.com addresses.
 
           The Debian package and its unpacked contents passed a ClamAV scan before publication.
 
