@@ -2,7 +2,7 @@
 
 <img src="admin_assets/whatssip-logo.svg" alt="WhatsSIP logo" width="320">
 
-> 🐱📞 **WhatsSIP is becoming RingMeow!** Say it out loud: *Ring me now*. The new name arrives in an upcoming update; existing installations keep their accounts, phones and settings, and current links keep working. [Read the announcement](https://github.com/WhatsSIP/WhatsSIP/issues/14).
+> 🐱📞 **WhatsSIP is becoming Ringmeow!** Say it out loud: *Ring me now*. The new name arrives in an upcoming update; existing installations keep their accounts, phones and settings, and current links keep working. [Read the announcement](https://github.com/WhatsSIP/WhatsSIP/issues/14).
 
 WhatsSIP is an open-source, experimental bridge for incoming WhatsApp voice calls. It runs on your own computer and rings a compatible SIP phone, softphone, or PBX when an allowed caller calls your linked WhatsApp account. WhatsSIP waits for the SIP phone to answer before answering the WhatsApp call.
 
