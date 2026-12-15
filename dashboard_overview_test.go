@@ -128,7 +128,7 @@ func TestSeasonalSloganIsEmbeddedInArtwork(t *testing.T) {
 			filename = "/login-christmas.webp"
 		}
 		html := buf.String()
-		if !strings.Contains(html, `src="`+filename+`"`) || strings.Contains(html, `class="shout"`) || !strings.Contains(html, "Whatsssssssipppp?") {
+		if !strings.Contains(html, `src="`+filename+`"`) || strings.Contains(html, `class="shout"`) || !strings.Contains(html, "WhatssssSIIIP?!") {
 			t.Fatalf("artwork %s should contain its own accessible slogan without a duplicate overlay", filename)
 		}
 	}
