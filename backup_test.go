@@ -42,6 +42,10 @@ func TestEncryptedBackupAndRestore(t *testing.T) {
 	if err := settings.setAllowAll(ctx, true); err != nil {
 		t.Fatal(err)
 	}
+	alerts := alertSettings{Ring: true, Enabled: true, To: "owner@example.com", From: "sender@example.com", Host: "smtp.example.com", Port: 465, Security: "tls", Username: "sender@example.com", Password: "app password", Minutes: 30}
+	if err := settings.saveAlerts(ctx, alerts, admin); err != nil {
+		t.Fatal(err)
+	}
 	account := "123456@s.whatsapp.net"
 	if err := settings.setAccountName(ctx, account, "Granny"); err != nil {
 		t.Fatal(err)
@@ -89,7 +93,7 @@ func TestEncryptedBackupAndRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(blob), "Private allowed") || strings.Contains(string(blob), "Private blocked") || strings.Contains(string(blob), "Blocked Fixture") || strings.Contains(string(blob), key) {
+	if strings.Contains(string(blob), "Private allowed") || strings.Contains(string(blob), "Private blocked") || strings.Contains(string(blob), "Blocked Fixture") || strings.Contains(string(blob), key) || strings.Contains(string(blob), "app password") || strings.Contains(string(blob), "smtp.example.com") {
 		t.Fatal("secret data appeared outside the encrypted envelope")
 	}
 	if _, err := unsealBackup(blob, "Wrong fixture passphrase"); err == nil {
@@ -200,6 +204,9 @@ func TestEncryptedBackupAndRestore(t *testing.T) {
 	}
 	if restoredValues.AccountNames[account] != "Granny" {
 		t.Fatal("friendly account name was not restored")
+	}
+	if restoredValues.Alerts != alerts {
+		t.Fatalf("alert settings, including the encrypted SMTP password, were not restored: %+v", restoredValues.Alerts)
 	}
 	if restoredValues.SharedSIPDisabled || restoredValues.OutgoingCalls {
 		t.Fatal("shared SIP line preference was not restored")
