@@ -22,7 +22,7 @@
     <a href="#pairing"><span aria-hidden="true">◉</span> WhatsApp accounts</a>
     <a href="#outgoing"><span aria-hidden="true">↗</span> Outgoing calls</a>
     <a href="#dnd-all"><span aria-hidden="true">◷</span> Do Not Disturb</a>
-    <a href="#alerts"><span aria-hidden="true">✉</span> E-mail alerts</a>
+    <a href="#alerts"><span aria-hidden="true">✉</span> Alerts</a>
     <div class="nav-label">Settings</div>
     {{if .SIPAddress}}<a href="#sip-setup"><span aria-hidden="true">▣</span> SIP devices</a>{{end}}
     <a href="#passwords"><span aria-hidden="true">⚿</span> Passwords</a>
@@ -495,12 +495,15 @@
         <button>Save outgoing call settings</button>
       </form>
     </details>
-    <details class="panel settings-view" id="alerts" data-dashboard-view="alerts" data-title="E-mail alerts" data-description="Optional: get an e-mail if WhatsApp disconnects." {{if .ShowAlerts}}open{{end}}>
-      <summary class="password-summary"><h2>E-mail alerts</h2></summary>
+    <details class="panel settings-view" id="alerts" data-dashboard-view="alerts" data-title="Alerts" data-description="Choose how to hear about a WhatsApp disconnection." {{if .ShowAlerts}}open{{end}}>
+      <summary class="password-summary"><h2>Disconnect alerts</h2></summary>
       <form class="add" action="/alerts" method="post">
         <input type="hidden" name="token" value="{{.FormToken}}">
-        <label class="inline-choice"><input type="checkbox" name="alerts" value="yes" {{if .Alerts.Enabled}}checked{{end}}> E-mail me when a linked WhatsApp account disconnects</label>
-        <p class="detail">Optional. The Dashboard always shows a warning while an account is disconnected. With e-mail alerts on, WhatsSIP also sends one e-mail when an account has been disconnected for the time you choose, and another when it connects again. Enter the outgoing mail (SMTP) details from your e-mail provider. Many providers, such as Gmail and Outlook, need an app password instead of your normal password. The connection to the mail server is always encrypted.</p>
+        <p class="detail">While a linked WhatsApp account is disconnected, its WhatsApp calls cannot ring your phones. The Dashboard always shows a warning. You can also choose one or both of these alerts. Each is sent once per disconnection, after the time you choose below.</p>
+        <label class="inline-choice"><input type="checkbox" name="alert-ring" value="yes" {{if .Alerts.Ring}}checked{{end}}> Ring my phones</label>
+        <p class="detail">Rings the SIP phones for that account for 30 seconds, showing <strong>WhatsApp disconnected</strong> as the caller. If you answer, it hangs up. Nothing rings while Do Not Disturb is on.</p>
+        <label class="inline-choice"><input type="checkbox" name="alerts" value="yes" {{if .Alerts.Enabled}}checked{{end}}> E-mail me</label>
+        <p class="detail">Sends an e-mail when an account disconnects and another when it connects again. Enter the outgoing mail (SMTP) details from your e-mail provider. Many providers, such as Gmail and Outlook, need an app password instead of your normal password. The connection to the mail server is always encrypted.</p>
         <div class="fields">
           <label>Send alerts to<input type="email" name="alert-to" value="{{.Alerts.To}}" maxlength="254" autocomplete="email"></label>
           <label>Send from<input type="email" name="alert-from" value="{{.Alerts.From}}" maxlength="254"></label>
@@ -521,8 +524,8 @@
           </label>
           <label>Current admin password<input type="password" name="password" autocomplete="current-password" maxlength="128" required></label>
         </div>
-        <button name="action" value="save">Save e-mail alerts</button>
-        <button name="action" value="test" class="logout">Save and send a test e-mail</button>
+        <button name="action" value="save">Save alerts</button>
+        <button name="action" value="test" class="logout">Save and test</button>
       </form>
     </details>
     <details class="panel settings-view" id="connection" data-dashboard-view="connection" data-title="Connection and ports" data-description="Configure the network settings for WhatsSIP." {{if .ShowPorts}}open{{end}}>

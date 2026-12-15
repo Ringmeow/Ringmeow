@@ -276,12 +276,48 @@ func TestDashboardEmailAlertsNeverShowPassword(t *testing.T) {
 		t.Fatal(err)
 	}
 	html := buf.String()
-	for _, part := range []string{`data-dashboard-view="alerts"`, `<a href="#alerts">`, `name="alerts" value="yes" checked`, `value="smtp.example.com"`, `<option value="tls" selected>`, `<option value="30" selected>30 minutes disconnected</option>`, `placeholder="Saved. Leave blank to keep it."`} {
+	for _, part := range []string{`data-dashboard-view="alerts"`, `<a href="#alerts">`, `name="alerts" value="yes" checked`, `name="alert-ring" value="yes" >`, `value="smtp.example.com"`, `<option value="tls" selected>`, `<option value="30" selected>30 minutes disconnected</option>`, `placeholder="Saved. Leave blank to keep it."`} {
 		if !strings.Contains(html, part) {
 			t.Errorf("missing %s", part)
 		}
 	}
 	if dashboardSection("/alerts", "") != "alerts" {
 		t.Fatal("alert form results must return to the alerts page")
+	}
+}
+
+func TestLinkWatchRingsPhonesOncePerOutage(t *testing.T) {
+	var rang []string
+	watch := &linkWatch{send: func(context.Context, alertSettings, string, string) error {
+		t.Fatal("no e-mail should be sent when only ringing is on")
+		return nil
+	}, ring: func(_ context.Context, id string) error {
+		rang = append(rang, id)
+		return nil
+	}}
+	settings, err := (alertSettings{Ring: true, Minutes: 5}).validate()
+	if err != nil || !settings.Ring || settings.ready() {
+		t.Fatalf("ringing without e-mail must be allowed: %v", err)
+	}
+	offline := func(minutes int) []linkSample {
+		return []linkSample{{id: "a", label: "Home", status: liveStatus{WhatsApp: "Reconnecting", LinkWarning: true}, offline: time.Duration(minutes) * time.Minute}}
+	}
+	ctx := t.Context()
+	watch.check(ctx, settings, offline(4))
+	watch.check(ctx, settings, offline(5))
+	watch.check(ctx, settings, offline(6))
+	if len(rang) != 1 || rang[0] != "a" {
+		t.Fatalf("expected one ring, got %q", rang)
+	}
+	watch.check(ctx, settings, []linkSample{{id: "a", status: liveStatus{WhatsApp: "Connected"}}})
+	watch.check(ctx, settings, offline(5))
+	if len(rang) != 2 {
+		t.Fatal("a new outage must ring again")
+	}
+}
+
+func TestRingForAlertNeedsARegisteredPhone(t *testing.T) {
+	if err := ringForAlert(t.Context(), nil, nil, &registrar{}); err == nil {
+		t.Fatal("ringing must report that no SIP phone is registered")
 	}
 }

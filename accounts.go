@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"slices"
 	"sync"
 
@@ -11,6 +12,9 @@ type whatsappAccounts struct {
 	mu      sync.RWMutex
 	entries []*pairing
 	create  func() *pairing
+	// ringAlert rings an account's SIP phones for a disconnect alert. It is
+	// set at start-up and nil in tests that do not need it.
+	ringAlert func(context.Context, *pairing) error
 }
 
 func (a *whatsappAccounts) list() []*pairing {

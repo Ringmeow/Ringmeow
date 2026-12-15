@@ -20,13 +20,17 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/emiago/diago"
+	"github.com/emiago/sipgo/sip"
 )
 
-// alertSettings are the optional e-mail details used to tell the owner when a
-// linked WhatsApp account stays disconnected. They are kept with the other
+// alertSettings choose the optional alerts, phone ringing and e-mail, used to
+// tell the owner when a linked WhatsApp account stays disconnected. They are kept with the other
 // settings in the encrypted database and are never shown back in full.
 type alertSettings struct {
-	Enabled  bool   `json:",omitempty"`
+	Ring     bool   `json:",omitempty"` // ring the account's SIP phones
+	Enabled  bool   `json:",omitempty"` // send e-mail
 	To       string `json:",omitempty"`
 	From     string `json:",omitempty"`
 	Host     string `json:",omitempty"`
@@ -75,8 +79,15 @@ func plainAddress(value string) (string, error) {
 
 // validate checks the form values before they are saved or used.
 func (s alertSettings) validate() (alertSettings, error) {
+	valid := false
+	for _, minutes := range alertDelays {
+		valid = valid || s.Minutes == minutes
+	}
+	if !valid {
+		return s, errors.New("Choose how long to wait before sending an alert.")
+	}
 	if !s.Enabled && strings.TrimSpace(s.To+s.From+s.Host+s.Username) == "" {
-		return alertSettings{Minutes: defaultAlertMinutes}, nil
+		return alertSettings{Ring: s.Ring, Minutes: s.Minutes}, nil
 	}
 	var err error
 	if s.To, err = plainAddress(s.To); err != nil {
@@ -101,13 +112,6 @@ func (s alertSettings) validate() (alertSettings, error) {
 	}
 	if s.Username == "" && s.Password != "" {
 		return s, errors.New("Enter the SMTP username for this password.")
-	}
-	valid := false
-	for _, minutes := range alertDelays {
-		valid = valid || s.Minutes == minutes
-	}
-	if !valid {
-		return s, errors.New("Choose how long to wait before sending an alert.")
 	}
 	return s, nil
 }
@@ -219,14 +223,17 @@ var sendAlertEmail = func(ctx context.Context, s alertSettings, subject, text st
 	return nil
 }
 
-// linkWatch remembers, for each account, whether a "disconnected" e-mail was
-// sent for the current outage, so each outage sends at most one e-mail and
-// one "connected again" e-mail.
+// linkWatch remembers, for each account, which alerts were sent for the
+// current outage, so each outage rings the phones at most once and sends at
+// most one "disconnected" and one "connected again" e-mail.
 type linkWatch struct {
-	mu      sync.Mutex
-	alerted map[string]bool
-	send    func(context.Context, alertSettings, string, string) error
+	mu    sync.Mutex
+	state map[string]*alertState
+	send  func(context.Context, alertSettings, string, string) error
+	ring  func(context.Context, string) error
 }
+
+type alertState struct{ emailed, rang bool }
 
 type linkSample struct {
 	id, label string
@@ -245,56 +252,118 @@ func alertLabel(row accountStatus) string {
 	return label
 }
 
-// check sends the e-mails due now and returns their subjects, for tests.
+// check sends the alerts due now. It returns what it did, for tests.
 func (w *linkWatch) check(ctx context.Context, settings alertSettings, samples []linkSample) []string {
 	w.mu.Lock()
-	if w.alerted == nil {
-		w.alerted = make(map[string]bool)
+	if w.state == nil {
+		w.state = make(map[string]*alertState)
 	}
 	type pending struct{ id, subject, text string }
-	var outbox []pending
+	var mails []pending
+	var rings []string
 	seen := make(map[string]bool, len(samples))
 	for _, sample := range samples {
 		seen[sample.id] = true
-		switch {
-		case sample.status.WhatsApp == "Connected":
-			if w.alerted[sample.id] {
-				outbox = append(outbox, pending{sample.id, "WhatsSIP: " + sample.label + " is connected again",
+		state := w.state[sample.id]
+		if state == nil {
+			state = &alertState{}
+			w.state[sample.id] = state
+		}
+		if sample.status.WhatsApp == "Connected" {
+			if state.emailed && settings.ready() {
+				mails = append(mails, pending{sample.id, "WhatsSIP: " + sample.label + " is connected again",
 					sample.label + " is connected to WhatsApp again.\n\nWhatsApp calls to this number ring your phones again.\n\nThis message was sent by WhatsSIP."})
 			}
-			delete(w.alerted, sample.id)
-		case sample.status.LinkWarning && !w.alerted[sample.id] && settings.ready() && sample.offline >= settings.delay():
-			w.alerted[sample.id] = true
+			delete(w.state, sample.id)
+			continue
+		}
+		if !sample.status.LinkWarning || sample.offline < settings.delay() {
+			continue
+		}
+		if settings.Ring && !state.rang {
+			state.rang = true
+			rings = append(rings, sample.id)
+		}
+		if settings.ready() && !state.emailed {
+			state.emailed = true
 			what := "WhatsSIP keeps trying to reconnect."
 			if sample.status.LinkRemoved {
 				what = "The link was removed on the phone. Open the WhatsSIP Dashboard, choose WhatsApp accounts and pair this number again."
 			}
-			outbox = append(outbox, pending{sample.id, "WhatsSIP: " + sample.label + " is disconnected from WhatsApp",
+			mails = append(mails, pending{sample.id, "WhatsSIP: " + sample.label + " is disconnected from WhatsApp",
 				sample.label + " has been disconnected from WhatsApp since " + sample.status.OfflineSince + ".\n\nWhatsApp calls to this number cannot ring your phones until it connects again. " + what + "\n\nYou will get another e-mail when it connects again.\n\nThis message was sent by WhatsSIP."})
 		}
 	}
-	for id := range w.alerted {
+	for id := range w.state {
 		if !seen[id] {
-			delete(w.alerted, id)
+			delete(w.state, id)
 		}
 	}
 	w.mu.Unlock()
-	var subjects []string
-	for _, message := range outbox {
-		subjects = append(subjects, message.subject)
-		if !settings.ready() {
-			continue
+	var done []string
+	for _, id := range rings {
+		done = append(done, "ring "+id)
+		if w.ring != nil {
+			if err := w.ring(ctx, id); err != nil {
+				log.Print("Could not ring the SIP phones for a WhatsApp connection alert: ", err)
+			}
 		}
+	}
+	for _, message := range mails {
+		done = append(done, message.subject)
 		if err := w.send(ctx, settings, message.subject, message.text); err != nil {
 			log.Print("Could not send a WhatsApp connection alert e-mail: ", err)
 			if strings.HasSuffix(message.subject, "disconnected from WhatsApp") {
 				w.mu.Lock()
-				delete(w.alerted, message.id) // try again at the next check
+				if state := w.state[message.id]; state != nil {
+					state.emailed = false // try again at the next check
+				}
 				w.mu.Unlock()
 			}
 		}
 	}
-	return subjects
+	return done
+}
+
+// ringForAlert rings the SIP phone or PBX on route for up to 30 seconds with
+// "WhatsApp disconnected" as the caller. If someone answers, it hangs up
+// after two seconds. No audio is sent.
+func ringForAlert(ctx context.Context, phone *diago.Diago, dialogs *sipDialogPeers, route *registrar) error {
+	target, ok := route.target()
+	if !ok {
+		return errors.New("no SIP phone is registered for this account")
+	}
+	from := &sip.FromHeader{DisplayName: "WhatsApp disconnected", Address: sip.Uri{User: "whatssip", Host: "whatssip.local"}}
+	ring, stopRing := context.WithTimeout(ctx, 30*time.Second)
+	defer stopRing()
+	callID := sip.CallIDHeader(rand.Text() + "@whatssip.local")
+	if dialogs != nil {
+		dialogs.active.Store(callID.Value(), route.peer)
+		defer dialogs.active.Delete(callID.Value())
+	}
+	dialog, _, err := phone.Invite(ring, target, diago.InviteOptions{
+		Transport: route.protocol, Headers: []sip.Header{from, &callID},
+		OnResponse: func(response *sip.Response) error {
+			if response.IsSuccess() {
+				if body, valid := normalizeSIPAudioSDP(response.Body(), route.peer, route.protocol == "tls"); valid {
+					response.SetBody(body)
+				}
+			}
+			return nil
+		},
+	})
+	if err != nil {
+		return nil // not answered: the phones rang, which is the alert
+	}
+	defer dialog.Close()
+	select {
+	case <-time.After(2 * time.Second):
+	case <-ctx.Done():
+	}
+	bye, stop := context.WithTimeout(context.Background(), 3*time.Second)
+	defer stop()
+	_ = dialog.Hangup(bye)
+	return nil
 }
 
 func linkSamples(accounts *whatsappAccounts, passwords *adminPasswords, now time.Time) []linkSample {
@@ -319,7 +388,16 @@ func linkSamples(accounts *whatsappAccounts, passwords *adminPasswords, now time
 
 // watchWhatsAppLinks checks the linked accounts every minute until ctx ends.
 func watchWhatsAppLinks(ctx context.Context, accounts *whatsappAccounts, passwords *adminPasswords) {
-	watch := &linkWatch{send: sendAlertEmail}
+	watch := &linkWatch{send: sendAlertEmail, ring: func(ctx context.Context, id string) error {
+		if accounts.ringAlert == nil {
+			return nil
+		}
+		pair := accounts.find(id)
+		if pair == nil {
+			return nil
+		}
+		return accounts.ringAlert(ctx, pair)
+	}}
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
 	for {

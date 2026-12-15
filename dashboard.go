@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"embed"
@@ -843,6 +844,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		port, _ := strconv.Atoi(strings.TrimSpace(r.PostForm.Get("alert-port")))
 		minutes, _ := strconv.Atoi(r.PostForm.Get("alert-minutes"))
 		requested := alertSettings{
+			Ring:     r.PostForm.Get("alert-ring") == "yes",
 			Enabled:  r.PostForm.Get("alerts") == "yes",
 			To:       r.PostForm.Get("alert-to"),
 			From:     r.PostForm.Get("alert-from"),
@@ -858,20 +860,42 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			return
 		}
 		saved := passwords.snapshot().Alerts
-		message := "E-mail alerts are off."
-		if saved.Enabled {
-			message = "E-mail alerts are on."
-		}
+		message := "Alert settings saved."
 		if r.PostForm.Get("action") == "test" {
-			if saved.Host == "" {
-				render(w, r, http.StatusBadRequest, "Enter your e-mail details before sending a test e-mail.", false)
+			if !saved.Ring && !saved.Enabled {
+				render(w, r, http.StatusBadRequest, "Settings saved. Turn on ringing or e-mail before sending a test.", false)
 				return
 			}
-			if err := sendAlertEmail(r.Context(), saved, "WhatsSIP: test e-mail", "This is a test e-mail from WhatsSIP.\n\nIf a linked WhatsApp account stays disconnected, WhatsSIP sends an alert to this address, and another e-mail when it connects again.\n\nThis message was sent by WhatsSIP."); err != nil {
-				render(w, r, http.StatusBadGateway, "Settings saved, but the test e-mail could not be sent. "+err.Error(), false)
-				return
+			var tested []string
+			if saved.Enabled {
+				if err := sendAlertEmail(r.Context(), saved, "WhatsSIP: test e-mail", "This is a test e-mail from WhatsSIP.\n\nIf a linked WhatsApp account stays disconnected, WhatsSIP sends an alert to this address, and another e-mail when it connects again.\n\nThis message was sent by WhatsSIP."); err != nil {
+					render(w, r, http.StatusBadGateway, "Settings saved, but the test e-mail could not be sent. "+err.Error(), false)
+					return
+				}
+				tested = append(tested, "A test e-mail was sent to "+saved.To+".")
 			}
-			message = "Settings saved. A test e-mail was sent to " + saved.To + "."
+			if saved.Ring && accounts != nil && accounts.ringAlert != nil {
+				var linked *pairing
+				for _, pair := range accounts.list() {
+					if pair.sipIdentity() != "" {
+						linked = pair
+						break
+					}
+				}
+				if linked == nil {
+					render(w, r, http.StatusBadRequest, "Settings saved. Link a WhatsApp account and register a SIP phone before testing ringing.", false)
+					return
+				}
+				go func() {
+					ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+					defer cancel()
+					if err := accounts.ringAlert(ctx, linked); err != nil {
+						log.Print("Test alert ring failed: ", err)
+					}
+				}()
+				tested = append(tested, "Your phones should ring now, showing WhatsApp disconnected. If they do not, check that a SIP phone is registered and Do Not Disturb is off.")
+			}
+			message = "Settings saved. " + strings.Join(tested, " ")
 		}
 		render(w, r, http.StatusOK, message, false)
 	})

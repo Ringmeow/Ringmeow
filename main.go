@@ -348,6 +348,18 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 	defer callSlot.close()
 	outgoing := &outgoingCalls{passwords: passwords, accounts: accounts, shared: registry, dialogs: dialogPeers, slot: callSlot}
 	dialogPeers.outgoing = outgoing
+	accounts.ringAlert = func(ctx context.Context, pair *pairing) error {
+		account := pair.sipIdentity()
+		if reason := passwords.snapshot().silenceReason(account, time.Now()); reason != "" {
+			log.Print("WhatsApp disconnect alert not rung: ", reason)
+			return nil
+		}
+		route, _ := passwords.accountRoute(account, registry)
+		if route == nil {
+			return errors.New("no SIP line is set up for this account")
+		}
+		return ringForAlert(ctx, phone, dialogPeers, route)
+	}
 	newAccount := func(device *wastore.Device) *pairing {
 		client := whatsmeow.NewClient(device, nil)
 		accountCtx, stop := context.WithCancel(ctx)
