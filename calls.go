@@ -1,0 +1,114 @@
+package main
+
+import (
+	"context"
+	"strings"
+	"time"
+)
+
+// callLogEntry is one incoming WhatsApp call in the Dashboard's Recent calls
+// list. It is kept in the encrypted settings, newest first.
+type callLogEntry struct {
+	At      time.Time
+	Account string // linked account identity
+	Caller  string // name from the caller list, else the phone number
+	Outcome string
+}
+
+const maxRecentCalls = 30
+
+// Call outcomes, worded for the Dashboard.
+const (
+	callAnswered    = "Answered"
+	callNotAnswered = "Not answered"
+	callHungUp      = "Caller hung up"
+	callBlocked     = "Blocked"
+	callSilenced    = "Silenced by Do Not Disturb"
+	callNoPhone     = "No phone online"
+	callBusy        = "Line busy"
+	callVideo       = "Video call (not supported yet)"
+)
+
+func callerLabel(c caller) string {
+	switch {
+	case c.Username != "":
+		return c.Username
+	case c.Phone != "":
+		return "+" + strings.TrimPrefix(c.Phone, "+")
+	}
+	return "Unknown caller"
+}
+
+// update applies change to a copy of the settings and saves it.
+func (p *adminPasswords) update(ctx context.Context, change func(*passwordValues)) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	next := p.values
+	change(&next)
+	if err := p.persist(ctx, next); err != nil {
+		return err
+	}
+	p.values = next
+	return nil
+}
+
+func (p *adminPasswords) noteCall(ctx context.Context, entry callLogEntry) error {
+	entry.At = entry.At.UTC()
+	return p.update(ctx, func(v *passwordValues) {
+		calls := v.RecentCalls
+		if len(calls) >= maxRecentCalls {
+			calls = calls[:maxRecentCalls-1]
+		}
+		v.RecentCalls = append([]callLogEntry{entry}, calls...)
+	})
+}
+
+func (p *adminPasswords) clearCalls(ctx context.Context) error {
+	return p.update(ctx, func(v *passwordValues) { v.RecentCalls = nil })
+}
+
+// recentCallRow is a call as the Dashboard shows it.
+type recentCallRow struct {
+	Time    string
+	Caller  string
+	Account string
+	Outcome string
+}
+
+func recentCallRows(calls []callLogEntry, rows []accountStatus, zone *time.Location) []recentCallRow {
+	titles := make(map[string]string)
+	for _, row := range rows {
+		if row.identity != "" {
+			titles[row.identity] = accountTitle(row)
+		}
+	}
+	out := make([]recentCallRow, 0, len(calls))
+	for _, call := range calls {
+		account := titles[call.Account]
+		if account == "" {
+			account = "Removed account"
+		}
+		out = append(out, recentCallRow{Time: call.At.In(zone).Format("Mon 2 Jan 15:04"), Caller: call.Caller, Account: account, Outcome: call.Outcome})
+	}
+	return out
+}
+
+// shownRecentCalls is how many calls the overview lists before "Show more".
+const shownRecentCalls = 5
+
+// backupReminderAge is how old the last backup may be before the overview
+// suggests a new one.
+const backupReminderAge = 90 * 24 * time.Hour
+
+// whatsNew is the one-time note shown after an upgrade. Versions without
+// an entry get a plain "updated" note with a link to the release notes.
+func whatsNew(version string) string {
+	notes := map[string]string{
+		"0.1.84": "Answer a Ring my phones test call to hear a short tone, which checks the sound as well as the ringing. The Dashboard now lists your recent WhatsApp calls, reminds you to keep a backup, and shows a progress page while WhatsSIP updates.",
+	}
+	base, _, _ := strings.Cut(version, "-")
+	if note, ok := notes[base]; ok {
+		return note
+	}
+	return "WhatsSIP was updated to version " + version + "."
+}

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"mime"
 	"mime/quotedprintable"
 	"net"
@@ -485,9 +486,9 @@ func startPhoneTest(pairs []*pairing, route func(*pairing) (*registrar, error), 
 		phoneTestActive.Store(false)
 	}()
 	if len(lines) == 1 {
-		return "Your phone should ring now for 20 seconds, showing " + testCallerName + ". You can answer or let it ring.", true
+		return "Your phone should ring now for 20 seconds, showing " + testCallerName + ". Answer it to hear a short tone, or let it ring.", true
 	}
-	return fmt.Sprintf("Your phones on %d lines should ring now for 20 seconds, showing %s. You can answer or let them ring.", len(lines), testCallerName), true
+	return fmt.Sprintf("Your phones on %d lines should ring now for 20 seconds, showing %s. Answer one to hear a short tone, or let them ring.", len(lines), testCallerName), true
 }
 
 // errAlertSilenced marks a ring alert skipped on purpose, such as during Do Not Disturb.
@@ -572,12 +573,78 @@ func ringForAlert(ctx context.Context, phone *diago.Diago, dialogs *sipDialogPee
 		bye()
 		return errUnexpectedMedia
 	}
-	select {
-	case <-time.After(2 * time.Second):
-	case <-ctx.Done():
+	if caller == testCallerName {
+		playTestTone(ctx, med)
+	} else {
+		select {
+		case <-time.After(2 * time.Second):
+		case <-ctx.Done():
+		}
 	}
 	bye()
 	return nil
+}
+
+// playTestTone plays a few short two-note beeps into an answered test
+// call, so Ring my phones checks that sound reaches the handset as well
+// as the ringing. It returns when the tone ends or ctx is done; ending
+// the call afterwards stops any playback still running.
+func playTestTone(ctx context.Context, med *diago.DialogMedia) {
+	playback, err := med.PlaybackCreate()
+	if err != nil {
+		log.Print("Test call tone could not start: ", err)
+		return
+	}
+	codec := playback.Codec()
+	tone := testTone(int(codec.SampleRate), max(int(codec.NumChannels), 1))
+	done := make(chan error, 1)
+	go func() {
+		_, err := playback.Play(bytes.NewReader(tone), "audio/pcm")
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			log.Print("Test call tone stopped early: ", err)
+		}
+	case <-ctx.Done():
+	}
+}
+
+// testTone returns about four seconds of 16-bit little-endian PCM: three
+// rounds of a low then high beep, softened at each edge to avoid clicks.
+func testTone(sampleRate, channels int) []byte {
+	if sampleRate <= 0 {
+		sampleRate = 8000
+	}
+	type part struct {
+		hz float64
+		ms int
+	}
+	var pattern []part
+	for range 3 {
+		pattern = append(pattern, part{880, 250}, part{0, 120}, part{1320, 250}, part{0, 650})
+	}
+	var out []byte
+	fade := sampleRate / 100 // 10 ms
+	for _, p := range pattern {
+		n := sampleRate * p.ms / 1000
+		for i := range n {
+			var value float64
+			if p.hz > 0 {
+				gain := 1.0
+				if edge := min(i, n-1-i); edge < fade {
+					gain = float64(edge) / float64(fade)
+				}
+				value = 0.3 * gain * math.Sin(2*math.Pi*p.hz*float64(i)/float64(sampleRate))
+			}
+			sample := int16(value * math.MaxInt16)
+			for range channels {
+				out = append(out, byte(sample), byte(uint16(sample)>>8))
+			}
+		}
+	}
+	return out
 }
 
 // startTestRing rings the phones of the first linked account that can ring

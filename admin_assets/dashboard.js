@@ -202,6 +202,10 @@ document.addEventListener("submit", (event) => {
       : "Remove this WhatsApp connection from this installation?";
     if (!window.confirm(message)) event.preventDefault();
   }
+  if (event.target.id === "clear-calls" && !window.confirm("Clear the recent calls list?")) {
+    event.preventDefault();
+    return;
+  }
   if (event.target.matches(".unpair-form") && !window.confirm("Unpair this WhatsApp account? Its calls will stop forwarding until you pair it again.")) {
     event.preventDefault();
   }
@@ -210,7 +214,69 @@ document.addEventListener("submit", (event) => {
     event.preventDefault();
   }
 });
-window.setTimeout(refreshStatus, 1500);
+const updateProgress = document.getElementById("update-progress");
+if (updateProgress) {
+  watchUpdate(updateProgress);
+} else {
+  window.setTimeout(refreshStatus, 1500);
+}
+
+// watchUpdate follows an update the user just started. The service stops
+// while it installs, so failed requests mean "restarting", a signed-out
+// answer means it came back (sessions do not survive a restart, so the
+// What's new note after signing in confirms the new version), and a new
+// version number means it finished without signing out.
+function watchUpdate(panel) {
+  const text = document.getElementById("update-progress-text");
+  const detail = document.getElementById("update-progress-detail");
+  const started = Date.now();
+  const waiting = text.textContent;
+  const step = (name) => {
+    let reached = false;
+    for (const item of panel.querySelectorAll("[data-update-step]")) {
+      item.classList.toggle("done", !reached && item.dataset.updateStep !== name);
+      item.classList.toggle("active", item.dataset.updateStep === name);
+      if (item.dataset.updateStep === name) reached = true;
+    }
+  };
+  const finish = (message, destination) => {
+    step("done");
+    panel.querySelector('[data-update-step="done"]').classList.add("done");
+    text.textContent = message;
+    window.setTimeout(() => window.location.replace(destination), 2500);
+  };
+  const poll = async () => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 5000);
+    try {
+      const response = await fetch("/status", { cache: "no-store", credentials: "same-origin", signal: controller.signal });
+      if (response.status === 401 || response.status === 403) {
+        finish("WhatsSIP has restarted. Sign in again to see the result.", "/login");
+        return;
+      }
+      if (!response.ok) throw new Error("Status unavailable");
+      const status = await response.json();
+      if (status.Version && status.Version !== panel.dataset.version) {
+        finish("WhatsSIP is now on version " + status.Version + ". Reloading…", "/");
+        return;
+      }
+      // Same version and still signed in: the service has not restarted
+      // yet (a restart always signs everyone out), so keep waiting.
+      step("wait");
+      text.textContent = waiting;
+      if (Date.now() - started > 180000) {
+        detail.textContent = "Still waiting. An update starts only when no call is ringing or in progress. If nothing changes after your calls end, the update could not be verified and your current version was kept.";
+      }
+    } catch {
+      step("restart");
+      text.textContent = "WhatsSIP is installing the update and restarting. This usually takes a minute or two.";
+    } finally {
+      window.clearTimeout(timer);
+    }
+    window.setTimeout(poll, 3000);
+  };
+  window.setTimeout(poll, 2000);
+}
 
 const pageRoot = document.querySelector(".dashboard-main");
 const pages = new Map(Array.from(document.querySelectorAll("[data-dashboard-view]"), page => [page.dataset.dashboardView, page]));

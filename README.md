@@ -180,6 +180,7 @@ WhatsSIP is licensed under [GNU GPL version 3](LICENSE). Its dependencies retain
 - Use shared SIP credentials or configure dedicated credentials for a linked account, and give SIP devices friendly names.
 - Manage WhatsApp accounts and SIP registration from the dashboard. Protect dashboard sign-in with an admin password and optional authenticator MFA.
 - Back up and restore settings, credentials, and linked sessions with a passphrase-encrypted backup.
+- See your recent WhatsApp calls on the Dashboard and what happened to each one: answered, not answered, blocked, silenced by Do Not Disturb, or no phone online.
 - See a Dashboard warning when a linked WhatsApp account stays disconnected, and optionally ring your SIP phones or receive an encrypted e-mail alert.
 - Install verified updates automatically or from the Dashboard, view system information, and restart or shut down the machine from the Dashboard on Debian installations.
 
@@ -218,7 +219,7 @@ Administrators can set `WHATSSIP_ADMIN_MODE` in the Compose environment to pin `
 
 ### Install a software update from the Dashboard
 
-Open **Software updates**, select **Check for updates**, then choose **Install update** if a newer release is available. Debian checks the signed package and a rollback copy before installing, then restarts WhatsSIP. The Debian package includes the verifier. Scheduled updates remain optional. For an offline upgrade, download `WhatsSIP-INSTALLED-to-NEW.tar` for your installed version from the latest release's assets and choose **Upgrade from file**. See the [verification and restore guide](docs/SETUP.md#signed-offline-updates).
+Open **Software updates**, select **Check for updates**, then choose **Install update** if a newer release is available. Debian checks the signed package and a rollback copy before installing, then restarts WhatsSIP. The Dashboard shows an **Updating WhatsSIP** page that follows the update and reloads by itself when WhatsSIP is back; sign in again if asked. After an upgrade, a **What's new** note on the overview sums up the changes until you choose **Got it**. The Debian package includes the verifier. Scheduled updates remain optional. For an offline upgrade, download `WhatsSIP-INSTALLED-to-NEW.tar` for your installed version from the latest release's assets and choose **Upgrade from file**. See the [verification and restore guide](docs/SETUP.md#signed-offline-updates).
 
 ## Connect a SIP device
 
@@ -226,7 +227,7 @@ Open **Software updates**, select **Check for updates**, then choose **Install u
 2. Add a SIP account to your desk phone, softphone, or PBX. Enter the same configured SIP username for the username and authentication name, and use the matching SIP password. The shared credentials are managed under **Passwords**. Dedicated credentials are managed under the linked account’s **SIP settings**.
 3. Select G.711 A-law (PCMA) or G.711 μ-law (PCMU) and match the configured SIP and media modes. New Debian installs default to SIP over UDP with RTP. In **Connection and ports**, choose **TLS (encrypted SIP)** for SIP TLS and SDES-SRTP. Upgrades keep the existing transport until you change it. On Debian, UDP defaults to MD5 Digest for compatibility with softphones such as Zoiper. TLS uses SHA-256 Digest. Administrators can set `WHATSSIP_SIP_LAB_MD5=0` to require SHA-256 Digest on UDP.
 4. For a LAN device, enter its private IP in the dashboard's SIP setup and save the changes. Apply the host firewall rules for that peer if your installation manages them manually.
-5. Wait for the phone to show **Online**, pair the receiving WhatsApp account, press **Ring my phones** on the Dashboard to check it rings, then make a voice call from an allowed caller. Check ringing and audio both ways.
+5. Wait for the phone to show **Online**, pair the receiving WhatsApp account, press **Ring my phones** on the Dashboard to check it rings (answer it to hear a short tone), then make a voice call from an allowed caller. Check ringing and audio both ways.
 
 ## Outgoing WhatsApp calls
 
@@ -251,7 +252,9 @@ On Debian installations, **System** shows the host name, operating system, archi
 
 ## Dashboard backup and restore
 
-Open **Backup and restore** in the Dashboard over either HTTP or HTTPS. The backup file is encrypted in both modes. Use HTTPS over the network to encrypt the admin password and backup passphrase in transit. Download an encrypted backup using a separate passphrase of at least 16 characters. This includes linked WhatsApp sessions, admin and SIP credentials, MFA, global and per-account caller lists, call policies, disconnect alert settings (including the SMTP password), HTTP access preference, and ports. The download is limited to 64 MiB. Host-specific installation settings, firewall rules, and TLS certificate files are maintained separately.
+Open **Backup and restore** in the Dashboard over either HTTP or HTTPS. The backup file is encrypted in both modes. Use HTTPS over the network to encrypt the admin password and backup passphrase in transit. Download an encrypted backup using a separate passphrase of at least 16 characters. This includes linked WhatsApp sessions, admin and SIP credentials, MFA, global and per-account caller lists, call policies, the recent calls list, disconnect alert settings (including the SMTP password), HTTP access preference, and ports. The download is limited to 64 MiB. Host-specific installation settings, firewall rules, and TLS certificate files are maintained separately.
+
+The overview reminds you to download a backup if you have never downloaded one from the Dashboard or the last one is more than 90 days old. **Backup and restore** shows the date of the last download.
 
 To restore, choose the backup, enter its passphrase and your current admin password, and confirm replacement. The app checks the backup before scheduling a restart. Sign in with the admin password and MFA from the restored backup. Update any SIP clients and firewall rules if the restored ports differ. WhatsSIP keeps the prior database and caller lists in the protected state directory for rollback. On a different installation, pair again. Dedicated SIP logins stay inactive until you pair the same WhatsApp identity.
 

@@ -34,6 +34,15 @@ type bridge struct {
 	allowAll      func() bool
 	accountPolicy func() (accountCallerPolicy, bool)
 	wa            *whatsmeow.Client
+	// logCall records how an incoming call ended for the Recent calls list.
+	// It may be nil.
+	logCall func(caller, string)
+}
+
+func (b *bridge) record(who caller, outcome string) {
+	if b.logCall != nil {
+		go b.logCall(who, outcome)
+	}
 }
 
 func (b *bridge) identify(ctx context.Context, jid types.JID, alternatives ...types.JID) (caller, bool) {
@@ -127,12 +136,19 @@ func (b *bridge) identify(ctx context.Context, jid types.JID, alternatives ...ty
 	if globalListed {
 		return globalEntry, true
 	}
+	return numberOf(identities...), true
+}
+
+// numberOf names a caller the policy refused by their WhatsApp phone
+// number, when WhatsApp gave one, so the Recent calls list can show who
+// was blocked.
+func numberOf(identities ...types.JID) caller {
 	for _, id := range identities {
 		if id.Server == types.DefaultUserServer && phoneNumber.MatchString(id.User) {
-			return caller{Phone: "+" + id.User}, true
+			return caller{Phone: "+" + id.User}
 		}
 	}
-	return caller{}, true
+	return caller{}
 }
 
 type admittedCall struct {
@@ -152,6 +168,15 @@ func (b *bridge) install(ctx context.Context, slot *callGate) *meowcaller.Client
 		b.note("WhatsApp offered a call")
 		if offer.CallID == "" || offer.CallCreator.IsEmpty() || offer.Data == nil || signaling.OfferHasVideo(offer.Data) {
 			b.note("Offer is missing identity or is not a supported voice call")
+			if offer.CallID != "" && !offer.CallCreator.IsEmpty() && offer.Data != nil {
+				// Only a caller the policy allows is named in the list.
+				lookup, cancel := context.WithTimeout(ctx, time.Second)
+				identity, allowed := b.identify(lookup, offer.CallCreator, offer.CallCreatorAlt)
+				cancel()
+				if allowed {
+					b.record(identity, callVideo)
+				}
+			}
 			return false
 		}
 		_, group, err := signaling.ParseGroupInviteSnapshot(offer.Data)
@@ -164,13 +189,16 @@ func (b *bridge) install(ctx context.Context, slot *callGate) *meowcaller.Client
 		identity, allowed := b.identify(lookup, offer.CallCreator, offer.CallCreatorAlt)
 		if !allowed {
 			b.note("Call rejected by the caller policy")
+			b.record(numberOf(offer.CallCreator, offer.CallCreatorAlt), callBlocked)
 			return false
 		}
 		if !identity.Important && b.silence != nil && b.silence(identity) {
+			b.record(identity, callSilenced)
 			return false
 		}
 		if _, ready := b.route().target(); !ready {
 			b.note("No active SIP device registration")
+			b.record(identity, callNoPhone)
 			return false
 		}
 		entry := &admittedCall{caller: identity, group: group}
@@ -207,6 +235,8 @@ func (b *bridge) install(ctx context.Context, slot *callGate) *meowcaller.Client
 		route := b.route()
 		if ring, answer, done, ok := slot.ring(ctx, groupID, route); ok {
 			go func() { defer done(); b.forward(ring, call, accepted.caller, route, answer) }()
+		} else {
+			b.record(accepted.caller, callBusy)
 		}
 	})
 	return client
@@ -216,7 +246,15 @@ func (b *bridge) forward(parent context.Context, call *meowcaller.Call, identity
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	call.OnEnd(func(string) { cancel() })
+	outcome := callNotAnswered
+	defer func() {
+		if outcome == callNotAnswered && ctx.Err() != nil && parent.Err() == nil {
+			outcome = callHungUp
+		}
+		b.record(identity, outcome)
+	}()
 	if call.State() != meowcaller.CallPhaseRinging {
+		outcome = callHungUp
 		return
 	}
 	target, ok := route.target()
@@ -275,6 +313,7 @@ func (b *bridge) forward(parent context.Context, call *meowcaller.Call, identity
 	if err := call.Answer(); err != nil {
 		return
 	}
+	outcome = callAnswered
 	defer func() {
 		if call.State() != meowcaller.CallPhaseEnded {
 			_ = call.Hangup()

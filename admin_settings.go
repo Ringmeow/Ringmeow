@@ -47,6 +47,9 @@ type passwordValues struct {
 	AccountSIP            map[string]accountSIP          `json:",omitempty"`
 	MFA                   adminMFA
 	MFAVersion            [16]byte
+	RecentCalls           []callLogEntry `json:",omitempty"`
+	LastBackup            time.Time      `json:",omitzero"`
+	SeenVersion           string         `json:",omitempty"` // version whose "What's new" was dismissed
 }
 
 type adminPasswords struct {
@@ -139,6 +142,7 @@ func (p *adminPasswords) changePassword(current, replacement, confirmation, sipU
 	if sip == nil {
 		if setup {
 			next.GuidePending = true
+			next.SeenVersion = appVersion // a new installation has nothing new to show
 		}
 		next.AdminSetupPending = false
 		if err := next.setAdmin(replacement); err != nil {

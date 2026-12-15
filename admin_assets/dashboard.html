@@ -59,7 +59,18 @@
     <section class="intro">
       <div><h1 id="dashboard-heading">WhatsSIP dashboard</h1><p id="dashboard-description" class="detail">Everything you need to manage your WhatsApp calls.</p></div>
     </section>
-    {{if .Message}}
+    {{if .UpdatePending}}
+    <section class="panel update-progress" id="update-progress" data-version="{{.Version}}" aria-live="polite">
+      <h2>Updating WhatsSIP</h2>
+      <p id="update-progress-text">{{.Message}}</p>
+      <ol class="update-steps">
+        <li data-update-step="wait" class="active">Waiting for any call to finish and checking the signed update</li>
+        <li data-update-step="restart">Installing and restarting WhatsSIP</li>
+        <li data-update-step="done">Back online</li>
+      </ol>
+      <p class="detail" id="update-progress-detail">This page reloads by itself when WhatsSIP is back. You can close it: the update carries on.</p>
+    </section>
+    {{else if .Message}}
     {{if and .AvailableUpdate .CanScheduleUpdates}}
     <div class="notice update-notice {{if .Failed}}error{{end}}" data-notice-view="{{.InitialView}}"><p role="status">{{.Message}}</p>
       <form action="/updates/install" method="post">
@@ -78,15 +89,23 @@
       <a href="#pairing">Check WhatsApp accounts <span aria-hidden="true">›</span></a>
     </div>
     <div id="dashboard-overview" data-dashboard-view="overview" data-title="WhatsSIP dashboard" data-description="Everything you need to manage your WhatsApp calls.">
+      {{if .WhatsNew}}
+      <section class="notice whats-new" role="status" aria-labelledby="whats-new-title">
+        <h2 id="whats-new-title">What's new in version {{.Version}}</h2>
+        <p>{{.WhatsNew}}</p>
+        <form action="/whats-new" method="post"><input type="hidden" name="token" value="{{.FormToken}}"><a href="https://github.com/WhatsSIP/WhatsSIP/releases/tag/v{{.Version}}" target="_blank" rel="noopener noreferrer">Release notes ↗</a><button>Got it</button></form>
+      </section>
+      {{end}}
       {{$health := healthItems .}}
       <section class="panel overview-panel health" id="health" aria-live="polite" data-sip="{{if .SIPAddress}}yes{{end}}" data-state="{{if $health}}attention{{else}}ok{{end}}">
         <div class="health-head">
           <span class="health-icon" aria-hidden="true">{{if $health}}!{{else}}✓{{end}}</span>
           <div><h2 id="health-title">{{if not $health}}Everything is working{{else if eq (len $health) 1}}1 thing needs attention{{else}}{{len $health}} things need attention{{end}}</h2>
           <p class="detail" id="health-detail">{{if $health}}Fix these so WhatsApp calls can ring your phones.{{else}}WhatsApp calls will ring your phones.{{end}}</p></div>
-          {{if .SIPDeviceStatuses}}<form action="/test-ring" method="post" class="health-test"><input type="hidden" name="token" value="{{.FormToken}}"><button title="Rings each connected phone for 20 seconds, showing WhatsSIP test">☎ Ring my phones</button></form>{{end}}
+          {{if .SIPDeviceStatuses}}<form action="/test-ring" method="post" class="health-test"><input type="hidden" name="token" value="{{.FormToken}}"><button title="Rings each connected phone for 20 seconds, showing WhatsSIP test. Answer to hear a short tone.">☎ Ring my phones</button></form>{{end}}
         </div>
         <ul id="health-list"{{if not $health}} hidden{{end}}>{{range $health}}<li{{if .Static}} data-static{{end}}><a href="{{.Link}}">{{.Text}} <span aria-hidden="true">›</span></a></li>{{end}}</ul>
+        {{if and .BackupDue (linkedAccountCount .Accounts)}}<p class="backup-reminder"><span aria-hidden="true">▤</span> {{if .LastBackup}}Your last backup was on {{.LastBackup}}.{{else}}You have not downloaded a backup yet.{{end}} A backup lets you restore your accounts and settings if this machine fails. <a href="#backup">Back up now <span aria-hidden="true">›</span></a></p>{{end}}
       </section>
       {{if .GuidePending}}
       <details class="panel overview-panel" id="guide-reminder" open>
@@ -120,6 +139,12 @@
           <a class="overview-row overview-dnd" href="#dnd-all"><div class="overview-row-details"><strong>Do Not Disturb</strong><p class="detail">Manage quiet hours for your accounts.</p></div><span id="overview-dnd-state" class="overview-badge" data-state="{{.DNDOverview}}">{{.DNDOverview}}</span><span aria-hidden="true">›</span></a>
         </section>
       </div>
+      <section class="panel overview-panel recent-calls" id="recent-calls" aria-labelledby="recent-calls-title">
+        <div class="section-head"><div><h2 id="recent-calls-title">Recent calls</h2><p class="detail">WhatsApp calls to your accounts and what happened to them.</p></div>{{if .RecentCalls}}<form action="/calls/clear" method="post" id="clear-calls"><input type="hidden" name="token" value="{{.FormToken}}"><button class="logout">Clear</button></form>{{end}}</div>
+        {{if .RecentCalls}}<ul class="call-list">{{range .RecentCalls}}{{template "call-row" .}}{{end}}</ul>
+        {{if .MoreCalls}}<details class="more-calls"><summary>Show {{len .MoreCalls}} more</summary><ul class="call-list">{{range .MoreCalls}}{{template "call-row" .}}{{end}}</ul></details>{{end}}
+        {{else}}<p class="detail">No calls yet. WhatsApp calls will appear here.</p>{{end}}
+      </section>
       <section class="panel overview-panel overview-quick"><div class="section-head"><div><h2>What would you like to do?</h2><p class="detail">Go straight to the settings you need.</p></div><a class="setup-guide-link" href="https://github.com/WhatsSIP/WhatsSIP/blob/main/docs/SETUP.md#6-configure-a-desk-phone-or-softphone" target="_blank" rel="noopener noreferrer">SIP device setup guide ↗</a></div><div class="overview-quick-grid">
         <a href="#add-caller"><span aria-hidden="true" class="quick-icon">＋</span><span><strong>Add a caller</strong><small>Allow someone to ring</small></span><b aria-hidden="true">›</b></a>
         <a href="#pairing"><span aria-hidden="true" class="quick-icon">◉</span><span><strong>Link WhatsApp</strong><small>Manage your accounts</small></span><b aria-hidden="true">›</b></a>
@@ -457,7 +482,7 @@
           <span class="overview-badge" data-sip-device-state data-state="{{.State}}" title="{{.State}}">{{badgeText .State}}</span>
         </div>{{end}}
       </div>
-      <form action="/sip-devices/test-ring" method="post" class="phone-test"><input type="hidden" name="token" value="{{.FormToken}}"><button>☎ Ring my phones</button> <span class="detail">Rings each connected phone for 20 seconds, showing <strong>WhatsSIP test</strong>.</span></form>
+      <form action="/sip-devices/test-ring" method="post" class="phone-test"><input type="hidden" name="token" value="{{.FormToken}}"><button>☎ Ring my phones</button> <span class="detail">Rings each connected phone for 20 seconds, showing <strong>WhatsSIP test</strong>. Answer it to hear a short tone, which checks the sound too.</span></form>
       {{else}}<p class="detail">No phones have been set up yet.</p>{{end}}
       <details class="device-guides">
         <summary>How to enter these settings on your phone</summary>
@@ -675,6 +700,7 @@
     </details>
     <details class="panel settings-view" id="backup" data-dashboard-view="backup" data-title="Backup and restore" data-description="Keep your accounts and settings safe." {{if .BackupOpen}}open{{end}}>
       <summary class="password-summary"><h2>Backup and restore</h2></summary>
+      <p class="backup-last" role="status">{{if .LastBackup}}Last backup downloaded on {{.LastBackup}}.{{else}}No backup has been downloaded from this Dashboard yet.{{end}}</p>
       <p class="detail">An encrypted backup includes linked WhatsApp sessions, admin and SIP credentials, MFA, global and per-account caller lists, Do Not Disturb settings, shared SIP line preference and ports. Keep the backup passphrase separately.</p>
       {{if not .BackupOverTLS}}
       <p class="detail">The downloaded file is encrypted. Over HTTP your admin password and backup passphrase travel unencrypted. Use HTTPS if anyone else can monitor the connection.</p>
@@ -741,3 +767,4 @@
             <button name="action" value="clear" class="logout">Clear temporary DND</button>
             </div>
 {{end}}
+{{define "call-row"}}<li><time class="call-time">{{.Time}}</time><span class="call-who"><strong>{{.Caller}}</strong><small>{{.Account}}</small></span><span class="call-outcome" data-outcome="{{.Outcome}}">{{.Outcome}}</span></li>{{end}}

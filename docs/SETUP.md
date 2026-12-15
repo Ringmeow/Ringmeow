@@ -146,7 +146,7 @@ Add a SIP account with the same credentials. If automatic configuration fails, e
 
 For TLS, first select TLS in the WhatsSIP Dashboard under **Connection and ports**, configure the SIP device for TLS and SRTP, and configure trust for the SIP server certificate. TLS uses SHA-256 Digest, while Debian UDP uses MD5 Digest by default for legacy SIP device compatibility.
 
-Save the account and wait for the phone to show **Online** on the WhatsSIP Dashboard. Then press **Ring my phones** to check that it rings; the call shows **WhatsSIP test** and stops after 20 seconds. Open **Phone settings** under a phone to see and copy the exact server, port and username to enter.
+Save the account and wait for the phone to show **Online** on the WhatsSIP Dashboard. Then press **Ring my phones** to check that it rings; the call shows **WhatsSIP test** and stops after 20 seconds. Answer it to hear a short beeping tone: if you hear it, sound from WhatsSIP reaches your phone. Open **Phone settings** under a phone to see and copy the exact server, port and username to enter.
 
 ## 7. Allow incoming calls
 
@@ -168,7 +168,7 @@ Test both audio directions. Use your normal telephone service for emergency call
 
 ## 9. Updates and troubleshooting
 
-Under **Software updates**, select **Check for updates**, then **Install update** when a new version is available. Clean Debian installations enable verified automatic updates by default at 03:00 server local time. You can change the time or turn automatic updates off. Existing schedules and opt-outs are preserved on upgrade. Automatic and dashboard-requested installs wait for ringing or active bridged calls to finish. Back up important settings and linked sessions in the Dashboard's **Backup and restore** section.
+Under **Software updates**, select **Check for updates**, then **Install update** when a new version is available. Clean Debian installations enable verified automatic updates by default at 03:00 server local time. You can change the time or turn automatic updates off. Existing schedules and opt-outs are preserved on upgrade. Automatic and dashboard-requested installs wait for ringing or active bridged calls to finish. After **Install update** or **Verify and install**, the Dashboard shows **Updating WhatsSIP** and reloads by itself when WhatsSIP is back; sign in again if asked. The overview then shows **What's new** until you choose **Got it**. Back up important settings and linked sessions in the Dashboard's **Backup and restore** section.
 
 | Symptom | Check |
 | --- | --- |
@@ -177,7 +177,8 @@ Under **Software updates**, select **Check for updates**, then **Install update*
 | VPN registration fails | Use the source IP WhatsSIP receives through the VPN. |
 | SIP 484 | Use a complete number in the selected dialling country or a valid international number. |
 | SIP 488 | Confirm PCMA or PCMU, matching RTP/SRTP security settings, and the device's reachable media address. |
-| Call rings but audio fails | Check the microphone, speaker, codec selection, VPN route and RTP firewall rules. |
+| Call rings but audio fails | Press **Ring my phones** and answer: if you hear the tone, sound from WhatsSIP reaches the phone. Check the microphone, speaker, codec selection, VPN route and RTP firewall rules. |
+| A call did not ring | Look at **Recent calls** on the overview. It shows whether the call was blocked, silenced by Do Not Disturb, arrived while no phone was online, or found the line busy. |
 | Red disconnect warning | Open **WhatsApp accounts**. If the link was removed on the phone, pair the number again. Otherwise check the internet connection; WhatsSIP keeps reconnecting. |
 | Alert test e-mail fails | Check the SMTP server, port and connection type (TLS or STARTTLS), and use an app password if your provider requires one. |
 | Alert test does not ring | Register a SIP phone for a linked account and check that Do Not Disturb is off. |

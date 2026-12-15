@@ -53,6 +53,7 @@ type accountStatus struct {
 	ID           string
 	Number       int
 	FriendlyName string
+	identity     string // linked account identity, never sent to the browser
 	liveStatus
 }
 
@@ -154,6 +155,12 @@ type dashboardView struct {
 	AutomaticUpdateTime   string
 	UpdatesOpen           bool
 	AvailableUpdate       string
+	RecentCalls           []recentCallRow
+	MoreCalls             []recentCallRow
+	BackupDue             bool
+	LastBackup            string
+	WhatsNew              string
+	UpdatePending         bool
 }
 
 // dashboardSection keeps form results on the page where the user submitted them.
@@ -302,7 +309,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			settings := passwords.snapshot()
 			identity := pair.sipIdentity()
 			status.AccountSIPPeer = settings.AccountSIP[identity].PeerIP
-			rows = append(rows, accountStatus{ID: pair.id, Number: i + 1, FriendlyName: settings.AccountNames[identity], liveStatus: status, CallerPolicy: settings.AccountCallerPolicies[identity], DND: settings.DND[identity], DNDHistory: settings.DNDHistory[identity]})
+			rows = append(rows, accountStatus{ID: pair.id, Number: i + 1, FriendlyName: settings.AccountNames[identity], identity: identity, liveStatus: status, CallerPolicy: settings.AccountCallerPolicies[identity], DND: settings.DND[identity], DNDHistory: settings.DNDHistory[identity]})
 			if status.WhatsApp == "Connected" || (status.WhatsApp == "Reconnecting" && overview.WhatsApp != "Connected") {
 				overview.WhatsApp = status.WhatsApp
 			}
@@ -323,6 +330,19 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		rows, overview := listStatus()
 		view := dashboardView{Version: appVersion, Accounts: rows, CanAddAccount: accounts != nil, FormToken: formToken, CanRestart: p.restart != nil, AllowListWarning: callers.invalidFile(), Status: overview, Callers: callers.list(), Message: message, Failed: status >= 400, PasswordChanged: passwordChanged, ShowPasswords: r.URL.Path == "/password"}
 		view.InitialView = dashboardSection(r.URL.Path, r.PostForm.Get("id"))
+		saved := passwords.snapshot()
+		view.RecentCalls = recentCallRows(saved.RecentCalls, rows, time.Local)
+		if len(view.RecentCalls) > shownRecentCalls {
+			view.RecentCalls, view.MoreCalls = view.RecentCalls[:shownRecentCalls], view.RecentCalls[shownRecentCalls:]
+		}
+		view.UpdatePending = status == http.StatusAccepted && (r.URL.Path == "/updates/install" || r.URL.Path == "/updates/local")
+		if !saved.LastBackup.IsZero() {
+			view.LastBackup = saved.LastBackup.In(time.Local).Format("2 January 2006")
+		}
+		view.BackupDue = connection.backup != nil && p.restart != nil && (saved.LastBackup.IsZero() || time.Since(saved.LastBackup) > backupReminderAge)
+		if saved.SeenVersion != appVersion && !passwords.setupPending() {
+			view.WhatsNew = whatsNew(appVersion)
+		}
 		if r.URL.Path == "/password" && r.PostForm.Get("account") == "sip" && r.PostForm.Get("guide") == "sip" {
 			view.InitialView = "sip-setup"
 		}
@@ -611,13 +631,14 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		w.Header().Set("Content-Type", "application/json")
 		rows, overview := listStatus()
 		_ = json.NewEncoder(w).Encode(struct {
+			Version string
 			liveStatus
 			Accounts          []accountStatus
 			DNDOverview       string
 			LinkedAccounts    int
 			SIPDevices        []sipDeviceStatus
 			SharedLineEnabled bool
-		}{overview, rows, dndOverview(passwords.snapshot().DND[allAccountsDND], rows, time.Now()), linkedAccountCount(rows), passwords.sipDeviceStatuses(registry), !passwords.snapshot().SharedSIPDisabled})
+		}{appVersion, overview, rows, dndOverview(passwords.snapshot().DND[allAccountsDND], rows, time.Now()), linkedAccountCount(rows), passwords.sipDeviceStatuses(registry), !passwords.snapshot().SharedSIPDisabled})
 	})
 	assets, _ := fs.Sub(dashboardFiles, "admin_assets")
 	for _, filename := range []string{"dashboard.css", "dashboard.js", "setup.js", "login-cartoon.webp", "login-christmas.webp", "whatssip-logo.svg", "whatssip-icon.svg"} {
@@ -874,6 +895,20 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		render(w, r, status, message, false)
 	}
 	mux.HandleFunc("POST /test-ring", phoneTest)
+	mux.HandleFunc("POST /calls/clear", func(w http.ResponseWriter, r *http.Request) {
+		if err := passwords.clearCalls(r.Context()); err != nil {
+			render(w, r, 500, "Could not clear the call list. Try again.", false)
+			return
+		}
+		render(w, r, 200, "The recent calls list was cleared.", false)
+	})
+	mux.HandleFunc("POST /whats-new", func(w http.ResponseWriter, r *http.Request) {
+		if err := passwords.update(r.Context(), func(v *passwordValues) { v.SeenVersion = appVersion }); err != nil {
+			render(w, r, 500, "Could not save this change. Try again.", false)
+			return
+		}
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+	})
 	mux.HandleFunc("POST /sip-devices/test-ring", phoneTest)
 	mux.HandleFunc("POST /alerts", func(w http.ResponseWriter, r *http.Request) {
 		port, _ := strconv.Atoi(strings.TrimSpace(r.PostForm.Get("alert-port")))
@@ -1047,7 +1082,11 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 				}
 				w.Header().Set("Content-Type", "application/octet-stream")
 				w.Header().Set("Content-Disposition", "attachment; filename=whatssip-"+time.Now().UTC().Format("20060102-150405")+".wsbackup")
-				_, _ = w.Write(data)
+				if _, err := w.Write(data); err == nil {
+					if err := passwords.update(r.Context(), func(v *passwordValues) { v.LastBackup = time.Now().UTC() }); err != nil {
+						log.Print("Could not record the backup time")
+					}
+				}
 				return
 			}
 			if p.restart == nil || r.PostForm.Get("replace") != "yes" {

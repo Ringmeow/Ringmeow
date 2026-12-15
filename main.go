@@ -480,7 +480,14 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		}, accountPolicy: func() (accountCallerPolicy, bool) {
 			settings := passwords.snapshot()
 			return settings.AccountCallerPolicies[pair.sipIdentity()], settings.AllowAllCalls
-		}, wa: client}).install(accountCtx, callSlot)
+		}, wa: client, logCall: func(who caller, outcome string) {
+			saveCtx, cancel := context.WithTimeout(accountCtx, 2*time.Second)
+			defer cancel()
+			entry := callLogEntry{At: time.Now(), Account: pair.sipIdentity(), Caller: callerLabel(who), Outcome: outcome}
+			if err := passwords.noteCall(saveCtx, entry); err != nil {
+				log.Print("Could not save the recent call list")
+			}
+		}}).install(accountCtx, callSlot)
 		return pair
 	}
 	accounts.create = func() *pairing {
