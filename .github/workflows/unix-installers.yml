@@ -726,6 +726,7 @@ jobs:
           set -euo pipefail
           mkdir scan
           cp dist/WhatsSIP.deb scan/
+          cp dist/install.sh scan/
           dpkg-deb --raw-extract scan/WhatsSIP.deb scan/unpacked
           test -s /etc/apt/sources.list.d/ubuntu.sources
           sudo apt-get -o Acquire::Retries=3 -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
@@ -877,3 +878,43 @@ jobs:
           gh release download "$tag" -D downloaded
           diff -qr dist downloaded
           gh release edit "$tag" --draft=false --latest
+
+  publish-installer:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish
+    needs: publish
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: publish-setup-script
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-package
+          path: tested
+      - name: Publish the tested and scanned setup script
+        run: |
+          set -euo pipefail
+          # The live setup script always comes from main, and only once the
+          # release that was tested and scanned with it has been published.
+          cmp install.sh tested/install.sh
+          blob=$(git hash-object -w install.sh)
+          tree=$(printf '100644 blob %s\tinstall.sh\n' "$blob" | git mktree)
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git fetch --no-tags origin installer
+          if [ "$(git rev-parse 'FETCH_HEAD^{tree}')" = "$tree" ]; then
+            echo 'The live setup script is already up to date.'
+            exit 0
+          fi
+          # Refuse to overwrite a live script that was changed by hand.
+          case "$(git log -1 --format=%s FETCH_HEAD)" in
+            'Publish setup script from '*) ;;
+            *) test "$(git rev-parse FETCH_HEAD)" = a01b1b114f50fb5119f6a5dae32944045a62c8b5 || {
+                 echo 'The live installer was changed outside the release. Review it before replacing it.' >&2
+                 exit 1
+               } ;;
+          esac
+          commit=$(git commit-tree "$tree" -p FETCH_HEAD -m "Publish setup script from $GITHUB_SHA")
+          git push origin "$commit:refs/heads/installer"

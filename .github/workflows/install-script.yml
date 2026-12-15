@@ -73,10 +73,13 @@ jobs:
             if [ "$(git rev-parse 'FETCH_HEAD^{tree}')" = "$tree" ]; then
               exit 0
             fi
-            test "$(git rev-parse FETCH_HEAD)" = a01b1b114f50fb5119f6a5dae32944045a62c8b5 || {
-              echo "Review live installer changes before replacing it." >&2
-              exit 1
-            }
+            case "$(git log -1 --format=%s FETCH_HEAD)" in
+              'Publish setup script from '*) ;;
+              *) test "$(git rev-parse FETCH_HEAD)" = a01b1b114f50fb5119f6a5dae32944045a62c8b5 || {
+                   echo "Review live installer changes before replacing it." >&2
+                   exit 1
+                 } ;;
+            esac
             commit=$(git commit-tree "$tree" -p FETCH_HEAD -m "Publish setup script from $GITHUB_SHA")
           else
             commit=$(git commit-tree "$tree" -m "Publish setup script from $GITHUB_SHA")
