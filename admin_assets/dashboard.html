@@ -301,8 +301,8 @@
             {{if or $.AdditionalSIPPeers .AccountSIPPeer}}
             <label>SIP device address
               <select name="sip-peer">
-                <option value="">Default device ({{$.SIPPeer}})</option>
-                {{$account := .}}{{range $.AdditionalSIPPeers}}<option value="{{.}}" {{if eq .String $account.AccountSIPPeer}}selected{{end}}>{{.}}</option>{{end}}
+                <option value="">Default device ({{with index $.SIPDeviceNames $.SIPPeer}}{{.}}, {{end}}{{$.SIPPeer}})</option>
+                {{$account := .}}{{range $.AdditionalSIPPeers}}<option value="{{.}}" {{if eq .String $account.AccountSIPPeer}}selected{{end}}>{{with index $.SIPDeviceNames .String}}{{.}} ({{end}}{{.}}{{with index $.SIPDeviceNames .String}}){{end}}</option>{{end}}
 
               </select>
             </label>
@@ -416,8 +416,16 @@
       <div class="sip-device-list" aria-label="Configured SIP devices">
         {{range .SIPDeviceStatuses}}<div class="overview-row sip-device-row" data-sip-device="{{.IP}}">
           <span class="overview-avatar sip-avatar" aria-hidden="true">☎</span>
-          <div class="overview-row-details"><strong>{{.IP}}</strong><p class="detail">{{if .Primary}}Primary SIP device{{else}}Additional SIP device{{end}}</p>
+          <div class="overview-row-details"><strong>{{if .Name}}{{.Name}}{{else}}{{.IP}}{{end}}</strong><p class="detail">{{if .Name}}{{.IP}} · {{end}}{{if .Primary}}Primary SIP device{{else}}Additional SIP device{{end}}</p>
             <ul class="sip-device-extensions" data-sip-extensions>{{range .Extensions}}<li><span>Extension {{.User}}</span> · <span class="extension-state" data-state="{{.State}}">{{.State}}</span></li>{{else}}<li>No extension assigned. Assign one in WhatsApp accounts.</li>{{end}}</ul>
+            <details class="account-name-settings device-name-settings">
+              <summary>Friendly name</summary>
+              <form action="/sip-device-name" method="post">
+                <input type="hidden" name="token" value="{{$.FormToken}}"><input type="hidden" name="device" value="{{.IP}}">
+                <label>Device name<input name="name" value="{{.Name}}" maxlength="60" placeholder="e.g. Kitchen phone"></label>
+                <p class="detail">Only displayed within WhatsSIP. Leave blank to show the IP address.</p><button>Save device name</button>
+              </form>
+            </details>
           </div>
           <span class="overview-badge" data-sip-device-state data-state="{{.State}}">{{.State}}</span>
         </div>{{end}}
@@ -501,7 +509,14 @@
         <input type="hidden" name="token" value="{{.FormToken}}">
         <p class="detail">While a linked WhatsApp account is disconnected, its WhatsApp calls cannot ring your phones. The Dashboard always shows a warning. You can also choose one or both of these alerts. Each is sent once per disconnection, after the time you choose below.</p>
         <label class="inline-choice"><input type="checkbox" name="alert-ring" value="yes" {{if .Alerts.Ring}}checked{{end}}> Ring my phones</label>
-        <p class="detail">Rings the SIP phones for that account for 30 seconds, showing <strong>WhatsApp disconnected</strong> as the caller. If you answer, it hangs up. Nothing rings while Do Not Disturb is on.</p>
+        <p class="detail">Rings the SIP phones for that account for the time you choose, showing <strong>WhatsApp offline</strong> as the caller. If you answer, it hangs up. Nothing rings while Do Not Disturb is on. Your phone system may stop sooner, for example if it sends unanswered calls to voicemail.</p>
+        <div class="fields">
+          <label>Ring for
+            <select name="alert-ring-seconds">
+              {{range .AlertRingLengths}}<option value="{{.}}" {{if eq . $.Alerts.RingLength}}selected{{end}}>{{.}} seconds</option>{{end}}
+            </select>
+          </label>
+        </div>
         <label class="inline-choice"><input type="checkbox" name="alerts" value="yes" {{if .Alerts.Enabled}}checked{{end}}> E-mail me</label>
         <p class="detail">Sends an e-mail when an account disconnects and another when it connects again. Enter the outgoing mail (SMTP) details from your e-mail provider. Many providers, such as Gmail and Outlook, need an app password instead of your normal password. The connection to the mail server is always encrypted.</p>
         <div class="fields">

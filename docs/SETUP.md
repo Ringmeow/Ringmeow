@@ -70,6 +70,8 @@ For a VPN connection, enter the source IP address WhatsSIP sees for the SIP devi
 
 WhatsSIP displays its SIP server address and port in the registration card. This is the address your SIP phone connects to.
 
+To tell your devices apart, open **Friendly name** under a device in **Configured SIP devices**, enter a name such as `Kitchen phone`, and save. Names are private Dashboard labels, are saved in encrypted backups, and do not change which devices are approved.
+
 ## 4. Link your WhatsApp account
 
 1. In the Dashboard, open **WhatsApp accounts** and choose **Pair WhatsApp**.
@@ -187,10 +189,10 @@ If a call fails, report the installed WhatsSIP version, SIP device model, whethe
 If a linked WhatsApp account disconnects, its calls cannot reach your phones. The Dashboard shows a red warning after two minutes. To be told even when you are not looking at the Dashboard:
 
 1. Open **Alerts**.
-2. Tick **Ring my phones**, **E-mail me**, or both.
+2. Tick **Ring my phones**, **E-mail me**, or both. For ringing, choose **Ring for** (30 seconds by default).
 3. For e-mail, enter the address to send alerts to, the sender address, and your provider's SMTP server, port, connection type (**TLS** or **STARTTLS**), username and app password.
 4. Choose **Send an alert after** (10 minutes by default), enter your current admin password, and select **Save and test**.
-5. Check that the test e-mail arrives and that your phones ring showing **WhatsApp disconnected**.
+5. Check that the test e-mail arrives and that your phones ring showing **WhatsApp offline**.
 
 Each disconnection sends at most one ring and one e-mail, plus a second e-mail when the account connects again. See [Disconnect alerts](../README.md#disconnect-alerts) for details.
 

@@ -17,6 +17,7 @@ import (
 	"net/netip"
 	"net/smtp"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -41,11 +42,18 @@ type alertSettings struct {
 	Username string `json:",omitempty"`
 	Password string `json:",omitempty"`
 	Minutes  int    `json:",omitempty"`
+	// RingSeconds is how long an alert call rings; 0 means the default.
+	RingSeconds int `json:",omitempty"`
 }
 
 var alertDelays = []int{5, 10, 30, 60}
 
 const defaultAlertMinutes = 10
+
+// alertRingLengths are the choices for how long an alert call rings.
+var alertRingLengths = []int{15, 30, 45, 60}
+
+const defaultAlertRingSeconds = 30
 
 var mailHost = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,62}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,62}[A-Za-z0-9])?)*$`)
 
@@ -61,6 +69,19 @@ func (s alertSettings) delay() time.Duration {
 		return defaultAlertMinutes * time.Minute
 	}
 	return time.Duration(s.Minutes) * time.Minute
+}
+
+// RingLength is how many seconds an alert call rings. The Dashboard uses it
+// to show the saved choice.
+func (s alertSettings) RingLength() int {
+	if s.RingSeconds <= 0 {
+		return defaultAlertRingSeconds
+	}
+	return s.RingSeconds
+}
+
+func (s alertSettings) ringDuration() time.Duration {
+	return time.Duration(s.RingLength()) * time.Second
 }
 
 func (s alertSettings) ready() bool {
@@ -88,8 +109,11 @@ func (s alertSettings) validate() (alertSettings, error) {
 	if !valid {
 		return s, errors.New("Choose how long to wait before sending an alert.")
 	}
+	if s.RingSeconds != 0 && !slices.Contains(alertRingLengths, s.RingSeconds) {
+		return s, errors.New("Choose how long the phones should ring.")
+	}
 	if !s.Enabled && strings.TrimSpace(s.To+s.From+s.Host+s.Username) == "" {
-		return alertSettings{Ring: s.Ring, Minutes: s.Minutes}, nil
+		return alertSettings{Ring: s.Ring, Minutes: s.Minutes, RingSeconds: s.RingSeconds}, nil
 	}
 	var err error
 	if s.To, err = plainAddress(s.To); err != nil {
@@ -392,6 +416,10 @@ func (w *linkWatch) check(ctx context.Context, settings alertSettings, samples [
 	return done
 }
 
+// alertCallerName is the caller name an alert call shows. Many desk phones
+// and DECT handsets show at most 20 characters, so keep it within that.
+const alertCallerName = "WhatsApp offline"
+
 // errAlertSilenced marks a ring alert skipped on purpose, such as during Do Not Disturb.
 var errAlertSilenced = errors.New("ringing is silenced")
 
@@ -403,17 +431,20 @@ var errNoAnswerFromPhone = errors.New("the SIP phone did not respond")
 // the registered phone; the call was hung up without using it.
 var errUnexpectedMedia = errors.New("the SIP phone answered with an unexpected media address, so the call was ended")
 
-// ringForAlert rings the SIP phone or PBX on route for up to 30 seconds with
-// "WhatsApp disconnected" as the caller. If someone answers, it hangs up
+// ringForAlert rings the SIP phone or PBX on route for up to ringFor with
+// "WhatsApp offline" as the caller. If someone answers, it hangs up
 // after two seconds. No audio is sent. A call that rang but was not answered,
 // was declined or was busy is a success: the phones rang, which is the alert.
-func ringForAlert(ctx context.Context, phone *diago.Diago, dialogs *sipDialogPeers, route *registrar) error {
+func ringForAlert(ctx context.Context, phone *diago.Diago, dialogs *sipDialogPeers, route *registrar, ringFor time.Duration) error {
 	target, ok := route.target()
 	if !ok {
 		return errors.New("no SIP phone is registered for this account")
 	}
-	from := &sip.FromHeader{DisplayName: "WhatsApp disconnected", Address: sip.Uri{User: "whatssip", Host: "whatssip.local"}}
-	ring, stopRing := context.WithTimeout(ctx, 30*time.Second)
+	from := &sip.FromHeader{DisplayName: alertCallerName, Address: sip.Uri{User: "whatssip", Host: "whatssip.local"}}
+	if ringFor <= 0 || ringFor > time.Minute {
+		ringFor = defaultAlertRingSeconds * time.Second
+	}
+	ring, stopRing := context.WithTimeout(ctx, ringFor)
 	defer stopRing()
 	callID := sip.CallIDHeader(rand.Text() + "@whatssip.local")
 	if dialogs != nil {
@@ -457,7 +488,7 @@ func ringForAlert(ctx context.Context, phone *diago.Diago, dialogs *sipDialogPee
 			}
 			return fmt.Errorf("%w: %v", errNoAnswerFromPhone, err)
 		}
-		return nil // rang, then no answer, declined, busy or cancelled after 30 seconds
+		return nil // rang, then no answer, declined, busy or cancelled after ringFor
 	}
 	defer dialog.Close()
 	bye := func() {
@@ -498,13 +529,14 @@ func startTestRing(accounts *whatsappAccounts) (message string, ok bool) {
 			continue
 		}
 		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+			// Longest ring choice plus time to set up and end the call.
+			ctx, cancel := context.WithTimeout(context.Background(), 75*time.Second)
 			defer cancel()
 			if err := accounts.ringAlert(ctx, pair); err != nil {
 				log.Print("Test alert ring failed: ", err)
 			}
 		}()
-		return "Your phones should ring now, showing WhatsApp disconnected.", true
+		return "Your phones should ring now, showing WhatsApp offline.", true
 	}
 	if reason == nil {
 		return "The phones were not rung: link a WhatsApp account and register a SIP phone first.", false

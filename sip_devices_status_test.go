@@ -33,3 +33,48 @@ func TestSIPDeviceStatusesShowsAllConfiguredDevices(t *testing.T) {
 		}
 	}
 }
+
+// Device names are private labels: shown in the list and the per-account
+// picker, refused for unknown devices or bad text, and never change routing.
+func TestSIPDeviceNames(t *testing.T) {
+	primary := netip.MustParseAddr("192.168.50.10")
+	extra := netip.MustParseAddr("192.168.50.20")
+	shared := &registrar{peer: primary, user: "6001", approvedPeers: []netip.Addr{extra}}
+	p := &adminPasswords{values: passwordValues{SIPDeviceNames: map[string]string{"192.168.50.20": "Kitchen phone", "192.168.50.99": "Old phone"}}}
+	rows := p.sipDeviceStatuses(shared)
+	if len(rows) != 2 || rows[0].Name != "" || rows[1].Name != "Kitchen phone" {
+		t.Fatalf("names not attached to devices: %+v", rows)
+	}
+	var buf bytes.Buffer
+	view := dashboardView{SIPAddress: "192.168.50.5:5060", SIPDeviceStatuses: rows, SIPPeer: primary.String(), AdditionalSIPPeers: []netip.Addr{extra}, SIPDeviceNames: p.values.SIPDeviceNames, CanAddAccount: true,
+		Accounts: []accountStatus{{ID: "a", Number: 1, liveStatus: liveStatus{CanSetSIP: true}}}}
+	if err := dashboardTemplate.Execute(&buf, view); err != nil {
+		t.Fatal(err)
+	}
+	html := buf.String()
+	for _, part := range []string{"<strong>Kitchen phone</strong><p class=\"detail\">192.168.50.20 · Additional SIP device", "<strong>192.168.50.10</strong>", `action="/sip-device-name"`, `name="device" value="192.168.50.20"`, ">Kitchen phone (192.168.50.20)</option>", "Default device (192.168.50.10)"} {
+		if !strings.Contains(html, part) {
+			t.Errorf("missing %q", part)
+		}
+	}
+	if strings.Contains(html, "Old phone") {
+		t.Error("a name for a device that is no longer configured was shown")
+	}
+	for name, device := range map[string]string{
+		"unknown device":   "192.168.50.99",
+		"not an address":   "kitchen",
+		"non-canonical IP": "192.168.050.20",
+	} {
+		if err := p.setSIPDeviceName(t.Context(), rows, device, "Phone"); err == nil {
+			t.Errorf("%s accepted", name)
+		}
+	}
+	for _, bad := range []string{strings.Repeat("x", 61), "line\nbreak", "tab\there"} {
+		if err := p.setSIPDeviceName(t.Context(), rows, "192.168.50.20", bad); err == nil {
+			t.Errorf("name %q accepted", bad)
+		}
+	}
+	if !validSIPDeviceKey("fd00::1") || validSIPDeviceKey("fe80::1%eth0") || validSIPDeviceKey("") {
+		t.Error("device key validation")
+	}
+}

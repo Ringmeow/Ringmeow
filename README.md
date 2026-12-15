@@ -175,7 +175,7 @@ WhatsSIP is licensed under [GNU GPL version 3](LICENSE). Its dependencies retain
 
 - Link WhatsApp accounts by QR code and forward incoming voice calls to a compatible SIP phone, softphone, or PBX.
 - Choose who can ring through with an allow list, a block list, and Do Not Disturb schedules.
-- Use shared SIP credentials or configure dedicated credentials for a linked account.
+- Use shared SIP credentials or configure dedicated credentials for a linked account, and give SIP devices friendly names.
 - Manage WhatsApp accounts and SIP registration from the dashboard. Protect dashboard sign-in with an admin password and optional authenticator MFA.
 - Back up and restore settings, credentials, and linked sessions with a passphrase-encrypted backup.
 - See a Dashboard warning when a linked WhatsApp account stays disconnected, and optionally ring your SIP phones or receive an encrypted e-mail alert.
@@ -238,7 +238,7 @@ While a linked WhatsApp account is disconnected, its WhatsApp calls cannot ring 
 
 Under **Alerts**, you can also choose **Ring my phones**, **E-mail me**, or both. Both are off by default. Choose how long an account must stay disconnected before an alert is sent: 5, 10 (the default), 30 or 60 minutes. Each alert is sent once per disconnection.
 
-- **Ring my phones** rings the SIP phones for that account for 30 seconds, showing **WhatsApp disconnected** as the caller. If someone answers, WhatsSIP hangs up after two seconds; no audio is sent. Phones are not rung while Do Not Disturb applies.
+- **Ring my phones** rings the SIP phones for that account, showing **WhatsApp offline** as the caller. Choose **Ring for** 15, 30 (the default), 45 or 60 seconds; your phone system may stop sooner, for example if it sends unanswered calls to voicemail. If someone answers, WhatsSIP hangs up after two seconds; no audio is sent. Phones are not rung while Do Not Disturb applies.
 - **E-mail me** sends an e-mail when an account disconnects and another when it connects again. Enter the outgoing mail (SMTP) details from your e-mail provider. Choose **TLS** (usually port 465) or **STARTTLS** (usually port 587). Many providers, such as Gmail and Outlook, need an app password instead of your normal password. The connection is always encrypted and the mail server's certificate is checked; WhatsSIP never sends mail unencrypted. If the mail server is unavailable, WhatsSIP tries again every minute, up to five attempts in all.
 
 Save with your current admin password. **Save and test** sends a test e-mail and rings the first linked account whose SIP phone is registered, and reports each result separately. The SMTP password is stored in the encrypted settings database, included in encrypted backups, and never shown in the Dashboard.

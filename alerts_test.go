@@ -47,6 +47,34 @@ func TestAlertSettingsValidation(t *testing.T) {
 	}
 }
 
+func TestAlertRingLength(t *testing.T) {
+	for _, seconds := range []int{0, 15, 30, 45, 60} {
+		if _, err := (alertSettings{Ring: true, Minutes: 10, RingSeconds: seconds}).validate(); err != nil {
+			t.Errorf("%d seconds refused: %v", seconds, err)
+		}
+	}
+	for _, seconds := range []int{-1, 5, 20, 61, 3600} {
+		if _, err := (alertSettings{Ring: true, Minutes: 10, RingSeconds: seconds}).validate(); err == nil {
+			t.Errorf("%d seconds accepted", seconds)
+		}
+	}
+	kept, err := (alertSettings{Ring: true, Minutes: 10, RingSeconds: 45}).validate()
+	if err != nil || kept.RingSeconds != 45 || kept.ringDuration() != 45*time.Second {
+		t.Fatalf("ring length not kept: %+v, %v", kept, err)
+	}
+	if (alertSettings{}).ringDuration() != 30*time.Second {
+		t.Fatal("settings saved before this option must keep ringing for 30 seconds")
+	}
+	var buf bytes.Buffer
+	view := dashboardView{Version: "test", DNDOverview: "Off", Alerts: alertSettings{Ring: true, Minutes: 10, RingSeconds: 45}, AlertDelays: alertDelays, AlertRingLengths: alertRingLengths}
+	if err := dashboardTemplate.Execute(&buf, view); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(buf.String(), `<option value="45" selected>45 seconds</option>`) {
+		t.Fatal("saved ring length not shown")
+	}
+}
+
 func TestSavedAlertPasswordStaysWithItsServer(t *testing.T) {
 	db, err := openSessionDB(filepath.Join(t.TempDir(), "state.db"), strings.Repeat("a1", 32))
 	if err != nil {
@@ -393,7 +421,7 @@ func TestLinkWatchRingsPhonesOncePerOutage(t *testing.T) {
 }
 
 func TestRingForAlertNeedsARegisteredPhone(t *testing.T) {
-	if err := ringForAlert(t.Context(), nil, nil, &registrar{}); err == nil {
+	if err := ringForAlert(t.Context(), nil, nil, &registrar{}, 30*time.Second); err == nil {
 		t.Fatal("ringing must report that no SIP phone is registered")
 	}
 }

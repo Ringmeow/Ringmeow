@@ -100,6 +100,7 @@ type dashboardView struct {
 	Alerts                 alertSettings
 	AlertPasswordSaved     bool
 	AlertDelays            []int
+	AlertRingLengths       []int
 	ShowAlerts             bool
 	NextAddress            string
 
@@ -129,6 +130,7 @@ type dashboardView struct {
 	SIPLocalOnly          bool
 	SIPPeer               string
 	AdditionalSIPPeers    []netip.Addr
+	SIPDeviceNames        map[string]string
 	ManagedSIPDevices     bool
 	AdditionalSIPPeerText string
 	SIPExtension          string
@@ -166,7 +168,7 @@ func dashboardSection(path, dndID string) string {
 		return "outgoing"
 	case "/alerts":
 		return "alerts"
-	case "/sip-devices", "/shared-line":
+	case "/sip-devices", "/shared-line", "/sip-device-name":
 		return "sip-setup"
 	case "/password":
 		return "passwords"
@@ -387,6 +389,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			view.Alerts.Security = "starttls"
 		}
 		view.AlertDelays = alertDelays
+		view.AlertRingLengths = alertRingLengths
 		view.ShowAlerts = r.URL.Path == "/alerts"
 		view.GlobalDND = settings.DND[allAccountsDND]
 		view.DNDOverview = dndOverview(view.GlobalDND, rows, time.Now())
@@ -417,6 +420,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 				view.SIPNetworkAddress = netip.AddrPortFrom(connection.lanAddress, uint16(connection.ports.SIP)).String()
 			}
 			view.AdditionalSIPPeers = registry.approvedPeers
+			view.SIPDeviceNames = passwords.snapshot().SIPDeviceNames
 			view.ManagedSIPDevices = connection.canConfigureSIP()
 			if view.ManagedSIPDevices {
 				if remote, err := netip.ParseAddrPort(r.RemoteAddr); err == nil {
@@ -751,6 +755,13 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		}
 		http.Redirect(w, r, "/#pairing", http.StatusSeeOther)
 	})
+	mux.HandleFunc("POST /sip-device-name", func(w http.ResponseWriter, r *http.Request) {
+		if err := passwords.setSIPDeviceName(r.Context(), passwords.sipDeviceStatuses(registry), r.PostForm.Get("device"), r.PostForm.Get("name")); err != nil {
+			render(w, r, 400, err.Error(), false)
+			return
+		}
+		http.Redirect(w, r, "/#sip-setup", http.StatusSeeOther)
+	})
 	mux.HandleFunc("POST /account-callers", func(w http.ResponseWriter, r *http.Request) {
 		account := findAccount(r.PostForm.Get("id"))
 		if account == nil || account.id != r.PostForm.Get("id") || !account.statusSnapshot(nil).CanSetSIP {
@@ -847,17 +858,19 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 	mux.HandleFunc("POST /alerts", func(w http.ResponseWriter, r *http.Request) {
 		port, _ := strconv.Atoi(strings.TrimSpace(r.PostForm.Get("alert-port")))
 		minutes, _ := strconv.Atoi(r.PostForm.Get("alert-minutes"))
+		ringSeconds, _ := strconv.Atoi(r.PostForm.Get("alert-ring-seconds"))
 		requested := alertSettings{
-			Ring:     r.PostForm.Get("alert-ring") == "yes",
-			Enabled:  r.PostForm.Get("alerts") == "yes",
-			To:       r.PostForm.Get("alert-to"),
-			From:     r.PostForm.Get("alert-from"),
-			Host:     r.PostForm.Get("alert-host"),
-			Port:     port,
-			Security: r.PostForm.Get("alert-security"),
-			Username: r.PostForm.Get("alert-username"),
-			Password: r.PostForm.Get("alert-password"),
-			Minutes:  minutes,
+			Ring:        r.PostForm.Get("alert-ring") == "yes",
+			Enabled:     r.PostForm.Get("alerts") == "yes",
+			To:          r.PostForm.Get("alert-to"),
+			From:        r.PostForm.Get("alert-from"),
+			Host:        r.PostForm.Get("alert-host"),
+			Port:        port,
+			Security:    r.PostForm.Get("alert-security"),
+			Username:    r.PostForm.Get("alert-username"),
+			Password:    r.PostForm.Get("alert-password"),
+			Minutes:     minutes,
+			RingSeconds: ringSeconds,
 		}
 		if err := passwords.saveAlerts(r.Context(), requested, r.PostForm.Get("password")); err != nil {
 			render(w, r, http.StatusBadRequest, err.Error(), false)

@@ -42,6 +42,7 @@ type passwordValues struct {
 	SIP256                string
 	SIPMD5                string
 	AccountNames          map[string]string              `json:",omitempty"`
+	SIPDeviceNames        map[string]string              `json:",omitempty"` // device IP -> friendly name
 	AccountCallerPolicies map[string]accountCallerPolicy `json:",omitempty"`
 	AccountSIP            map[string]accountSIP          `json:",omitempty"`
 	MFA                   adminMFA
@@ -276,6 +277,11 @@ func loadAdminPasswordsForSetup(ctx context.Context, db *sql.DB, legacyPath, use
 	for account, name := range values.AccountNames {
 		if !validCallerPolicyIdentity(account) || !validAccountName(name) || name == "" {
 			return nil, errors.New("invalid saved account name")
+		}
+	}
+	for device, name := range values.SIPDeviceNames {
+		if !validSIPDeviceKey(device) || !validAccountName(name) || name == "" {
+			return nil, errors.New("invalid saved SIP device name")
 		}
 	}
 	for account, policy := range values.AccountCallerPolicies {

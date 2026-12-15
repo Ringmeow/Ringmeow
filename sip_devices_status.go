@@ -11,6 +11,7 @@ type sipExtensionStatus struct {
 }
 type sipDeviceStatus struct {
 	IP         string
+	Name       string // private Dashboard label, may be empty
 	Primary    bool
 	Extensions []sipExtensionStatus
 	State      string
@@ -34,6 +35,9 @@ func (p *adminPasswords) sipDeviceStatuses(shared *registrar) []sipDeviceStatus 
 		rows = append(rows, sipDeviceStatus{IP: addr.String(), Primary: i == 0, State: "No SIP extension assigned", Extensions: []sipExtensionStatus{}})
 	}
 	p.mu.RLock()
+	for i := range rows {
+		rows[i].Name = p.values.SIPDeviceNames[rows[i].IP]
+	}
 	routes := make([]*registrar, 0, len(p.routes)+1)
 	routes = append(routes, shared)
 	for _, route := range p.routes {

@@ -42,11 +42,14 @@ func TestEncryptedBackupAndRestore(t *testing.T) {
 	if err := settings.setAllowAll(ctx, true); err != nil {
 		t.Fatal(err)
 	}
-	alerts := alertSettings{Ring: true, Enabled: true, To: "owner@example.com", From: "sender@example.com", Host: "smtp.example.com", Port: 465, Security: "tls", Username: "sender@example.com", Password: "app password", Minutes: 30}
+	alerts := alertSettings{Ring: true, Enabled: true, To: "owner@example.com", From: "sender@example.com", Host: "smtp.example.com", Port: 465, Security: "tls", Username: "sender@example.com", Password: "app password", Minutes: 30, RingSeconds: 45}
 	if err := settings.saveAlerts(ctx, alerts, admin); err != nil {
 		t.Fatal(err)
 	}
 	account := "123456@s.whatsapp.net"
+	if err := settings.setSIPDeviceName(ctx, []sipDeviceStatus{{IP: "192.168.1.20"}}, "192.168.1.20", "Kitchen phone"); err != nil {
+		t.Fatal(err)
+	}
 	if err := settings.setAccountName(ctx, account, "Granny"); err != nil {
 		t.Fatal(err)
 	}
@@ -201,6 +204,9 @@ func TestEncryptedBackupAndRestore(t *testing.T) {
 	restoredValues := restored.snapshot()
 	if restoredValues.AccountSIP[account].PendingPair || restoredValues.AccountSIP[account].User != "6222" {
 		t.Fatal("same installation lost SIP account")
+	}
+	if restoredValues.SIPDeviceNames["192.168.1.20"] != "Kitchen phone" {
+		t.Fatal("SIP device name was not restored")
 	}
 	if restoredValues.AccountNames[account] != "Granny" {
 		t.Fatal("friendly account name was not restored")

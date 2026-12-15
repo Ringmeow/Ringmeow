@@ -74,15 +74,17 @@ func TestRingForAlertCallsTheRegisteredPhone(t *testing.T) {
 
 	// Unanswered: the phone rings until the alert gives up.
 	answer <- false
-	short, stop := context.WithTimeout(ctx, 3*time.Second)
-	if err := ringForAlert(short, bridgePhone, dialogs, route); err != nil {
+	// The chosen ring length ends the call.
+	if err := ringForAlert(ctx, bridgePhone, dialogs, route, 2*time.Second); err != nil {
 		t.Fatal(err)
 	}
-	stop()
 	select {
 	case call := <-calls:
-		if call.display != "WhatsApp disconnected" || call.user != "whatssip" {
+		if call.display != alertCallerName || call.user != "whatssip" {
 			t.Fatalf("wrong caller shown: %+v", call)
+		}
+		if call.ended < 1500*time.Millisecond || call.ended > 6*time.Second {
+			t.Fatalf("a 2-second alert rang for %v", call.ended)
 		}
 	case <-ctx.Done():
 		t.Fatal("the phone did not ring")
@@ -90,7 +92,7 @@ func TestRingForAlertCallsTheRegisteredPhone(t *testing.T) {
 
 	// Answered: WhatsSIP hangs up by itself after about two seconds.
 	answer <- true
-	if err := ringForAlert(ctx, bridgePhone, dialogs, route); err != nil {
+	if err := ringForAlert(ctx, bridgePhone, dialogs, route, 30*time.Second); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -136,7 +138,7 @@ func TestRingForAlertCallsTheRegisteredPhone(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := ringForAlert(ctx, bridgePhone, dialogs, registered(peer, roguePort)); !errors.Is(err, errUnexpectedMedia) {
+	if err := ringForAlert(ctx, bridgePhone, dialogs, registered(peer, roguePort), 30*time.Second); !errors.Is(err, errUnexpectedMedia) {
 		t.Fatalf("foreign media answer: %v", err)
 	}
 	select {
@@ -155,8 +157,14 @@ func TestRingForAlertCallsTheRegisteredPhone(t *testing.T) {
 	silent := registered(peer, udpPort(t))
 	quick, stopQuick := context.WithTimeout(t.Context(), 2*time.Second)
 	defer stopQuick()
-	if err := ringForAlert(quick, bridgePhone, dialogs, silent); err == nil {
+	if err := ringForAlert(quick, bridgePhone, dialogs, silent, 30*time.Second); err == nil {
 		t.Fatal("a phone that never responded counted as rung")
+	}
+}
+
+func TestAlertCallerNameFitsPhoneDisplays(t *testing.T) {
+	if n := len([]rune(alertCallerName)); n > 20 {
+		t.Fatalf("alert caller name %q is %d characters; many phones show only 20", alertCallerName, n)
 	}
 }
 

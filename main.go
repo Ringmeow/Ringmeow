@@ -374,7 +374,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		if err != nil {
 			return err
 		}
-		return ringForAlert(ctx, phone, dialogPeers, route)
+		return ringForAlert(ctx, phone, dialogPeers, route, passwords.snapshot().Alerts.ringDuration())
 	}
 	newAccount := func(device *wastore.Device) *pairing {
 		client := whatsmeow.NewClient(device, nil)
