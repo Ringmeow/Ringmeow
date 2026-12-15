@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>RingMeow Admin</title>
+  <title>Ringmeow Admin</title>
   <link rel="stylesheet" href="/dashboard.css">
   <link rel="icon" href="/whatssip-logo.svg" type="image/svg+xml">
   {{if not (or .PasswordChanged .NextAddress)}}<script src="/dashboard.js" defer></script>{{end}}
 </head>
 <body{{if not (or .PasswordChanged .NextAddress)}} class="dashboard-page"{{end}}>
   <header class="top"><div class="wrapper bar">
-    <a class="brand" href="/" aria-label="RingMeow home"><img class="brand-image" src="/whatssip-logo.svg" alt="RingMeow" width="420" height="112"></a>
+    <a class="brand" href="/" aria-label="Ringmeow home"><img class="brand-image" src="/whatssip-logo.svg" alt="Ringmeow" width="420" height="112"></a>
     <nav aria-label="Session actions">{{if not .PasswordChanged}}<form action="/logout" method="post"><input type="hidden" name="token" value="{{.FormToken}}"><button class="logout">Log out</button></form>{{end}}</nav>
   </div></header>
   {{if not (or .PasswordChanged .NextAddress)}}
@@ -33,13 +33,13 @@
     <a href="#system"><span aria-hidden="true">⚙</span> System</a>
     {{if .CanScheduleUpdates}}<a href="#help"><span aria-hidden="true">?</span> Help</a>{{end}}
     <a href="#about"><span aria-hidden="true">ⓘ</span> About</a>
-  </nav><footer class="detail sidebar-footer"><span>RingMeow v{{.Version}}</span><span>© RingMeow.net</span></footer></aside>
+  </nav><footer class="detail sidebar-footer"><span>Ringmeow v{{.Version}}</span><span>© Ringmeow.net</span></footer></aside>
   {{end}}
   <main class="wrapper dashboard-main" id="overview" data-initial-view="{{.InitialView}}">
     {{if .PasswordChanged}}
     <section class="panel"><h1>Password updated</h1><p>{{.Message}}</p><a class="button" href="/">Back to dashboard</a></section>
     {{else if .NextAddress}}
-    <section class="panel"><h1>Restarting RingMeow</h1><p>{{.Message}}</p><a class="button" href="{{.NextAddress}}">{{displayWebAddress .NextAddress}}</a></section>
+    <section class="panel"><h1>Restarting Ringmeow</h1><p>{{.Message}}</p><a class="button" href="{{.NextAddress}}">{{displayWebAddress .NextAddress}}</a></section>
     {{else}}
     {{if .CanScheduleUpdates}}
     <section data-token="{{.FormToken}}" class="panel setup-guide" id="setup-guide" aria-labelledby="guide-title" hidden>
@@ -57,18 +57,18 @@
     </section>
     {{end}}
     <section class="intro">
-      <div><h1 id="dashboard-heading">RingMeow dashboard</h1><p id="dashboard-description" class="detail">Everything you need to manage your WhatsApp calls.</p></div>
+      <div><h1 id="dashboard-heading">Ringmeow dashboard</h1><p id="dashboard-description" class="detail">Everything you need to manage your WhatsApp calls.</p></div>
     </section>
     {{if .UpdatePending}}
     <section class="panel update-progress" id="update-progress" data-version="{{.Version}}" aria-live="polite">
-      <h2>Updating RingMeow</h2>
+      <h2>Updating Ringmeow</h2>
       <p id="update-progress-text">{{.Message}}</p>
       <ol class="update-steps">
         <li data-update-step="wait" class="active">Waiting for any call to finish and checking the signed update</li>
-        <li data-update-step="restart">Installing and restarting RingMeow</li>
+        <li data-update-step="restart">Installing and restarting Ringmeow</li>
         <li data-update-step="done">Back online</li>
       </ol>
-      <p class="detail" id="update-progress-detail">This page reloads by itself when RingMeow is back. You can close it: the update carries on.</p>
+      <p class="detail" id="update-progress-detail">This page reloads by itself when Ringmeow is back. You can close it: the update carries on.</p>
     </section>
     {{else if .Message}}
     {{if and .AvailableUpdate .CanScheduleUpdates}}
@@ -85,10 +85,10 @@
     <div id="link-warning" class="link-warning" role="alert" {{if not (linkWarning .Accounts)}}hidden{{end}}>
       <strong>WhatsApp is disconnected</strong>
       <p>WhatsApp calls to these numbers cannot ring your phones until they connect again:</p>
-      <ul id="link-warning-list">{{range .Accounts}}{{if .LinkWarning}}<li>{{if .FriendlyName}}{{.FriendlyName}}{{else}}WhatsApp account {{.Number}}{{end}}{{if .Name}} ({{.Name}}){{else if .RemovedName}} ({{.RemovedName}}){{end}}: disconnected since {{.OfflineSince}}. {{if .LinkRemoved}}The link was removed on the phone. Pair it again.{{else}}RingMeow keeps trying to reconnect.{{end}}{{if and .LinkRemoved (not .PairingActive) (eq .WhatsApp "Disconnected")}} <form class="pair-again" action="/pair" method="post"><input type="hidden" name="token" value="{{$.FormToken}}"><input type="hidden" name="id" value="{{.ID}}"><button>Pair again</button></form>{{end}}</li>{{end}}{{end}}</ul>
+      <ul id="link-warning-list">{{range .Accounts}}{{if .LinkWarning}}<li>{{if .FriendlyName}}{{.FriendlyName}}{{else}}WhatsApp account {{.Number}}{{end}}{{if .Name}} ({{.Name}}){{else if .RemovedName}} ({{.RemovedName}}){{end}}: disconnected since {{.OfflineSince}}. {{if .LinkRemoved}}The link was removed on the phone. Pair it again.{{else}}Ringmeow keeps trying to reconnect.{{end}}{{if and .LinkRemoved (not .PairingActive) (eq .WhatsApp "Disconnected")}} <form class="pair-again" action="/pair" method="post"><input type="hidden" name="token" value="{{$.FormToken}}"><input type="hidden" name="id" value="{{.ID}}"><button>Pair again</button></form>{{end}}</li>{{end}}{{end}}</ul>
       <a href="#pairing">Check WhatsApp accounts <span aria-hidden="true">›</span></a>
     </div>
-    <div id="dashboard-overview" data-dashboard-view="overview" data-title="RingMeow dashboard" data-description="Everything you need to manage your WhatsApp calls.">
+    <div id="dashboard-overview" data-dashboard-view="overview" data-title="Ringmeow dashboard" data-description="Everything you need to manage your WhatsApp calls.">
       {{if .WhatsNew}}
       <section class="notice whats-new" role="status" aria-labelledby="whats-new-title">
         <h2 id="whats-new-title">What's new in version {{.Version}}</h2>
@@ -102,14 +102,14 @@
           <span class="health-icon" aria-hidden="true">{{if $health}}!{{else}}✓{{end}}</span>
           <div><h2 id="health-title">{{if not $health}}Everything is working{{else if eq (len $health) 1}}1 thing needs attention{{else}}{{len $health}} things need attention{{end}}</h2>
           <p class="detail" id="health-detail">{{if $health}}Fix these so WhatsApp calls can ring your phones.{{else}}WhatsApp calls will ring your phones.{{end}}</p></div>
-          {{if .SIPDeviceStatuses}}<form action="/test-ring" method="post" class="health-test"><input type="hidden" name="token" value="{{.FormToken}}"><button title="Rings each connected phone for 20 seconds, showing RingMeow test. Answer to hear a short tone.">☎ Ring my phones</button></form>{{end}}
+          {{if .SIPDeviceStatuses}}<form action="/test-ring" method="post" class="health-test"><input type="hidden" name="token" value="{{.FormToken}}"><button title="Rings each connected phone for 20 seconds, showing Ringmeow test. Answer to hear a short tone.">☎ Ring my phones</button></form>{{end}}
         </div>
         <ul id="health-list"{{if not $health}} hidden{{end}}>{{range $health}}<li{{if .Static}} data-static{{end}}><a href="{{.Link}}">{{.Text}} <span aria-hidden="true">›</span></a></li>{{end}}</ul>
         {{if and .BackupDue (linkedAccountCount .Accounts)}}<p class="backup-reminder"><span aria-hidden="true">▤</span> {{if .LastBackup}}Your last backup was on {{.LastBackup}}.{{else}}You have not downloaded a backup yet.{{end}} A backup lets you restore your accounts and settings if this machine fails. <a href="#backup">Back up now <span aria-hidden="true">›</span></a></p>{{end}}
       </section>
       {{if .GuidePending}}
       <details class="panel overview-panel" id="guide-reminder" open>
-        <summary>Finish setting up RingMeow</summary>
+        <summary>Finish setting up Ringmeow</summary>
         <button type="button" id="guide-start" hidden>Open setup guide</button>
         <button type="button" class="logout" id="guide-dismiss">Dismiss reminder</button>
         <p role="alert" id="dismiss-error" hidden>Could not save this change. Try again.</p>
@@ -162,7 +162,7 @@
     {{end}}
     <section class="panel settings-view" id="system" data-dashboard-view="system" data-title="System" data-description="Service information and maintenance.">
       <h2>Service information</h2>
-      <p>RingMeow version: <strong>{{.Version}}</strong></p>
+      <p>Ringmeow version: <strong>{{.Version}}</strong></p>
       <p>WhatsApp: <strong>{{.Status.WhatsApp}}</strong></p>
       <p>SIP: <strong>{{.Status.SIP}}</strong></p>
       {{if .SIPAddress}}<p>SIP address: {{.SIPAddress}}</p>{{end}}
@@ -182,17 +182,17 @@
       </dl>
       <p class="detail">Values are read when this page loads. Reload the page to refresh them.</p>{{end}}{{end}}
       <h2>Maintenance</h2>
-      {{if .CanRestart}}<p class="detail">Restarting RingMeow ends active calls and requires you to sign in again.</p><form id="restart-form" action="/restart" method="post"><input type="hidden" name="token" value="{{.FormToken}}"><button class="logout">Restart RingMeow</button></form>{{else}}<p class="detail">Restart is not available on this installation.</p>{{end}}
+      {{if .CanRestart}}<p class="detail">Restarting Ringmeow ends active calls and requires you to sign in again.</p><form id="restart-form" action="/restart" method="post"><input type="hidden" name="token" value="{{.FormToken}}"><button class="logout">Restart Ringmeow</button></form>{{else}}<p class="detail">Restart is not available on this installation.</p>{{end}}
     {{if .CanPower}}
       <h2>Machine power</h2>
       <p class="detail">Shutting down or restarting the machine ends all calls. After a shutdown, someone must turn the machine back on in person.</p>
       <form class="power-form" action="/system/power" method="post"><input type="hidden" name="token" value="{{.FormToken}}"><input type="hidden" name="action" value="shutdown"><label>Type SHUTDOWN to shut down the machine <input name="confirmation" autocomplete="off" spellcheck="false" required pattern="SHUTDOWN"></label><button class="danger">Shut down</button></form>
       <form class="power-form" action="/system/power" method="post"><input type="hidden" name="token" value="{{.FormToken}}"><input type="hidden" name="action" value="reboot"><label>Type RESTART to restart the machine <input name="confirmation" autocomplete="off" spellcheck="false" required pattern="RESTART"></label><button class="danger">Restart machine</button></form>{{end}}
     </section>
-    <section class="panel settings-view" id="about" data-dashboard-view="about" data-title="About RingMeow" data-description="">
-      <img class="brand-image" src="/whatssip-logo.svg" alt="RingMeow" width="420" height="112">
-      <p>RingMeow version: <strong>{{.Version}}</strong></p>
-      <p>Copyright: <strong>© RingMeow.net</strong></p>
+    <section class="panel settings-view" id="about" data-dashboard-view="about" data-title="About Ringmeow" data-description="">
+      <img class="brand-image" src="/whatssip-logo.svg" alt="Ringmeow" width="420" height="112">
+      <p>Ringmeow version: <strong>{{.Version}}</strong></p>
+      <p>Copyright: <strong>© Ringmeow.net</strong></p>
       <p>Licence: <strong>Free and open source · GPL-3.0</strong></p>
     </section>
     <section class="panel settings-view" id="callers" data-dashboard-view="callers" data-title="Call forwarding" data-description="Choose who can ring your phones.">
@@ -291,7 +291,7 @@
           <button>Add WhatsApp account</button>
         </form>{{end}}
       </div>
-      <p class="detail pairing-notice"><strong>Unofficial integration.</strong> RingMeow is an independent project unaffiliated with WhatsApp or Meta. Review the <a href="https://www.whatsapp.com/legal/terms-of-service-uk/revisions/20250317/" target="_blank" rel="noopener noreferrer">WhatsApp terms</a> before pairing. WhatsApp can suspend accounts for terms violations. Pair only an account you own or are authorised to link. Calls and caller ID are forwarded to your configured SIP device.</p>
+      <p class="detail pairing-notice"><strong>Unofficial integration.</strong> Ringmeow is an independent project unaffiliated with WhatsApp or Meta. Review the <a href="https://www.whatsapp.com/legal/terms-of-service-uk/revisions/20250317/" target="_blank" rel="noopener noreferrer">WhatsApp terms</a> before pairing. WhatsApp can suspend accounts for terms violations. Pair only an account you own or are authorised to link. Calls and caller ID are forwarded to your configured SIP device.</p>
       {{range $account := .Accounts}}
       <article class="account" data-account="{{.Number}}"{{if .Hidden}} hidden{{end}}>
         <div class="section-head">
@@ -314,7 +314,7 @@
           <form action="/account-name" method="post">
             <input type="hidden" name="token" value="{{$.FormToken}}"><input type="hidden" name="id" value="{{.ID}}">
             <label>Account name<input name="name" value="{{.FriendlyName}}" maxlength="60" placeholder="e.g. Home"></label>
-            <p class="detail">Only displayed within RingMeow. Leave blank to use the account number.</p><button>Save account name</button>
+            <p class="detail">Only displayed within Ringmeow. Leave blank to use the account number.</p><button>Save account name</button>
           </form>
         </details>
         {{if $.CanAddAccount}}<details class="account-sip" {{if not .CanSetSIP}}hidden{{end}}>
@@ -417,7 +417,7 @@
       <div id="sip-walkthrough" hidden>
         <h2>1. Allow your phone or PBX</h2>
         <p>Find the phone’s IPv4 address under Status or Network. For a softphone use the computer or mobile’s Wi-Fi address. For a PBX or FRITZ!Box use the box’s LAN address. Only approve devices you trust.</p>
-        <p>Enter that address below, not the RingMeow server address. Reserve it in your router so it stays the same. Save and restart if you change it, then sign back in.</p>
+        <p>Enter that address below, not the Ringmeow server address. Reserve it in your router so it stays the same. Save and restart if you change it, then sign back in.</p>
         <div data-slot="device"></div>
         <h2>2. Choose who should ring</h2>
         <p><strong>Dedicated</strong> gives one WhatsApp account its own extension and device. Leave the shared line off. Choose Next to link WhatsApp, open that account’s SIP settings, select the approved device and save a unique login. Return with Back to check registration.</p>
@@ -475,14 +475,14 @@
               <form action="/sip-device-name" method="post">
                 <input type="hidden" name="token" value="{{$.FormToken}}"><input type="hidden" name="device" value="{{.IP}}">
                 <label>Device name<input name="name" value="{{.Name}}" maxlength="60" placeholder="e.g. Kitchen phone"></label>
-                <p class="detail">Only displayed within RingMeow. Leave blank to show the IP address.</p><button>Save device name</button>
+                <p class="detail">Only displayed within Ringmeow. Leave blank to show the IP address.</p><button>Save device name</button>
               </form>
             </details>
           </div>
           <span class="overview-badge" data-sip-device-state data-state="{{.State}}" title="{{.State}}">{{badgeText .State}}</span>
         </div>{{end}}
       </div>
-      <form action="/sip-devices/test-ring" method="post" class="phone-test"><input type="hidden" name="token" value="{{.FormToken}}"><button>☎ Ring my phones</button> <span class="detail">Rings each connected phone for 20 seconds, showing <strong>RingMeow test</strong>. Answer it to hear a short tone, which checks the sound too.</span></form>
+      <form action="/sip-devices/test-ring" method="post" class="phone-test"><input type="hidden" name="token" value="{{.FormToken}}"><button>☎ Ring my phones</button> <span class="detail">Rings each connected phone for 20 seconds, showing <strong>Ringmeow test</strong>. Answer it to hear a short tone, which checks the sound too.</span></form>
       {{else}}<p class="detail">No phones have been set up yet.</p>{{end}}
       <details class="device-guides">
         <summary>How to enter these settings on your phone</summary>
@@ -509,8 +509,8 @@
       <p class="detail"><a href="https://github.com/WhatsSIP/WhatsSIP/blob/main/docs/SETUP.md#6-configure-a-desk-phone-or-softphone" target="_blank" rel="noopener noreferrer">Open the SIP device setup guide ↗ (Yealink, FRITZ!Box, Zoiper and more)</a></p>
       {{if .ManagedSIPDevices}}
         {{if .SIPLocalOnly}}<p class="detail">SIP currently accepts registrations on this server only. To connect a phone or PBX over the network, enter the device’s IP address below and save. Use the loopback address for a softphone running on this server.</p>
-        {{else}}<p class="detail">This installation accepts SIP registrations from {{.SIPPeer}}. To use a device at another address, enter its IP below. RingMeow updates the listening address and firewall rules.</p>{{end}}
-      {{else}}<p class="detail">The primary SIP device is {{.SIPPeer}}. To add another approved device, update the host or Docker configuration and its firewall rules, then restart RingMeow.</p>{{end}}
+        {{else}}<p class="detail">This installation accepts SIP registrations from {{.SIPPeer}}. To use a device at another address, enter its IP below. Ringmeow updates the listening address and firewall rules.</p>{{end}}
+      {{else}}<p class="detail">The primary SIP device is {{.SIPPeer}}. To add another approved device, update the host or Docker configuration and its firewall rules, then restart Ringmeow.</p>{{end}}
       {{if .ManagedSIPDevices}}
       <form action="/sip-devices" method="post" class="add">
         <input type="hidden" name="token" value="{{.FormToken}}">
@@ -519,14 +519,14 @@
           <label>Additional SIP device IPs<input name="additional-peers" value="{{.AdditionalSIPPeerText}}" aria-describedby="additional-sip-help" placeholder="192.168.1.25, 10.20.30.40"></label>
           <label>Current admin password<input name="password" type="password" autocomplete="current-password" required></label>
         </div>
-        <p id="additional-sip-help" class="detail">Enter the IP addresses of any extra phones, softphones, or PBXs, separated by commas. For VPN connections, use the IP that RingMeow sees.{{if .SIPBrowserIP}} This browser connects from <strong>{{.SIPBrowserIP}}</strong>. Use that IP if your softphone is on this device and uses the same network route.{{end}} Save and restart, then open <strong>SIP settings</strong> on the linked WhatsApp account to assign an added device to a dedicated SIP extension. The shared extension uses the primary SIP device.</p>
+        <p id="additional-sip-help" class="detail">Enter the IP addresses of any extra phones, softphones, or PBXs, separated by commas. For VPN connections, use the IP that Ringmeow sees.{{if .SIPBrowserIP}} This browser connects from <strong>{{.SIPBrowserIP}}</strong>. Use that IP if your softphone is on this device and uses the same network route.{{end}} Save and restart, then open <strong>SIP settings</strong> on the linked WhatsApp account to assign an added device to a dedicated SIP extension. The shared extension uses the primary SIP device.</p>
         <button>Save SIP devices and restart</button>
       </form>
       {{end}}
       <details class="advanced"><summary>Detailed steps</summary>
       <ol class="sip-steps">
         <li>Before registering your first SIP device, open <a href="#passwords">Passwords</a> and set a password under <strong>SIP credentials</strong>. If your device already has a working SIP password, use it.</li>
-        <li>On the device, add a SIP account. {{if .SIPNetworkAddress}}After saving the device IP and restarting RingMeow, use the SIP server address shown on this page.{{else}}Set the registrar or SIP server to <strong>{{.SIPAddress}}</strong>.{{end}}</li>
+        <li>On the device, add a SIP account. {{if .SIPNetworkAddress}}After saving the device IP and restarting Ringmeow, use the SIP server address shown on this page.{{else}}Set the registrar or SIP server to <strong>{{.SIPAddress}}</strong>.{{end}}</li>
         <li>Use the shared SIP username and password, or the dedicated credentials under the linked WhatsApp account. If the device asks for an authentication name, use the same SIP username.</li>
         <li>Match the transport and media settings shown in the SIP registration card. Enable G.711 A-law (PCMA) or G.711 μ-law (PCMU). For TLS, configure trust for the registrar certificate.</li>
         <li>Save and wait for <strong>Online</strong>. If you use a PBX, assign the SIP number to the phones that should ring.</li>
@@ -621,7 +621,7 @@
         <button name="action" value="test" class="logout">Save and test</button>
       </form>
     </details>
-    <details class="panel settings-view" id="connection" data-dashboard-view="connection" data-title="Connection and ports" data-description="Configure the network settings for RingMeow." {{if .ShowPorts}}open{{end}}>
+    <details class="panel settings-view" id="connection" data-dashboard-view="connection" data-title="Connection and ports" data-description="Configure the network settings for Ringmeow." {{if .ShowPorts}}open{{end}}>
       <summary class="password-summary"><h2>Connection and ports</h2></summary>
       {{if eq .ConnectionMode "both"}}
       <p class="detail">HTTP and HTTPS are available. Use HTTPS to encrypt dashboard traffic.</p>
@@ -637,7 +637,7 @@
       {{if and .ExpectedSecondaryPort (not .SecondaryWebPort)}}<p class="notice" role="status">The optional web port {{.ExpectedSecondaryPort}} is busy or unavailable. Your selected dashboard port still works.</p>{{end}}
       {{if .SIPMode}}<p class="detail">SIP transport and media <strong>{{.SIPMode}}</strong></p>{{end}}
       {{if and .CanRestart .Ports.Web}}
-      <p class="detail">Saving restarts RingMeow. If you change the SIP port or transport, update it on your SIP device. {{if .ManagedSIPDevices}}RingMeow updates managed SIP and RTP firewall rules during restart.{{else}}If your host firewall restricts ports, allow the new ports before changing them.{{end}}</p>
+      <p class="detail">Saving restarts Ringmeow. If you change the SIP port or transport, update it on your SIP device. {{if .ManagedSIPDevices}}Ringmeow updates managed SIP and RTP firewall rules during restart.{{else}}If your host firewall restricts ports, allow the new ports before changing them.{{end}}</p>
       <form class="add" action="/ports" method="post">
         <input type="hidden" name="token" value="{{.FormToken}}">
         <div class="fields">
@@ -675,14 +675,14 @@
       <form class="add" action="/updates/install" method="post">
         <input type="hidden" name="token" value="{{.FormToken}}">
         <input type="hidden" name="version" value="{{.AvailableUpdate}}">
-        <p class="detail">RingMeow verifies the update to {{.AvailableUpdate}} before installing it, then restarts.</p>
+        <p class="detail">Ringmeow verifies the update to {{.AvailableUpdate}} before installing it, then restarts.</p>
         <button>Install update</button>
       </form>
       {{end}}
       {{if .CanScheduleUpdates}}
       {{if .UpdateResult}}<p role="status">{{.UpdateResult}}</p>{{end}}
       <details><summary>Upgrade from file</summary>
-        <p>Download the file named <strong>WhatsSIP-{{.Version}}-to-…tar</strong> from the <a href="https://github.com/WhatsSIP/WhatsSIP/releases/latest" target="_blank" rel="noopener noreferrer">latest release ↗</a> and select it here. It contains both signed releases so RingMeow can roll back if the upgrade fails. Updates wait for active calls to finish.</p>
+        <p>Download the file named <strong>WhatsSIP-{{.Version}}-to-…tar</strong> from the <a href="https://github.com/WhatsSIP/WhatsSIP/releases/latest" target="_blank" rel="noopener noreferrer">latest release ↗</a> and select it here. It contains both signed releases so Ringmeow can roll back if the upgrade fails. Updates wait for active calls to finish.</p>
         <form class="add" action="/updates/local" method="post" enctype="multipart/form-data">
           <input type="hidden" name="token" value="{{.FormToken}}">
           <label>Offline upgrade archive<input type="file" name="archive" accept=".tar" required></label>
@@ -693,7 +693,7 @@
         <input type="hidden" name="token" value="{{.FormToken}}">
         <label class="inline-choice"><input type="checkbox" name="automatic-updates" value="yes" {{if .AutomaticUpdates}}checked{{end}}> Install updates automatically</label>
         <label class="update-time">Daily install time<input type="time" name="update-time" value="{{.AutomaticUpdateTime}}" required></label>
-        <p class="detail">Checked once a day using this machine’s clock{{if .ServerTime}} (now {{.ServerTime}}){{end}}. If the machine is off or busy at that time, it checks as soon as it can later the same day. Saving a new time allows another check that day. Verified updates wait while a call is ringing or active, then restart RingMeow when idle.</p>
+        <p class="detail">Checked once a day using this machine’s clock{{if .ServerTime}} (now {{.ServerTime}}){{end}}. If the machine is off or busy at that time, it checks as soon as it can later the same day. Saving a new time allows another check that day. Verified updates wait while a call is ringing or active, then restart Ringmeow when idle.</p>
         <button>Save update settings</button>
       </form>
       {{end}}
@@ -716,7 +716,7 @@
       </form>
       <form class="add" action="/restore" method="post" enctype="multipart/form-data">
         <div class="section-head"><h3>Restore a backup</h3></div>
-        <p class="detail">Restore replaces the current data and restarts RingMeow. Sign in with the credentials from the backup. Pair WhatsApp again when restoring to another installation.</p>
+        <p class="detail">Restore replaces the current data and restarts Ringmeow. Sign in with the credentials from the backup. Pair WhatsApp again when restoring to another installation.</p>
         <input type="hidden" name="token" value="{{.FormToken}}">
         <div class="fields">
           <label>Backup file<input name="backup" type="file" accept=".wsbackup" required></label>
@@ -728,13 +728,13 @@
         <label class="inline-choice"><input name="restore-local-only" type="checkbox" value="yes"> Keep SIP local to this PC if there is no LAN device</label>
         {{end}}
         <label class="inline-choice"><input type="checkbox" name="restore-free-ports" value="yes"> Use a free port if a saved port is busy</label>
-        <label class="inline-choice"><input name="replace" type="checkbox" value="yes" required> Replace current RingMeow data</label>
+        <label class="inline-choice"><input name="replace" type="checkbox" value="yes" required> Replace current Ringmeow data</label>
         <button class="danger">Restore and restart</button>
       </form>
     </details>
     {{end}}
     {{end}}
-    {{if or .PasswordChanged .NextAddress}}<footer class="detail copyright">© RingMeow.net</footer>{{end}}
+    {{if or .PasswordChanged .NextAddress}}<footer class="detail copyright">© Ringmeow.net</footer>{{end}}
   </main>
 </body>
 </html>

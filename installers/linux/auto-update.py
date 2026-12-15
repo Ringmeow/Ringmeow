@@ -34,7 +34,7 @@ MAX_PACKAGE = 100 * 1024 * 1024
 MAX_METADATA = 2 * 1024 * 1024
 FILENAME = "WhatsSIP.deb"
 BUNDLE = FILENAME + ".sigstore.json"
-# The product is being renamed to RingMeow. A later release replaces the
+# The product is being renamed to Ringmeow. A later release replaces the
 # "whatssip" package with "ringmeow" (Conflicts/Replaces), still signed by
 # the same repository. This updater accepts either name, takes service and
 # data paths from the package it installs or restores, and can roll back
@@ -62,7 +62,7 @@ def package_field(package, field):
 
 
 def installed_package():
-    """Return (name, version) of the one installed WhatsSIP/RingMeow package."""
+    """Return (name, version) of the one installed WhatsSIP/Ringmeow package."""
     found = []
     for name in PACKAGES:
         try:

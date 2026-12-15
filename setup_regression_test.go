@@ -35,7 +35,7 @@ func TestLinuxSetupSingleWinner(t *testing.T) {
 			page := httptest.NewRecorder()
 			server.ServeHTTP(page, httptest.NewRequest("GET", "/login", nil))
 			body := page.Body.String()
-			for _, text := range []string{"Welcome to RingMeow", "Set up RingMeow in your browser.", "New installation", "Restore from backup"} {
+			for _, text := range []string{"Welcome to Ringmeow", "Set up Ringmeow in your browser.", "New installation", "Restore from backup"} {
 				if !strings.Contains(body, text) {
 					t.Fatal(text)
 				}

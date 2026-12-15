@@ -174,7 +174,7 @@ func alertMessage(s alertSettings, subject, text string, now time.Time) []byte {
 	_, _ = rand.Read(id)
 	domain := s.From[strings.LastIndex(s.From, "@")+1:]
 	var message bytes.Buffer
-	fmt.Fprintf(&message, "From: RingMeow <%s>\r\n", s.From)
+	fmt.Fprintf(&message, "From: Ringmeow <%s>\r\n", s.From)
 	fmt.Fprintf(&message, "To: <%s>\r\n", s.To)
 	fmt.Fprintf(&message, "Subject: %s\r\n", mime.QEncoding.Encode("utf-8", subject))
 	fmt.Fprintf(&message, "Date: %s\r\n", now.Format(time.RFC1123Z))
@@ -336,8 +336,8 @@ func (w *linkWatch) check(ctx context.Context, settings alertSettings, samples [
 				state.recovery, state.failures = false, 0
 			}
 			if state.recovery {
-				mails = append(mails, pending{sample.id, "RingMeow: " + sample.label + " is connected again",
-					sample.label + " is connected to WhatsApp again.\n\nWhatsApp calls to this number ring your phones again.\n\nThis message was sent by RingMeow.", true})
+				mails = append(mails, pending{sample.id, "Ringmeow: " + sample.label + " is connected again",
+					sample.label + " is connected to WhatsApp again.\n\nWhatsApp calls to this number ring your phones again.\n\nThis message was sent by Ringmeow.", true})
 			}
 			if state.idle() {
 				delete(w.state, sample.id)
@@ -357,12 +357,12 @@ func (w *linkWatch) check(ctx context.Context, settings alertSettings, samples [
 		}
 		if settings.ready() && !state.emailed && !state.gaveUp {
 			state.emailed = true
-			what := "RingMeow keeps trying to reconnect."
+			what := "Ringmeow keeps trying to reconnect."
 			if sample.status.LinkRemoved {
-				what = "The link was removed on the phone. Open the RingMeow Dashboard, choose WhatsApp accounts and pair this number again."
+				what = "The link was removed on the phone. Open the Ringmeow Dashboard, choose WhatsApp accounts and pair this number again."
 			}
-			mails = append(mails, pending{sample.id, "RingMeow: " + sample.label + " is disconnected from WhatsApp",
-				sample.label + " has been disconnected from WhatsApp since " + sample.status.OfflineSince + ".\n\nWhatsApp calls to this number cannot ring your phones until it connects again. " + what + "\n\nYou will get another e-mail when it connects again.\n\nThis message was sent by RingMeow.", false})
+			mails = append(mails, pending{sample.id, "Ringmeow: " + sample.label + " is disconnected from WhatsApp",
+				sample.label + " has been disconnected from WhatsApp since " + sample.status.OfflineSince + ".\n\nWhatsApp calls to this number cannot ring your phones until it connects again. " + what + "\n\nYou will get another e-mail when it connects again.\n\nThis message was sent by Ringmeow.", false})
 		}
 	}
 	for id := range w.state {
@@ -423,7 +423,7 @@ const alertCallerName = "WhatsApp offline"
 
 // testCallerName is shown when the Dashboard's "Ring my phones" button
 // rings the phones to check setup.
-const testCallerName = "RingMeow test"
+const testCallerName = "Ringmeow test"
 
 // phoneTestRingFor is how long the "Ring my phones" test rings.
 const phoneTestRingFor = 20 * time.Second

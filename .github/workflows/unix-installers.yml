@@ -120,7 +120,7 @@ jobs:
           test "$(dpkg-deb -f "$package" Architecture)" = all
           test "$(dpkg-deb -f "$package" Version)" = "$version"
           description=$(dpkg-deb -f "$package" Description)
-          if [[ ${description%%$'\n'*} != 'RingMeow (formerly WhatsSIP)' ]]; then
+          if [[ ${description%%$'\n'*} != 'Ringmeow (formerly WhatsSIP)' ]]; then
             printf 'Unexpected package description: %s\n' "$description" >&2
             exit 1
           fi
@@ -206,7 +206,7 @@ jobs:
           service_pid=$!
           curl --retry 12 --retry-connrefused --retry-delay 1 -fsSL http://127.0.0.1:8443/ -o /tmp/whatssip.html || { cat /tmp/whatssip.log; exit 1; }
           grep -qi 'create the admin password' /tmp/whatssip.html
-          grep -Fq '© RingMeow.net' /tmp/whatssip.html
+          grep -Fq '© Ringmeow.net' /tmp/whatssip.html
           curl -fsS http://127.0.0.1:8443/whatssip-logo.svg | cmp - admin_assets/whatssip-logo.svg
           python3 - <<'PY'
           from pathlib import Path
@@ -452,8 +452,8 @@ jobs:
           assert b"SIP device or PBX IP address" in page
           package_version = subprocess.check_output(["dpkg-query", "-W", "-f=${Version}", "whatssip"]).strip()
           import html
-          assert "RingMeow v" + package_version.decode() in html.unescape(page.decode())
-          assert page.count("© RingMeow.net".encode()) == 2
+          assert "Ringmeow v" + package_version.decode() in html.unescape(page.decode())
+          assert page.count("© Ringmeow.net".encode()) == 2
           assert b"Upgrade from file" in page
           assert b"Check for updates" in page
           assert f"SIP server {status['adminLan']}:{status['sipPort']}".encode() in page
@@ -495,11 +495,11 @@ jobs:
                       raise
                   if attempt == 2:
                       update = error.read()
-                      assert b"Could not check GitHub for a RingMeow update" in update
+                      assert b"Could not check GitHub for a Ringmeow update" in update
                       print("External GitHub API unavailable; verified dashboard failure handling.")
                       break
                   time.sleep(2 ** attempt)
-          assert any(message in update for message in (b"latest public release", b"matches the latest release", b"new RingMeow update is calling", b"Could not check GitHub for a RingMeow update"))
+          assert any(message in update for message in (b"latest public release", b"matches the latest release", b"new Ringmeow update is calling", b"Could not check GitHub for a Ringmeow update"))
           fields = {"token": token, "default-peer": "192.168.53.2", "password": password}
           with browser.open(base + "/sip-devices", urlencode(fields).encode()) as result:
               assert result.status == 202

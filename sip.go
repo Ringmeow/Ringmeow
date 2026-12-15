@@ -44,7 +44,7 @@ func parseApprovedPeers(raw string, primary, bind netip.Addr) ([]netip.Addr, err
 	for _, value := range strings.FieldsFunc(raw, func(r rune) bool { return r == ',' || r == ';' || r == ' ' }) {
 		peer, err := localIP(value)
 		if err != nil || peer == bind || peer.IsLoopback() || bind.IsLoopback() {
-			return nil, errors.New("additional SIP devices must have private IPv4 addresses distinct from the RingMeow server")
+			return nil, errors.New("additional SIP devices must have private IPv4 addresses distinct from the Ringmeow server")
 		}
 		if peer != primary && !slices.Contains(peers, peer) {
 			peers = append(peers, peer)

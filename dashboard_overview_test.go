@@ -41,16 +41,16 @@ func TestOverviewReflectsLinkedAccountsAndDND(t *testing.T) {
 		t.Fatal(err)
 	}
 	html := buf.String()
-	if strings.Count(html, "RingMeow v0.1.50-1") != 1 || strings.Count(html, "© RingMeow.net") != 2 {
+	if strings.Count(html, "Ringmeow v0.1.50-1") != 1 || strings.Count(html, "© Ringmeow.net") != 2 {
 		t.Fatal("sidebar version should appear once and copyright should appear in sidebar and About")
 	}
-	if !strings.Contains(html, `<footer class="detail sidebar-footer"><span>RingMeow v0.1.50-1</span><span>© RingMeow.net</span></footer></aside>`) {
+	if !strings.Contains(html, `<footer class="detail sidebar-footer"><span>Ringmeow v0.1.50-1</span><span>© Ringmeow.net</span></footer></aside>`) {
 		t.Fatal("sidebar footer missing or in wrong order")
 	}
-	for _, part := range []string{`data-initial-view="updates"`, `data-dashboard-view="overview"`, `data-dashboard-view="system"`, `data-dashboard-view="about"`, `data-title="About RingMeow" data-description="">
-      <img class="brand-image" src="/whatssip-logo.svg" alt="RingMeow" width="420" height="112">
-      <p>RingMeow version: <strong>0.1.50-1</strong></p>
-      <p>Copyright: <strong>© RingMeow.net</strong></p>
+	for _, part := range []string{`data-initial-view="updates"`, `data-dashboard-view="overview"`, `data-dashboard-view="system"`, `data-dashboard-view="about"`, `data-title="About Ringmeow" data-description="">
+      <img class="brand-image" src="/whatssip-logo.svg" alt="Ringmeow" width="420" height="112">
+      <p>Ringmeow version: <strong>0.1.50-1</strong></p>
+      <p>Copyright: <strong>© Ringmeow.net</strong></p>
       <p>Licence: <strong>Free and open source · GPL-3.0</strong></p>
     </section>`, `data-dashboard-view="updates"`, `data-dashboard-view="backup"`, `data-dashboard-view="sip-setup"`, `1 linked account`, `SIP server 192.168.50.10:5060`, `docs/SETUP.md#6-configure-a-desk-phone-or-softphone`, `action="/restore"`, `action="/backup"`} {
 		if !strings.Contains(html, part) {
@@ -107,7 +107,7 @@ func TestLoginVersionShownAboveCopyright(t *testing.T) {
 			t.Fatal(err)
 		}
 		text := buf.String()
-		if strings.Count(text, "RingMeow v0.1.58") != 1 || !strings.Contains(text, `<span>RingMeow v0.1.58</span><span>© RingMeow.net</span>`) {
+		if strings.Count(text, "Ringmeow v0.1.58") != 1 || !strings.Contains(text, `<span>Ringmeow v0.1.58</span><span>© Ringmeow.net</span>`) {
 			t.Fatal("login version was missing or duplicated")
 		}
 	}

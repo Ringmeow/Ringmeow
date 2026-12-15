@@ -104,11 +104,11 @@ const backupReminderAge = 90 * 24 * time.Hour
 // an entry get a plain "updated" note with a link to the release notes.
 func whatsNew(version string) string {
 	notes := map[string]string{
-		"0.1.84": "Answer a Ring my phones test call to hear a short tone, which checks the sound as well as the ringing. The Dashboard now lists your recent WhatsApp calls, reminds you to keep a backup, and shows a progress page while RingMeow updates.",
+		"0.1.84": "Answer a Ring my phones test call to hear a short tone, which checks the sound as well as the ringing. The Dashboard now lists your recent WhatsApp calls, reminds you to keep a backup, and shows a progress page while Ringmeow updates.",
 	}
 	base, _, _ := strings.Cut(version, "-")
 	if note, ok := notes[base]; ok {
 		return note
 	}
-	return "RingMeow was updated to version " + version + "."
+	return "Ringmeow was updated to version " + version + "."
 }

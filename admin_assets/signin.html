@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{if .SetupPending}}Set up{{else}}Sign in to{{end}} RingMeow</title>
+  <title>{{if .SetupPending}}Set up{{else}}Sign in to{{end}} Ringmeow</title>
   <link rel="stylesheet" href="/dashboard.css">
   <link rel="icon" href="/whatssip-logo.svg" type="image/svg+xml">
   <script src="/setup.js" defer></script>
@@ -13,18 +13,18 @@
     <div class="login-art"><img src="{{if christmasTheme}}/login-christmas.webp{{else}}/login-cartoon.webp{{end}}" alt="A girl shouts WhatssssSIIIP?! into her mobile while Granny answers a rotary telephone, startling a cat."></div>
     <div class="login-side">
     <section class="panel sign-in">
-      <div class="brand"><img class="brand-image" src="/whatssip-logo.svg" alt="RingMeow" width="420" height="112"></div>
+      <div class="brand"><img class="brand-image" src="/whatssip-logo.svg" alt="Ringmeow" width="420" height="112"></div>
       
       {{if .SetupPending}}
             {{if .NextAddress}}
       <h1>Restoring your backup</h1>
       <p role="status">{{.Message}}</p>
-      <p><a href="{{.NextAddress}}">Open RingMeow after it restarts</a></p>
+      <p><a href="{{.NextAddress}}">Open Ringmeow after it restarts</a></p>
       {{else}}
       {{if .LinuxSetup}}
       <div id="setup-welcome">
-        <h1>Welcome to RingMeow</h1>
-        <p>Set up RingMeow in your browser.</p>
+        <h1>Welcome to Ringmeow</h1>
+        <p>Set up Ringmeow in your browser.</p>
         <p class="notice">The first visitor to finish setup controls this server. Use HTTPS and keep the Dashboard off the public internet.</p>
         <p><a class="button" href="/login?setup=new">New installation</a></p>
         {{if .CanBackup}}<p><a class="button logout" href="/login?setup=restore">Restore from backup</a></p>{{end}}
@@ -48,7 +48,7 @@
       {{if .CanBackup}}
       <div id="setup-restore-view" hidden>
         <h1>Restore from backup</h1>
-        <p class="detail">Choose an encrypted RingMeow backup. After RingMeow restarts, sign in with the credentials from the backup. Pair WhatsApp again when restoring to another installation.</p>
+        <p class="detail">Choose an encrypted Ringmeow backup. After Ringmeow restarts, sign in with the credentials from the backup. Pair WhatsApp again when restoring to another installation.</p>
         <p id="restore-unavailable" class="notice"{{if or (not .LinuxSetup) .RestoreSetupAuthorized}} hidden{{end}}>Open the Dashboard from the server, a private LAN, or a VPN.</p>
         {{if .Message}}<p class="notice {{if .Failed}}error{{end}}" role="status">{{.Message}}</p>{{end}}
         <form action="/restore?setup=restore" method="post" enctype="multipart/form-data">
@@ -61,7 +61,7 @@
           <label class="inline-choice"><input name="restore-local-only" type="checkbox" value="yes"> Keep SIP local to this PC if there is no LAN device</label>
           {{end}}
           <label class="inline-choice"><input type="checkbox" name="restore-free-ports" value="yes"> Use a free port if a saved port is busy</label>
-          <label class="inline-choice"><input name="replace" type="checkbox" value="yes" required> Replace current RingMeow data</label>
+          <label class="inline-choice"><input name="replace" type="checkbox" value="yes" required> Replace current Ringmeow data</label>
           <button id="restore-submit"{{if not .RestoreSetupAuthorized}} disabled{{end}}>Restore and restart</button>
         </form>
         <p><a href="/login">Create an admin password instead</a></p>
@@ -70,7 +70,7 @@
       {{end}}
       {{else}}
       <h1>Welcome back!</h1>
-      <p class="detail">Enter the admin password to open the RingMeow dashboard.</p>
+      <p class="detail">Enter the admin password to open the Ringmeow dashboard.</p>
       {{if .Message}}<p class="notice {{if .Failed}}error{{end}}" role="status">{{.Message}}</p>{{end}}
       <form action="/login" method="post">
         <input type="hidden" name="token" value="{{.FormToken}}">
@@ -83,7 +83,7 @@
       </form>
       {{end}}
     </section>
-    <footer class="detail copyright login-footer">{{if .Version}}<span>RingMeow v{{.Version}}</span>{{end}}<span>© RingMeow.net</span></footer>
+    <footer class="detail copyright login-footer">{{if .Version}}<span>Ringmeow v{{.Version}}</span>{{end}}<span>© Ringmeow.net</span></footer>
     </div>
   </main>
 </body>

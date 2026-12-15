@@ -260,7 +260,7 @@ func (p *pairing) pair(qrContext context.Context, cancel context.CancelFunc) {
 		return
 	}
 	if p.client.ConnectContext(p.root) != nil {
-		status = "RingMeow could not open a connection to WhatsApp."
+		status = "Ringmeow could not open a connection to WhatsApp."
 		return
 	}
 	for {

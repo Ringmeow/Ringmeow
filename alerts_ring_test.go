@@ -90,7 +90,7 @@ func TestRingForAlertCallsTheRegisteredPhone(t *testing.T) {
 		t.Fatal("the phone did not ring")
 	}
 
-	// Answered: RingMeow hangs up by itself after about two seconds.
+	// Answered: Ringmeow hangs up by itself after about two seconds.
 	answer <- true
 	if err := ringForAlert(ctx, bridgePhone, dialogs, route, 30*time.Second, alertCallerName); err != nil {
 		t.Fatal(err)

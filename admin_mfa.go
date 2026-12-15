@@ -168,7 +168,7 @@ func registerMFA(mux *http.ServeMux, passwords *adminPasswords, sessions *adminS
 			return
 		}
 		key := base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(secret)
-		image, err := qrcode.Encode("otpauth://totp/RingMeow:admin?issuer=RingMeow&secret="+key, qrcode.Medium, 240)
+		image, err := qrcode.Encode("otpauth://totp/Ringmeow:admin?issuer=Ringmeow&secret="+key, qrcode.Medium, 240)
 		if err != nil {
 			http.Error(w, "Could not generate the setup QR code.", http.StatusInternalServerError)
 			return
@@ -181,7 +181,7 @@ func registerMFA(mux *http.ServeMux, passwords *adminPasswords, sessions *adminS
 		current := passwords.snapshot()
 		auth := current.sessionCredential()
 		if !sessions.authorized(r, auth) {
-			http.Error(w, "Sign in to RingMeow again.", http.StatusUnauthorized)
+			http.Error(w, "Sign in to Ringmeow again.", http.StatusUnauthorized)
 			return
 		}
 		var secret []byte

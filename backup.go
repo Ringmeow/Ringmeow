@@ -101,7 +101,7 @@ func unsealBackup(blob []byte, passphrase string) (backupPayload, error) {
 	var data backupPayload
 	const offset = len(backupMagic)
 	if !bytes.HasPrefix(blob, []byte(backupMagic)) || len(blob) < offset+16+12+16 {
-		return data, errors.New("Choose a RingMeow backup file.")
+		return data, errors.New("Choose a Ringmeow backup file.")
 	}
 	aead, err := backupCipher(passphrase, blob[offset:offset+16])
 	if err != nil {
@@ -228,7 +228,7 @@ func (b *backupManager) prepareRestore(ctx context.Context, blob []byte, passphr
 	}
 	var count int
 	if err := source.QueryRowContext(ctx, "SELECT count(*) FROM whatssip_credentials WHERE id = 1").Scan(&count); err != nil || count != 1 {
-		return servicePorts{}, netip.Addr{}, errors.New("The backup has no RingMeow credentials.")
+		return servicePorts{}, netip.Addr{}, errors.New("The backup has no Ringmeow credentials.")
 	}
 	restored, err := loadAdminPasswords(ctx, source, "", b.user, "", "")
 	if err != nil {

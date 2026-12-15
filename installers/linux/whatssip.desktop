@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
-Name=RingMeow
-Comment=Open the local RingMeow Dashboard
+Name=Ringmeow
+Comment=Open the local Ringmeow Dashboard
 Exec=/usr/lib/whatssip/open-dashboard
 TryExec=xdg-open
 Icon=whatssip

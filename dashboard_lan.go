@@ -85,7 +85,7 @@ func lanDashboardTLS(directory string, address netip.Addr) (*tls.Config, error) 
 	now := time.Now()
 	template := &x509.Certificate{
 		SerialNumber: serial,
-		Subject:      pkix.Name{CommonName: "RingMeow Dashboard"},
+		Subject:      pkix.Name{CommonName: "Ringmeow Dashboard"},
 		NotBefore:    now.Add(-5 * time.Minute), NotAfter: now.AddDate(1, 0, 0),
 		IPAddresses: []net.IP{net.IP(address.AsSlice())},
 		KeyUsage:    x509.KeyUsageDigitalSignature,
