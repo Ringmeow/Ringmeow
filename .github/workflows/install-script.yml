@@ -1,4 +1,4 @@
-name: Test and publish the WhatsSIP setup script
+name: Test and publish the Ringmeow setup script
 
 on:
   workflow_dispatch:

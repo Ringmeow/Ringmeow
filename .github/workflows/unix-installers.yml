@@ -1,4 +1,4 @@
-name: Build and test WhatsSIP for Debian
+name: Build and test Ringmeow for Debian
 
 on:
   workflow_dispatch:
@@ -922,7 +922,7 @@ jobs:
           Keep Debian open and Windows security enabled. LAN SIP registration and audio, firewall enforcement, unattended startup and recovery remain unverified. See the [README WSL section](https://github.com/Ringmeow/Ringmeow/blob/main/README.md#windows-and-windows-server-using-wsl-2-experimental--still-in-testing) and [setup guide](https://github.com/Ringmeow/Ringmeow/blob/main/docs/SETUP.md).
           NOTES
           test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$GITHUB_SHA"
-          gh release create "$tag" --draft --target "$GITHUB_SHA" --title "WhatsSIP ${tag#v}" \
+          gh release create "$tag" --draft --target "$GITHUB_SHA" --title "Ringmeow ${tag#v}" \
             --notes-file release-notes.md dist/Ringmeow.deb dist/Ringmeow.deb.sha256 dist/Ringmeow.deb.sigstore.json
           gh release download "$tag" -D downloaded
           diff -qr dist downloaded
