@@ -34,6 +34,7 @@ type pairing struct {
 	revoked         bool
 	qr              []byte
 	qrVersion       uint64
+	offlineSince    time.Time
 	restart         func()
 	reset           func()
 }
@@ -45,10 +46,21 @@ func (p *pairing) sipIdentity() string {
 }
 
 func (p *pairing) reconnect() {
+	p.markOffline(time.Now())
 	p.client.EnableAutoReconnect = true
 	p.client.InitialAutoReconnect = p.paired
 	if p.paired {
 		go func() { _ = p.client.ConnectContext(p.root) }()
+	}
+}
+
+// markOffline records when the WhatsApp connection was lost, unless an
+// earlier time is already recorded for the same outage.
+func (p *pairing) markOffline(now time.Time) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.offlineSince.IsZero() {
+		p.offlineSince = now
 	}
 }
 

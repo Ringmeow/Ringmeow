@@ -14,6 +14,8 @@ const overviewAccounts = new Map(Array.from(document.querySelectorAll("[data-ove
 const overviewSIP = document.getElementById("overview-sip-state");
 const overviewDND = document.getElementById("overview-dnd-state");
 const linkedCount = document.getElementById("overview-linked-count");
+const linkWarning = document.getElementById("link-warning");
+const linkWarningList = document.getElementById("link-warning-list");
 const sharedLineStatus = document.getElementById("shared-line-status");
 const sharedLineToggle = document.getElementById("shared-line-toggle");
 const sipDeviceRows = new Map(Array.from(document.querySelectorAll("[data-sip-device]"), row => [row.dataset.sipDevice,row]));
@@ -69,6 +71,17 @@ async function refreshStatus() {
           rows.push(item);
         }
         list.replaceChildren(...rows);
+      }
+      if (linkWarning && linkWarningList) {
+        const offline = status.Accounts.filter(account => account.LinkWarning);
+        linkWarningList.replaceChildren(...offline.map(account => {
+          const item = document.createElement("li");
+          const title = account.FriendlyName || "WhatsApp account " + account.Number;
+          item.textContent = title + (account.Name ? " (" + account.Name + ")" : "") + ": disconnected since " + account.OfflineSince + ". " +
+            (account.LinkRemoved ? "The link was removed on the phone. Pair it again." : "WhatsSIP keeps trying to reconnect.");
+          return item;
+        }));
+        linkWarning.hidden = offline.length === 0;
       }
       for (const account of status.Accounts) {
         const overviewRow = overviewAccounts.get(account.Number);

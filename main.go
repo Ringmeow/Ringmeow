@@ -409,6 +409,8 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 				pair.identity = event.ID.ToNonAD().String()
 				pair.pendingIdentity = ""
 				pair.mu.Unlock()
+			case *events.Disconnected:
+				pair.markOffline(time.Now())
 			case *events.StreamReplaced:
 				pair.mu.Lock()
 				pair.status = "Another connection is using this WhatsApp link. Use Fix to pair this installation again."

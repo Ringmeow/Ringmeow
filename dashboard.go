@@ -33,6 +33,7 @@ var seasonalTemplateFunctions = template.FuncMap{"christmasTheme": func() bool {
 var dashboardTemplate = template.Must(template.New("dashboard.html").Funcs(seasonalTemplateFunctions).Funcs(template.FuncMap{
 	"callerKey":          callerKey,
 	"linkedAccountCount": linkedAccountCount,
+	"linkWarning":        linkWarning,
 	"accountCallerLists": accountCallerLists,
 	"displayWebAddress":  func(address string) string { return strings.TrimSuffix(address, "/") },
 }).ParseFS(dashboardFiles, "admin_assets/dashboard.html"))
@@ -52,6 +53,9 @@ type accountStatus struct {
 }
 
 type liveStatus struct {
+	LinkWarning        bool
+	LinkRemoved        bool
+	OfflineSince       string
 	CanFix             bool
 	CanRemove          bool
 	Name               string
@@ -192,8 +196,29 @@ func dndOverview(global dndSchedule, rows []accountStatus, now time.Time) string
 	return "Off"
 }
 
+// linkWarningDelay keeps short reconnects, such as after a restart, from
+// showing the Dashboard warning.
+const linkWarningDelay = 2 * time.Minute
+
+func linkWarning(rows []accountStatus) bool {
+	for _, row := range rows {
+		if row.LinkWarning {
+			return true
+		}
+	}
+	return false
+}
+
+func offlineTime(since, now time.Time) string {
+	if since.YearDay() == now.YearDay() && since.Year() == now.Year() {
+		return since.Format("15:04")
+	}
+	return since.Format("15:04 on 2 January")
+}
+
 func (p *pairing) statusSnapshot(registry *registrar) liveStatus {
 	connected := p.client.IsLoggedIn()
+	now := time.Now()
 	p.mu.Lock()
 	snapshot := liveStatus{Name: p.name, CanSetSIP: p.paired && !p.active && !p.revoked && p.identity != "", WhatsApp: "Disconnected", SIP: "Waiting for registration", Pairing: p.status, PairingActive: p.active, Hidden: p.cancelled && !p.paired && p.name == "", CanCancelPairing: p.cancelQR != nil && p.name == "" && !p.revoked, QR: len(p.qr) != 0, QRVersion: p.qrVersion}
 	snapshot.CanRemove = !connected && !p.active && p.forgetLocal != nil
@@ -202,6 +227,15 @@ func (p *pairing) statusSnapshot(registry *registrar) liveStatus {
 		snapshot.WhatsApp = "Connected"
 	} else if p.paired {
 		snapshot.WhatsApp = "Reconnecting"
+	}
+	if snapshot.WhatsApp == "Connected" {
+		p.offlineSince = time.Time{}
+	} else if p.offlineSince.IsZero() {
+		p.offlineSince = now
+	}
+	if !snapshot.Hidden && p.name != "" && snapshot.WhatsApp != "Connected" && now.Sub(p.offlineSince) >= linkWarningDelay {
+		snapshot.LinkWarning, snapshot.LinkRemoved = true, !p.paired
+		snapshot.OfflineSince = offlineTime(p.offlineSince, now)
 	}
 	p.mu.Unlock()
 	if registry != nil {
