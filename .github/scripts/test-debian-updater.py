@@ -185,7 +185,7 @@ class DebianUpdaterTest(unittest.TestCase):
             def run(*args, **kwargs):
                 if args[0] == "curl":
                     candidate.write_bytes(b"candidate")
-                elif args[:3] == (f"/usr/lib/whatssip/{updater.VERIFIER_ARCH}/gh", "attestation", "verify"):
+                elif args[:3] == (f"/usr/lib/ringmeow/{updater.VERIFIER_ARCH}/gh", "attestation", "verify"):
                     raise subprocess.CalledProcessError(1, args)
                 else:
                     self.fail(f"Ran an unexpected command: {args}")
@@ -222,7 +222,7 @@ class DebianUpdaterTest(unittest.TestCase):
                     for path in managed:
                         (path / "fixture").write_text("changed")
 
-            with patch.multiple(updater, ROOT=root, TRANSACTION=root / "pending", MANAGED_PATHS=managed), \
+            with patch.multiple(updater, ROOT=root, TRANSACTION=root / "pending", MANAGED_ROOTS=(base / "lib", base / "etc")), \
                 patch.object(updater, "run", side_effect=run), \
                 patch.object(updater, "install_package", side_effect=install), \
                 patch.object(updater, "dashboard_ready", side_effect=[RuntimeError("not ready"), None]):
@@ -290,7 +290,7 @@ class DebianUpdaterTest(unittest.TestCase):
                     return Path(args[2]).read_text() + "\n"
                 calls.append(args)
 
-            with patch.multiple(updater, ROOT=root, TRANSACTION=root / "pending", MANAGED_PATHS=managed), \
+            with patch.multiple(updater, ROOT=root, TRANSACTION=root / "pending", MANAGED_ROOTS=(base / "lib", base / "etc")), \
                 patch.object(updater, "run", side_effect=run), \
                 patch.object(updater, "install_package", side_effect=lambda package: calls.append(("install", package.read_text()))), \
                 patch.object(updater, "dashboard_ready") as ready:
@@ -329,7 +329,7 @@ class DebianUpdaterTest(unittest.TestCase):
                         (path / "fixture").write_text("moved")
                     raise subprocess.CalledProcessError(1, "dpkg")
 
-            with patch.multiple(updater, ROOT=root, TRANSACTION=root / "pending", MANAGED_PATHS=managed), \
+            with patch.multiple(updater, ROOT=root, TRANSACTION=root / "pending", MANAGED_ROOTS=(base / "lib", base / "etc")), \
                 patch.object(updater, "run", side_effect=run), \
                 patch.object(updater, "install_package", side_effect=install), \
                 patch.object(updater, "dashboard_ready") as ready:
@@ -363,6 +363,78 @@ class DebianUpdaterTest(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "untrusted"):
                     updater.local_update()
                 apply.assert_not_called()
+
+    def legacy_fixture(self, base):
+        legacy = base / "whatssip-updater"
+        legacy.mkdir(mode=0o700)
+        root = base / "ringmeow-updater"
+        root.mkdir(mode=0o700)
+        settings = base / "ringmeow-update-settings"
+        settings.mkdir()
+        old_settings = base / "whatssip-update-settings"
+        old_settings.symlink_to(settings.name)
+        lock = base / "ringmeow-call.lock"
+        lock.write_text("")
+        old_lock = base / "whatssip-call.lock"
+        os.link(lock, old_lock)
+        return dict(LEGACY_ROOT=legacy, ROOT=root, LEGACY_SETTINGS=old_settings,
+                    LEGACY_CALL_LOCK=old_lock, CALL_LOCK=lock)
+
+    def test_rename_is_finished_and_the_old_package_purged(self):
+        with tempfile.TemporaryDirectory() as temp:
+            paths = self.legacy_fixture(Path(temp))
+            (paths["LEGACY_ROOT"] / "last-check").write_text("2026-12-15 03:00\n")
+            with patch.multiple(updater, **paths), patch.object(updater, "purge_old_package") as purge:
+                self.assertTrue(updater.finish_rename())
+            purge.assert_called_once_with()
+            self.assertFalse(paths["LEGACY_ROOT"].exists())
+            self.assertFalse(paths["LEGACY_SETTINGS"].is_symlink())
+            self.assertFalse(paths["LEGACY_CALL_LOCK"].exists())
+            self.assertTrue(paths["CALL_LOCK"].exists())
+            self.assertEqual((paths["ROOT"] / "last-check").read_text(), "2026-12-15 03:00\n")
+            with patch.multiple(updater, **paths):
+                self.assertTrue(updater.finish_rename())  # nothing left to do
+
+    def test_rename_waits_while_the_old_updater_runs(self):
+        with tempfile.TemporaryDirectory() as temp:
+            paths = self.legacy_fixture(Path(temp))
+            with (paths["LEGACY_ROOT"] / "update.lock").open("a") as held:
+                fcntl.flock(held, fcntl.LOCK_EX)
+                with patch.multiple(updater, **paths), patch.object(updater, "purge_old_package") as purge:
+                    self.assertFalse(updater.finish_rename())
+                purge.assert_not_called()
+            self.assertTrue(paths["LEGACY_SETTINGS"].is_symlink())
+
+    def test_unfinished_update_of_the_old_updater_is_rolled_back(self):
+        with tempfile.TemporaryDirectory() as temp:
+            paths = self.legacy_fixture(Path(temp))
+            pending = paths["LEGACY_ROOT"] / "pending"
+            pending.mkdir()
+            with patch.multiple(updater, **paths), \
+                patch.object(updater, "update_call_lock", return_value=nullcontext(True)), \
+                patch.object(updater, "report"), \
+                patch.object(updater, "purge_old_package") as purge, \
+                patch.object(updater, "rollback") as rollback:
+                self.assertFalse(updater.finish_rename())
+            rollback.assert_called_once_with(pending)
+            purge.assert_not_called()
+
+    def test_old_package_is_purged_only_without_its_data(self):
+        with tempfile.TemporaryDirectory() as temp:
+            for state, expect in (("rc ", True), ("ic ", True), ("ii ", False)):
+                calls = []
+                def run(*args, **kwargs):
+                    calls.append(args)
+                    return state
+                with patch.object(updater, "run", side_effect=run), patch.object(updater, "Path", side_effect=lambda p: Path(temp) / Path(p).name):
+                    updater.purge_old_package()
+                self.assertEqual(("dpkg", "--purge", "whatssip", ) in [c[:3] for c in calls], expect, state)
+            (Path(temp) / "whatssip").mkdir()
+            calls = []
+            with patch.object(updater, "run", side_effect=lambda *a, **k: calls.append(a) or "rc "), \
+                patch.object(updater, "Path", side_effect=lambda p: Path(temp) / Path(p).name):
+                updater.purge_old_package()
+            self.assertNotIn(("dpkg", "--purge", "whatssip"), [c[:3] for c in calls])
 
 if __name__ == "__main__":
     unittest.main()

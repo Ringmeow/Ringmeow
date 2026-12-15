@@ -1,5 +1,5 @@
 (() => {
-  const storageKey = "WhatsSIP.dashboardSetup";
+  const storageKey = "Ringmeow.dashboardSetup";
   const params = new URLSearchParams(location.search);
   const field = document.getElementById("setup-code");
   if (!field) {
@@ -7,7 +7,7 @@
     const restoreView = document.getElementById("setup-restore-view");
     const welcome = document.getElementById("setup-welcome");
     // Navigation only. Never store passwords, setup tokens or authentication state here.
-    const guide = "WhatsSIP.guide";
+    const guide = "Ringmeow.guide";
     if (params.has("signedout") || params.get("setup") === "restore") sessionStorage.removeItem(guide);
     if (params.get("setup") === "complete" && sessionStorage.getItem(guide) === "creating") {
       sessionStorage.setItem(guide, "security");

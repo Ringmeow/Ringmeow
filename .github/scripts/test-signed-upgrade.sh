@@ -2,9 +2,10 @@
 # Only for clean, disposable GitHub-hosted Debian-compatible runners.
 set -euo pipefail
 [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]
-if dpkg-query -W whatssip 2>/dev/null; then exit 1; fi
+for name in whatssip ringmeow; do
+  if dpkg-query -W "$name" 2>/dev/null; then exit 1; fi
+done
 repo=Ringmeow/Ringmeow
-arch=$(dpkg --print-architecture)
 version=$(dpkg-deb -f dist/Ringmeow.deb Version)
 previous=$(gh release view -R "$repo" --json tagName --jq .tagName)
 [[ $previous =~ ^v[0-9]+\.[0-9]+\.[0-9]+-[0-9]+$ ]]
@@ -32,10 +33,12 @@ done
 dir=previous verify "$repo" WhatsSIP/WhatsSIP JohnWallerUK/WhatsSIP
 dir=dist verify "$repo"
 unset GH_TOKEN GITHUB_TOKEN
-dpkg-deb -x dist/Ringmeow.deb candidate
+old=$(dpkg-deb -f previous/Ringmeow.deb Package)
+new=$(dpkg-deb -f dist/Ringmeow.deb Package)
+[[ $new == ringmeow && ( $old == whatssip || $old == ringmeow ) ]]
 sudo dpkg -i previous/Ringmeow.deb
-sudo systemctl stop whatssip-update.timer
-sudo systemctl is-active whatssip
+sudo systemctl stop "$old-update.timer"
+sudo systemctl is-active "$old"
 openssl rand -hex 24 > "$RUNNER_TEMP/login"
 trap 'rm -f "$RUNNER_TEMP/login"' EXIT
 login() {
@@ -56,22 +59,88 @@ PY
 }
 login setup
 login check
-before=$(sudo sha256sum /var/lib/whatssip/secrets/session-key /etc/whatssip/whatssip.conf /var/lib/whatssip-update-settings/schedule.json)
-# The previous release predates local uploads. Exercise the candidate updater
-# and its trust material against a real installed predecessor.
-sudo install -d -m700 /var/lib/whatssip-updater
-sudo install -m644 candidate/usr/lib/whatssip/trusted-root.jsonl /usr/lib/whatssip/
-sudo install -m755 "candidate/usr/lib/whatssip/$arch/gh" "/usr/lib/whatssip/$arch/gh"
-stage=/var/lib/whatssip-update-settings/local-update
-sudo install -d -m700 -o whatssip "$stage"
-for ext in deb deb.sigstore.json; do
-  sudo install -o whatssip -m600 "previous/Ringmeow.$ext" "$stage/previous.$ext"
-  sudo install -o whatssip -m600 "dist/Ringmeow.$ext" "$stage/candidate.$ext"
-done
-sudo systemd-run --wait --pipe -p IPAddressDeny=any -p IPAddressAllow=localhost \
-  python3 -I "$PWD/candidate/usr/lib/whatssip/auto-update.py"
-test "$(dpkg-query -W -f='${Version}' whatssip)" = "$version"
-sudo test ! -e "$stage"
-sudo systemctl is-active whatssip
-test "$before" = "$(sudo sha256sum /var/lib/whatssip/secrets/session-key /etc/whatssip/whatssip.conf /var/lib/whatssip-update-settings/schedule.json)"
+
+# What must survive every upgrade and every rollback unchanged.
+fingerprint() { sudo sha256sum "/var/lib/$1/secrets/session-key" "/var/lib/$1-update-settings/schedule.json" | cut -d' ' -f1; }
+settings() { sudo sed 's/^WHATSSIP_/RINGMEOW_/' "/etc/$1/$1.conf"; }
+before=$(fingerprint "$old")
+before_settings=$(settings "$old")
+account="$(id -u "$old"):$(id -g "$old")"
+sudo install -d /etc/fail2ban/jail.d
+printf '# Managed by WhatsSIP Setup\n[%s-dashboard]\nenabled = false\n' "$old" | sudo tee "/etc/fail2ban/jail.d/$old-dashboard.local" >/dev/null
+sudo install -d -m700 "/var/lib/$old-updater"
+
+# The installed (previous) version's updater performs the upgrade, as it does
+# on a real machine after Upgrade from file.
+upgrade_from_file() {
+  local stage=/var/lib/$old-update-settings/local-update
+  sudo install -d -m700 -o "$old" "$stage"
+  for ext in deb deb.sigstore.json; do
+    sudo install -o "$old" -m600 "previous/Ringmeow.$ext" "$stage/previous.$ext"
+    sudo install -o "$old" -m600 "dist/Ringmeow.$ext" "$stage/candidate.$ext"
+  done
+  sudo systemd-run --wait --pipe -p IPAddressDeny=any -p IPAddressAllow=localhost \
+    python3 -I "/usr/lib/$old/auto-update.py"
+}
+expect_previous_restored() {
+  test "$(dpkg-query -W -f='${db:Status-Abbrev}|${Version}' "$old")" = "ii |${previous#v}"
+  sudo systemctl is-active "$old"
+  test "$(id -u "$old"):$(id -g "$old")" = "$account"
+  test "$before" = "$(fingerprint "$old")"
+  test "$before_settings" = "$(settings "$old")"
+  sudo test -f "/etc/fail2ban/jail.d/$old-dashboard.local"
+  sudo test ! -e "/var/lib/$old-update-settings/local-update"
+  login check
+}
+
+if [[ $old != "$new" ]]; then
+  # 1. The move stops part of the way through (a ringmeow group already
+  # exists): the update is rolled back and the old names are put back.
+  sudo groupadd --system ringmeow
+  if upgrade_from_file; then exit 1; fi
+  expect_previous_restored
+  sudo test ! -e /var/lib/ringmeow-update-settings
+  sudo test ! -e /var/lib/ringmeow-call.lock
+  sudo test ! -e /etc/fail2ban/jail.d/ringmeow-dashboard.local
+  sudo groupdel ringmeow
+
+  # 2. Everything has moved but the new service cannot start: rolled back.
+  sudo install -d /etc/systemd/system/ringmeow.service.d
+  printf '[Service]\nExecStartPre=/bin/false\n' | sudo tee /etc/systemd/system/ringmeow.service.d/test-failure.conf >/dev/null
+  sudo systemctl daemon-reload
+  if upgrade_from_file; then exit 1; fi
+  expect_previous_restored
+  if id ringmeow 2>/dev/null; then exit 1; fi
+  sudo test ! -e /var/lib/ringmeow
+  sudo rm -r /etc/systemd/system/ringmeow.service.d
+  sudo systemctl daemon-reload
+fi
+
+# 3. The upgrade succeeds.
+upgrade_from_file
+test "$(dpkg-query -W -f='${db:Status-Abbrev}|${Version}' ringmeow)" = "ii |$version"
+sudo systemctl is-active ringmeow
+test "$(id -u ringmeow):$(id -g ringmeow)" = "$account"
+test "$before" = "$(fingerprint ringmeow)"
+test "$before_settings" = "$(settings ringmeow)"
 login check
+if [[ $old != "$new" ]]; then
+  if id whatssip 2>/dev/null; then exit 1; fi
+  sudo test ! -e /var/lib/whatssip
+  # Releases from 0.1.89-1 keep the jail for the new package to move across.
+  if dpkg --compare-versions "${previous#v}" ge 0.1.89-1; then
+    sudo grep -qx '\[ringmeow-dashboard\]' /etc/fail2ban/jail.d/ringmeow-dashboard.local
+    sudo test ! -e /etc/fail2ban/jail.d/whatssip-dashboard.local
+  fi
+  # The new updater then finishes the move once the old one is done.
+  sudo install -d -m700 /var/lib/ringmeow-updater
+  printf '%s 03:00\n' "$(date +%F)" | sudo tee /var/lib/ringmeow-updater/last-check >/dev/null
+  sudo systemd-run --wait --pipe -p IPAddressDeny=any -p IPAddressAllow=localhost \
+    python3 -I /usr/lib/ringmeow/auto-update.py
+  if dpkg-query -W whatssip 2>/dev/null; then exit 1; fi
+  for leftover in /var/lib/whatssip-updater /var/lib/whatssip-update-settings /var/lib/whatssip-call.lock /etc/whatssip; do
+    if sudo test -e "$leftover" || sudo test -L "$leftover"; then exit 1; fi
+  done
+  sudo systemctl is-active ringmeow
+  login check
+fi

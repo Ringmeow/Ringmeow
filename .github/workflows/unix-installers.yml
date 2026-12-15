@@ -124,11 +124,11 @@ jobs:
             printf 'Unexpected package description: %s\n' "$description" >&2
             exit 1
           fi
-          dpkg-deb -c "$package" > /tmp/whatssip-files
-          grep -Fq "./usr/share/applications/whatssip.desktop" /tmp/whatssip-files
-          grep -Fq "./usr/share/icons/hicolor/scalable/apps/whatssip.svg" /tmp/whatssip-files
-          grep -Fq "./usr/share/metainfo/whatssip.metainfo.xml" /tmp/whatssip-files
-          if grep -Fq uk.waller.WhatsSIP /tmp/whatssip-files; then exit 1; fi
+          dpkg-deb -c "$package" > /tmp/ringmeow-files
+          grep -Fq "./usr/share/applications/ringmeow.desktop" /tmp/ringmeow-files
+          grep -Fq "./usr/share/icons/hicolor/scalable/apps/ringmeow.svg" /tmp/ringmeow-files
+          grep -Fq "./usr/share/metainfo/ringmeow.metainfo.xml" /tmp/ringmeow-files
+          if grep -Fq uk.waller.WhatsSIP /tmp/ringmeow-files; then exit 1; fi
           python3 -m py_compile installers/linux/firewall.py
           python3 .github/scripts/test-debian-updater.py
           python3 .github/scripts/test-power-action.py
@@ -167,54 +167,56 @@ jobs:
                   process.wait()
               os.close(master)
           PY
-          dpkg-deb --raw-extract native/*.deb /tmp/whatssip-legacy
-          sed -i -e 's/^Package: whatssip$/Package: whatssip-personal/' -e '/^Conflicts:/d' -e '/^Replaces:/d' -e 's/^Version: .*/Version: 0.1.11-1/' /tmp/whatssip-legacy/DEBIAN/control
-          dpkg-deb --root-owner-group --build /tmp/whatssip-legacy /tmp/whatssip-legacy.deb
-          sh install.sh install /tmp/whatssip-legacy.deb
-          printf '\n# Migration check\n' >> /etc/whatssip/whatssip.conf
-          touch /var/lib/whatssip/migration-check
-          key_before=$(sha256sum /var/lib/whatssip/secrets/session-key)
-          mkdir /tmp/whatssip-test-bin
-          cat > /tmp/whatssip-test-bin/curl <<'CURL'
+          dpkg-deb --raw-extract native/*.deb /tmp/ringmeow-legacy
+          sed -i -e 's/^Package: ringmeow$/Package: whatssip-personal/' -e '/^Conflicts:/d' -e '/^Replaces:/d' -e 's/^Version: .*/Version: 0.1.11-1/' /tmp/ringmeow-legacy/DEBIAN/control
+          dpkg-deb --root-owner-group --build /tmp/ringmeow-legacy /tmp/ringmeow-legacy.deb
+          sh install.sh install /tmp/ringmeow-legacy.deb
+          printf '\n# Migration check\n' >> /etc/ringmeow/ringmeow.conf
+          touch /var/lib/ringmeow/migration-check
+          key_before=$(sha256sum /var/lib/ringmeow/secrets/session-key)
+          mkdir /tmp/ringmeow-test-bin
+          cat > /tmp/ringmeow-test-bin/curl <<'CURL'
           #!/bin/sh
           set -eu
           case "$*" in
             */releases/latest) printf %s https://github.com/Ringmeow/Ringmeow/releases/tag/vtest ;;
-            *"/$WHATSSIP_TEST_ASSET.sha256?setup="*)
-              sha256sum "$WHATSSIP_TEST_PACKAGE" | cut -d ' ' -f 1 ;;
-            *"/$WHATSSIP_TEST_ASSET?setup="*)
+            *"/$RINGMEOW_TEST_ASSET.sha256?setup="*)
+              sha256sum "$RINGMEOW_TEST_PACKAGE" | cut -d ' ' -f 1 ;;
+            *"/$RINGMEOW_TEST_ASSET?setup="*)
               while [ "$1" != -o ]; do shift; done
-              cp "$WHATSSIP_TEST_PACKAGE" "$2" ;;
+              cp "$RINGMEOW_TEST_PACKAGE" "$2" ;;
             *) printf 'Unexpected asset URL: %s\n' "$*" >&2; exit 1 ;;
           esac
           CURL
-          chmod +x /tmp/whatssip-test-bin/curl
-          if PATH="/tmp/whatssip-test-bin:$PATH" WHATSSIP_TEST_ASSET=Ringmeow.deb \
-            WHATSSIP_TEST_PACKAGE="$(realpath "$package")" sh install.sh install; then
+          chmod +x /tmp/ringmeow-test-bin/curl
+          if PATH="/tmp/ringmeow-test-bin:$PATH" RINGMEOW_TEST_ASSET=Ringmeow.deb \
+            RINGMEOW_TEST_PACKAGE="$(realpath "$package")" sh install.sh install; then
             echo "Unsigned network fixture was accepted" >&2
             exit 1
           fi
           sh install.sh install "$(realpath "$package")"
-          test "$(dpkg-query -W -f='${db:Status-Status}' whatssip)" = installed
+          test "$(dpkg-query -W -f='${db:Status-Status}' ringmeow)" = installed
           test "$(dpkg-query -W -f='${db:Status-Status}' whatssip-personal 2>/dev/null || true)" != installed
-          cmp admin_assets/whatssip-logo.svg /usr/lib/whatssip/logo.svg
-          cmp admin_assets/whatssip-icon.svg /usr/share/icons/hicolor/scalable/apps/whatssip.svg
-          test -f /var/lib/whatssip/migration-check
-          test "$(sha256sum /var/lib/whatssip/secrets/session-key)" = "$key_before"
-          grep -Fxq '# Migration check' /etc/whatssip/whatssip.conf
-          runuser -u whatssip -- env WHATSSIP_DEBIAN_SETUP=1 WHATSSIP_DATA_DIR=/var/lib/whatssip WHATSSIP_BIND=127.0.0.1 WHATSSIP_FRITZ_IP=127.0.0.1 WHATSSIP_SIP_USER=6001 WHATSSIP_SIP_PORT=5060 WHATSSIP_WEB_PORT=8443 WHATSSIP_SIP_MODE=tls WHATSSIP_ADMIN_MODE=http /usr/lib/whatssip/whatssip >/tmp/whatssip.log 2>&1 &
+          cmp admin_assets/ringmeow-logo.svg /usr/lib/ringmeow/logo.svg
+          cmp admin_assets/ringmeow-icon.svg /usr/share/icons/hicolor/scalable/apps/ringmeow.svg
+          test -f /var/lib/ringmeow/migration-check
+          test "$(sha256sum /var/lib/ringmeow/secrets/session-key)" = "$key_before"
+          grep -Fxq '# Migration check' /etc/ringmeow/ringmeow.conf
+          runuser -u ringmeow -- env WHATSSIP_DEBIAN_SETUP=1 WHATSSIP_DATA_DIR=/var/lib/ringmeow WHATSSIP_BIND=127.0.0.1 WHATSSIP_FRITZ_IP=127.0.0.1 WHATSSIP_SIP_USER=6001 WHATSSIP_SIP_PORT=5060 WHATSSIP_WEB_PORT=8443 WHATSSIP_SIP_MODE=tls WHATSSIP_ADMIN_MODE=http /usr/lib/ringmeow/whatssip >/tmp/ringmeow.log 2>&1 &
           service_pid=$!
-          curl --retry 12 --retry-connrefused --retry-delay 1 -fsSL http://127.0.0.1:8443/ -o /tmp/whatssip.html || { cat /tmp/whatssip.log; exit 1; }
-          grep -qi 'create the admin password' /tmp/whatssip.html
-          grep -Fq '© Ringmeow.com' /tmp/whatssip.html
-          curl -fsS http://127.0.0.1:8443/whatssip-logo.svg | cmp - admin_assets/whatssip-logo.svg
+          curl --retry 12 --retry-connrefused --retry-delay 1 -fsSL http://127.0.0.1:8443/ -o /tmp/ringmeow.html || { cat /tmp/ringmeow.log; exit 1; }
+          grep -qi 'create the admin password' /tmp/ringmeow.html
+          grep -Fq '© Ringmeow.com' /tmp/ringmeow.html
+          curl -fsS http://127.0.0.1:8443/ringmeow-logo.svg | cmp - admin_assets/ringmeow-logo.svg
+          # The old logo address still works for bookmarks and saved pages.
+          curl -fsSL http://127.0.0.1:8443/whatssip-logo.svg | cmp - admin_assets/ringmeow-logo.svg
           python3 - <<'PY'
           from pathlib import Path
           from subprocess import run
           import re
           from urllib.parse import urlencode
           from urllib.request import urlopen
-          setup = Path("/var/lib/whatssip/secrets/admin-setup-code")
+          setup = Path("/var/lib/ringmeow/secrets/admin-setup-code")
           assert not setup.with_name("admin-password").exists()
           assert not setup.with_name("sip-password").exists()
           login = "http://127.0.0.1:8443/login"
@@ -234,12 +236,12 @@ jobs:
           command("restore", ["yes", password, passphrase])
           PY
           for attempt in $(seq 1 30); do
-            compgen -G '/var/lib/whatssip/state/session.db.before-restore-*' >/dev/null &&
-              test ! -e /var/lib/whatssip/state/session.db.restore && break
+            compgen -G '/var/lib/ringmeow/state/session.db.before-restore-*' >/dev/null &&
+              test ! -e /var/lib/ringmeow/state/session.db.restore && break
             sleep 1
           done
-          compgen -G '/var/lib/whatssip/state/session.db.before-restore-*' >/dev/null
-          test ! -e /var/lib/whatssip/state/session.db.restore
+          compgen -G '/var/lib/ringmeow/state/session.db.before-restore-*' >/dev/null
+          test ! -e /var/lib/ringmeow/state/session.db.restore
           curl --retry 10 --retry-connrefused --retry-delay 1 -fsSL http://127.0.0.1:8443/login -o /tmp/restored.html
           python3 - <<'PY'
           from subprocess import run
@@ -249,30 +251,30 @@ jobs:
               text=True, check=True, start_new_session=True)
           PY
           test -s /tmp/before-uninstall.wsbackup
-          test -s /var/lib/whatssip/state/session.db
+          test -s /var/lib/ringmeow/state/session.db
           kill "$service_pid"
           wait "$service_pid" || true
           sh install.sh install "$(realpath "$package")"
           snapshot() {
-            sha256sum /var/lib/whatssip/secrets/session-key /etc/whatssip/whatssip.conf
+            sha256sum /var/lib/ringmeow/secrets/session-key /etc/ringmeow/ringmeow.conf
           }
           before=$(snapshot)
           for answer in yes delete '' ' DELETE' 'DELETE '; do
             if printf '%s\n' "$answer" | sh install.sh uninstall --purge; then exit 1; fi
             test "$(snapshot)" = "$before"
-            test "$(dpkg-query -W -f='${db:Status-Status}' whatssip)" = installed
+            test "$(dpkg-query -W -f='${db:Status-Status}' ringmeow)" = installed
           done
           if sh install.sh uninstall --purge </dev/null; then exit 1; fi
           sh install.sh uninstall > /tmp/removal.log
           grep -F 'Your Ringmeow settings and data have been preserved.' /tmp/removal.log
-          for path in /var/lib/whatssip /var/lib/whatssip-updater /var/lib/whatssip-update-settings /var/lib/whatssip-service-owner /var/lib/whatssip-call.lock /etc/whatssip; do
+          for path in /var/lib/ringmeow /var/lib/ringmeow-updater /var/lib/ringmeow-update-settings /var/lib/ringmeow-service-owner /var/lib/ringmeow-call.lock /etc/ringmeow; do
             if test -e "$path"; then grep -Fx "  $path" /tmp/removal.log; else ! grep -Fx "  $path" /tmp/removal.log || exit 1; fi
           done
           sh install.sh install "$(realpath "$package")"
           test "$(snapshot)" = "$before"
           printf 'DELETE\n' | sh install.sh uninstall --purge
-          test ! -e /var/lib/whatssip
-          if getent passwd whatssip || getent group whatssip; then exit 1; fi
+          test ! -e /var/lib/ringmeow
+          if getent passwd ringmeow || getent group ringmeow; then exit 1; fi
 
   linux-firewall:
     strategy:
@@ -291,43 +293,45 @@ jobs:
           sudo apt-get install -y ufw
           sudo ufw --force disable
           trap 'sudo ufw --force disable' EXIT
-          sudo install -d -m 0700 /run/whatssip
-          sudo tee /run/whatssip/connection.json >/dev/null <<'JSON'
+          sudo install -d -m 0700 /run/ringmeow
+          sudo tee /run/ringmeow/connection.json >/dev/null <<'JSON'
           {"bind":"192.168.50.10","peer":"192.168.50.20","additionalPeers":["192.168.50.21"],"sipPort":5060,"sipProtocol":"udp","adminLan":"192.168.50.10","adminLanSubnet":"192.168.50.0/24","webPort":8443}
           JSON
           sudo ufw allow in proto udp from 192.168.50.20 to 192.168.50.10 port 5060 comment 'Existing test rule'
           sudo python3 installers/linux/firewall.py
           sudo python3 installers/linux/firewall.py
           added=$(sudo ufw show added)
-          test "$(grep -c "^ufw allow 8443/tcp comment 'WhatsSIP (Dashboard)'$" <<< "$added")" -eq 1
+          test "$(grep -c "^ufw allow 8443/tcp comment 'Ringmeow (Dashboard)'$" <<< "$added")" -eq 1
           sudo python3 installers/linux/firewall.py --remove
           added=$(sudo ufw show added)
           if grep -q '^ufw allow 8443/tcp comment' <<< "$added"; then exit 1; fi
           sudo python3 installers/linux/firewall.py
           sudo ufw --force enable
-          sudo ufw status | grep -F 'WhatsSIP (SIP)'
-          sudo ufw status | grep -F 'WhatsSIP (RTP media)'
+          sudo ufw status | grep -F 'Ringmeow (SIP)'
+          sudo ufw status | grep -F 'Ringmeow (RTP media)'
           sudo ufw allow in proto udp from 192.168.50.21 to 192.168.50.10 port 5060 comment 'WhatsSIP managed'
           sudo ufw allow in proto tcp from 192.168.50.0/24 to 192.168.50.10 port 8443 comment WhatsSIP
+          # Rules saved under the old name are replaced by the Ringmeow ones.
+          sudo ufw allow in proto udp from 192.168.50.22 to 192.168.50.10 port 5060 comment 'WhatsSIP (SIP)'
           sudo python3 installers/linux/firewall.py
           status=$(sudo ufw status numbered)
           printf '%s\n' "$status"
           grep -q 'Existing test rule' <<< "$status"
-          test "$(grep -c '192\.168\.50\.10 .*# WhatsSIP (SIP)$' <<< "$status")" -eq 1
-          test "$(grep -c '192\.168\.50\.10 .*# WhatsSIP (RTP media)$' <<< "$status")" -eq 2
-          if grep -Eq '# WhatsSIP( managed)?$' <<< "$status"; then exit 1; fi
-          if grep -Eq '192\.168\.50\.10 8443/tcp.*# WhatsSIP' <<< "$status"; then exit 1; fi
-          grep -Eq '8443/tcp +ALLOW IN +Anywhere +# WhatsSIP \(Dashboard\)$' <<< "$status"
-          sudo sed -i 's/"webPort":8443/"webPort":443/' /run/whatssip/connection.json
+          test "$(grep -c '192\.168\.50\.10 .*# Ringmeow (SIP)$' <<< "$status")" -eq 1
+          test "$(grep -c '192\.168\.50\.10 .*# Ringmeow (RTP media)$' <<< "$status")" -eq 2
+          if grep -q '# WhatsSIP' <<< "$status"; then exit 1; fi
+          if grep -Eq '192\.168\.50\.10 8443/tcp.*# Ringmeow' <<< "$status"; then exit 1; fi
+          grep -Eq '8443/tcp +ALLOW IN +Anywhere +# Ringmeow \(Dashboard\)$' <<< "$status"
+          sudo sed -i 's/"webPort":8443/"webPort":443/' /run/ringmeow/connection.json
           sudo python3 installers/linux/firewall.py
           status=$(sudo ufw status numbered)
-          grep -Eq '443/tcp +ALLOW IN +Anywhere +# WhatsSIP \(Dashboard\)$' <<< "$status"
-          if grep -Eq '8443/tcp.*# WhatsSIP' <<< "$status"; then exit 1; fi
+          grep -Eq '443/tcp +ALLOW IN +Anywhere +# Ringmeow \(Dashboard\)$' <<< "$status"
+          if grep -Eq '8443/tcp.*# Ringmeow' <<< "$status"; then exit 1; fi
           sudo python3 installers/linux/firewall.py --remove
           status=$(sudo ufw status numbered)
           printf '%s\n' "$status"
           grep -q 'Existing test rule' <<< "$status"
-          if grep -q '# WhatsSIP' <<< "$status"; then exit 1; fi
+          if grep -Eq '# (WhatsSIP|Ringmeow)' <<< "$status"; then exit 1; fi
 
   linux-systemd:
     needs: linux
@@ -344,12 +348,12 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: linux-package
-          path: /tmp/whatssip-package
+          path: /tmp/ringmeow-package
       - name: Install and verify the real systemd service
         shell: bash
         run: |
           set -euo pipefail
-          package=$(find /tmp/whatssip-package -type f -name Ringmeow.deb)
+          package=$(find /tmp/ringmeow-package -type f -name Ringmeow.deb)
           python3 - <<'PY' &
           import signal
           import socket
@@ -366,34 +370,34 @@ jobs:
           ss -Hlun 'sport = :5060' | grep -q ':5060'
           snapshot() {
             sudo find /etc/ssh -type f -exec sha256sum {} + | sort
-            sudo getent shadow | grep -v '^whatssip:' | sort | sha256sum
-            getent passwd | grep -v '^whatssip:' | sort | sha256sum
+            sudo getent shadow | grep -v '^ringmeow:' | sort | sha256sum
+            getent passwd | grep -v '^ringmeow:' | sort | sha256sum
           }
           snapshot > /tmp/before-deb
           sudo apt-get install -y "$package"
           snapshot > /tmp/after-deb
           cmp /tmp/before-deb /tmp/after-deb
-          sip_port=$(sudo python3 -c 'import json; print(json.load(open("/run/whatssip/connection.json"))["sipPort"])')
+          sip_port=$(sudo python3 -c 'import json; print(json.load(open("/run/ringmeow/connection.json"))["sipPort"])')
           test "$sip_port" = 15061
-          sudo grep -Fx WHATSSIP_SIP_MODE=udp /etc/whatssip/whatssip.conf
+          sudo grep -Fx RINGMEOW_SIP_MODE=udp /etc/ringmeow/ringmeow.conf
           kill "$blocker"
           wait "$blocker" || true
-          sudo systemctl is-enabled whatssip.service
-          systemctl is-enabled --quiet whatssip-update.timer
-          systemctl is-enabled --quiet whatssip-power.path
+          sudo systemctl is-enabled ringmeow.service
+          systemctl is-enabled --quiet ringmeow-update.timer
+          systemctl is-enabled --quiet ringmeow-power.path
           # A request the consumer must refuse: consumed once, logged, nothing powered off.
-          sudo runuser -u whatssip -- sh -c 'printf "halt\n" > /run/whatssip/power-request'
-          for _ in $(seq 1 20); do [ ! -e /run/whatssip/power-request ] && break; sleep 0.5; done
-          test ! -e /run/whatssip/power-request
-          sudo journalctl --no-pager -t whatssip | grep -F 'Ignored invalid machine power request: the request is not an exact action'
-          sudo python3 -c 'import json; assert json.load(open("/var/lib/whatssip-update-settings/schedule.json")) == "03:00"'
-          test "$(sudo stat -c '%u:%a' /var/lib/whatssip-call.lock)" = "0:644"
-          sudo systemctl is-active whatssip.service
-          curl --retry 10 --retry-connrefused --retry-delay 1 -fsSL http://127.0.0.1:8443/login -o /tmp/whatssip-systemd.html
-          grep -qi 'create the admin password' /tmp/whatssip-systemd.html
-          sudo systemctl restart whatssip.service
-          sudo systemctl is-active whatssip.service
-          test "$(sudo python3 -c 'import json; print(json.load(open("/run/whatssip/connection.json"))["sipPort"])')" = "$sip_port"
+          sudo runuser -u ringmeow -- sh -c 'printf "halt\n" > /run/ringmeow/power-request'
+          for _ in $(seq 1 20); do [ ! -e /run/ringmeow/power-request ] && break; sleep 0.5; done
+          test ! -e /run/ringmeow/power-request
+          sudo journalctl --no-pager -t ringmeow | grep -F 'Ignored invalid machine power request: the request is not an exact action'
+          sudo python3 -c 'import json; assert json.load(open("/var/lib/ringmeow-update-settings/schedule.json")) == "03:00"'
+          test "$(sudo stat -c '%u:%a' /var/lib/ringmeow-call.lock)" = "0:644"
+          sudo systemctl is-active ringmeow.service
+          curl --retry 10 --retry-connrefused --retry-delay 1 -fsSL http://127.0.0.1:8443/login -o /tmp/ringmeow-systemd.html
+          grep -qi 'create the admin password' /tmp/ringmeow-systemd.html
+          sudo systemctl restart ringmeow.service
+          sudo systemctl is-active ringmeow.service
+          test "$(sudo python3 -c 'import json; print(json.load(open("/run/ringmeow/connection.json"))["sipPort"])')" = "$sip_port"
           sudo ip address add 192.168.53.1/24 dev lo
           sudo python3 - <<'PY'
           import json
@@ -407,10 +411,10 @@ jobs:
           from urllib.parse import urlencode
           from urllib.request import HTTPCookieProcessor, HTTPSHandler, ProxyHandler, build_opener
 
-          status = json.loads(Path("/run/whatssip/connection.json").read_text())
+          status = json.loads(Path("/run/ringmeow/connection.json").read_text())
           base = f"https://{status['adminLan']}:{status['webPort']}"
           certificate = subprocess.check_output(
-              ["openssl", "x509", "-in", "/var/lib/whatssip/tls/dashboard-lan.pem"], text=True)
+              ["openssl", "x509", "-in", "/var/lib/ringmeow/tls/dashboard-lan.pem"], text=True)
           context = ssl.create_default_context(cadata=certificate)
           browser = build_opener(ProxyHandler({}), HTTPSHandler(context=context),
                                  HTTPCookieProcessor(CookieJar()))
@@ -418,7 +422,7 @@ jobs:
           page = browser.open(base + "/login").read()
           token = re.search(rb'name="token" value="([^"]+)"', page).group(1).decode()
           assert b'name="setup-code"' not in page
-          assert not Path("/var/lib/whatssip/secrets/admin-setup-code").exists()
+          assert not Path("/var/lib/ringmeow/secrets/admin-setup-code").exists()
           fields = urlencode({"token": token, "replacement": password,
                               "confirmation": password}).encode()
           assert status["webPort"] == 8443 and status["adminMode"] == "both"
@@ -450,7 +454,7 @@ jobs:
               raise AssertionError("Dashboard accepted an incorrect password")
           page = browser.open(base + "/login", urlencode({"token": token, "password": password}).encode()).read()
           assert b"SIP device or PBX IP address" in page
-          package_version = subprocess.check_output(["dpkg-query", "-W", "-f=${Version}", "whatssip"]).strip()
+          package_version = subprocess.check_output(["dpkg-query", "-W", "-f=${Version}", "ringmeow"]).strip()
           import html
           assert "Ringmeow v" + package_version.decode() in html.unescape(page.decode())
           assert page.count("© Ringmeow.com".encode()) == 2
@@ -473,7 +477,7 @@ jobs:
           settings = base + "/updates/settings"
           scheduled = urlencode({"token": token, "automatic-updates": "yes", "update-time": "04:35"}).encode()
           assert b"04:35 server time" in browser.open(settings, scheduled).read()
-          schedule = Path("/var/lib/whatssip-update-settings/schedule.json")
+          schedule = Path("/var/lib/ringmeow-update-settings/schedule.json")
           assert json.loads(schedule.read_text()) == "04:35"
           assert b'value="04:35"' in browser.open(base + "/").read()
           invalid = urlencode({"token": token, "automatic-updates": "yes", "update-time": "24:00"}).encode()
@@ -509,24 +513,24 @@ jobs:
             sleep 1
           done
           ss -Hlun | grep -Fq "192.168.53.1:$sip_port"
-          curl --retry 10 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8443/login -o /tmp/whatssip-lan.html
-          lan_address=$(sudo python3 -c 'import json; print(json.load(open("/run/whatssip/connection.json"))["adminLan"])')
-          sudo openssl x509 -in /var/lib/whatssip/tls/dashboard-lan.pem -out /tmp/whatssip-web.crt
-          curl --noproxy "*" --cacert /tmp/whatssip-web.crt -fsS "https://$lan_address:8443/login" -o /tmp/whatssip-https.html
-          grep -qi 'sign in' /tmp/whatssip-https.html
-          sudo ip netns add whatssip-client
-          trap 'sudo ip netns delete whatssip-client' EXIT
-          sudo ip link add ws-host type veth peer name ws-client netns whatssip-client
+          curl --retry 10 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8443/login -o /tmp/ringmeow-lan.html
+          lan_address=$(sudo python3 -c 'import json; print(json.load(open("/run/ringmeow/connection.json"))["adminLan"])')
+          sudo openssl x509 -in /var/lib/ringmeow/tls/dashboard-lan.pem -out /tmp/ringmeow-web.crt
+          curl --noproxy "*" --cacert /tmp/ringmeow-web.crt -fsS "https://$lan_address:8443/login" -o /tmp/ringmeow-https.html
+          grep -qi 'sign in' /tmp/ringmeow-https.html
+          sudo ip netns add ringmeow-client
+          trap 'sudo ip netns delete ringmeow-client' EXIT
+          sudo ip link add ws-host type veth peer name ws-client netns ringmeow-client
           sudo ip addr add 198.18.85.1/30 dev ws-host
           sudo ip link set ws-host up
-          sudo ip -n whatssip-client addr add 198.18.85.2/30 dev ws-client
-          sudo ip -n whatssip-client link set ws-client up
-          sudo ip -n whatssip-client route add "$lan_address/32" via 198.18.85.1
+          sudo ip -n ringmeow-client addr add 198.18.85.2/30 dev ws-client
+          sudo ip -n ringmeow-client link set ws-client up
+          sudo ip -n ringmeow-client route add "$lan_address/32" via 198.18.85.1
           for scheme in http https; do
             base="$scheme://$lan_address:8443"
-            sudo ip netns exec whatssip-client curl --max-time 10 --noproxy '*' --cacert /tmp/whatssip-web.crt -fsS "$base/login" |
+            sudo ip netns exec ringmeow-client curl --max-time 10 --noproxy '*' --cacert /tmp/ringmeow-web.crt -fsS "$base/login" |
               grep -i 'sign in' >/dev/null
-            status=$(sudo ip netns exec whatssip-client curl --max-time 10 --noproxy '*' --cacert /tmp/whatssip-web.crt -sS -o /dev/null -w '%{http_code}' "$base/")
+            status=$(sudo ip netns exec ringmeow-client curl --max-time 10 --noproxy '*' --cacert /tmp/ringmeow-web.crt -sS -o /dev/null -w '%{http_code}' "$base/")
             test "$status" = 303
           done
       - name: Switch SIP transport and verify both Dashboard protocols on ports 80 and 443
@@ -544,12 +548,12 @@ jobs:
           from urllib.parse import urlencode
           from urllib.request import HTTPCookieProcessor, HTTPSHandler, ProxyHandler, build_opener
 
-          runtime = Path("/run/whatssip/connection.json")
+          runtime = Path("/run/ringmeow/connection.json")
           def status():
               return json.loads(runtime.read_text())
 
           config = status()
-          cert = subprocess.check_output(["openssl", "x509", "-in", "/var/lib/whatssip/tls/dashboard-lan.pem"], text=True)
+          cert = subprocess.check_output(["openssl", "x509", "-in", "/var/lib/ringmeow/tls/dashboard-lan.pem"], text=True)
           context = ssl.create_default_context(cadata=cert)
           password = "CI-only Debian LAN setup password"
           for protocol, web_port in (("udp", 18443), ("tls", 80), ("udp", 443), ("udp", 8443)):
@@ -568,21 +572,21 @@ jobs:
                   except FileNotFoundError:
                       current = {}
                   if (current.get("sipProtocol"), current.get("webPort")) == (protocol, web_port) and subprocess.run(
-                          ["systemctl", "is-active", "--quiet", "whatssip.service"]).returncode == 0:
+                          ["systemctl", "is-active", "--quiet", "ringmeow.service"]).returncode == 0:
                       break
                   time.sleep(0.25)
               else:
                   raise AssertionError(f"SIP transport {protocol} or Dashboard port {web_port} did not take effect")
-              subprocess.run(["systemctl", "is-active", "--quiet", "whatssip.service"], check=True)
+              subprocess.run(["systemctl", "is-active", "--quiet", "ringmeow.service"], check=True)
               sockets = subprocess.check_output(["ss", "-Hlt" if protocol == "tls" else "-Hlu"], text=True)
               assert f"192.168.53.1:{config['sipPort']}" in sockets
               config = current
               for scheme in ("http", "https"):
                   login = f"{scheme}://{config['adminLan']}:{web_port}/login"
                   assert b"Sign in" in client.open(login, timeout=5).read()
-              assert json.loads(Path("/run/whatssip/dashboard").read_text()) == f"http://127.0.0.1:{web_port}/"
+              assert json.loads(Path("/run/ringmeow/dashboard").read_text()) == f"http://127.0.0.1:{web_port}/"
               if web_port == 18443:
-                  subprocess.run(["sh","/tmp/whatssip-package/install.sh","backup","/tmp/custom.wsbackup"],input=password+"\n"+"CI backup passphrase fixture\n"*2,text=True,check=True,start_new_session=True)
+                  subprocess.run(["sh","/tmp/ringmeow-package/install.sh","backup","/tmp/custom.wsbackup"],input=password+"\n"+"CI backup passphrase fixture\n"*2,text=True,check=True,start_new_session=True)
               if web_port in (80, 443):
                   assert config.get("webSecondaryPort") == (443 if web_port == 80 else 80)
                   for scheme, default_port in (("http", 80), ("https", 443)):
@@ -614,15 +618,15 @@ jobs:
                       for _ in range(60):
                           try: current = status()
                           except FileNotFoundError: current = {}
-                          if current.get("adminMode") == ("both" if enabled else "https") and current.get("webSecondaryPort",0) == (80 if enabled else 0) and subprocess.run(["systemctl","is-active","--quiet","whatssip.service"]).returncode == 0:
+                          if current.get("adminMode") == ("both" if enabled else "https") and current.get("webSecondaryPort",0) == (80 if enabled else 0) and subprocess.run(["systemctl","is-active","--quiet","ringmeow.service"]).returncode == 0:
                               break
                           time.sleep(.25)
                       else: raise AssertionError("HTTP preference was not applied")
                       config = current
                       assert b"Sign in" in client.open(f"https://{config['adminLan']}:443/login", timeout=5).read()
                       if not enabled:
-                          assert json.loads(Path("/run/whatssip/dashboard").read_text()) == "https://127.0.0.1:443/"
-                          subprocess.run(["sh","/tmp/whatssip-package/install.sh","backup","/tmp/tls.wsbackup"],input=password+"\n"+"CI backup passphrase fixture\n"*2,text=True,check=True,start_new_session=True)
+                          assert json.loads(Path("/run/ringmeow/dashboard").read_text()) == "https://127.0.0.1:443/"
+                          subprocess.run(["sh","/tmp/ringmeow-package/install.sh","backup","/tmp/tls.wsbackup"],input=password+"\n"+"CI backup passphrase fixture\n"*2,text=True,check=True,start_new_session=True)
                           from urllib.error import URLError
                           try:
                               client.open(f"http://{config['adminLan']}:80/login", timeout=2).close()
@@ -635,32 +639,32 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          package=/tmp/whatssip-package/Ringmeow.deb
-          "/usr/lib/whatssip/$(dpkg --print-architecture)/gh" attestation verify --help >/dev/null
-          systemctl is-enabled --quiet whatssip-update.timer
-          sudo test ! -e /var/lib/whatssip-update-settings/schedule.json
-          dpkg-deb --raw-extract "$package" /tmp/whatssip-update-fixture
-          sed -i 's/^Version: .*/Version: 0.1.15-99/' /tmp/whatssip-update-fixture/DEBIAN/control
-          dpkg-deb --root-owner-group --build /tmp/whatssip-update-fixture /tmp/whatssip-previous.deb
-          sudo dpkg --force-confold -i /tmp/whatssip-previous.deb
-          sudo install -d -m 0700 /var/lib/whatssip-updater
-          before=$(sudo sha256sum /var/lib/whatssip/secrets/session-key)
+          package=/tmp/ringmeow-package/Ringmeow.deb
+          "/usr/lib/ringmeow/$(dpkg --print-architecture)/gh" attestation verify --help >/dev/null
+          systemctl is-enabled --quiet ringmeow-update.timer
+          sudo test ! -e /var/lib/ringmeow-update-settings/schedule.json
+          dpkg-deb --raw-extract "$package" /tmp/ringmeow-update-fixture
+          sed -i 's/^Version: .*/Version: 0.1.15-99/' /tmp/ringmeow-update-fixture/DEBIAN/control
+          dpkg-deb --root-owner-group --build /tmp/ringmeow-update-fixture /tmp/ringmeow-previous.deb
+          sudo dpkg --force-confold -i /tmp/ringmeow-previous.deb
+          sudo install -d -m 0700 /var/lib/ringmeow-updater
+          before=$(sudo sha256sum /var/lib/ringmeow/secrets/session-key)
           sudo python3 -B - <<'PY'
           import importlib.util
           from pathlib import Path
 
-          spec = importlib.util.spec_from_file_location("updater", "/usr/lib/whatssip/auto-update.py")
+          spec = importlib.util.spec_from_file_location("updater", "/usr/lib/ringmeow/auto-update.py")
           updater = importlib.util.module_from_spec(spec)
           spec.loader.exec_module(updater)
           # Hold the same lock as main() so the timer cannot recover this transaction mid-test.
           with (updater.ROOT / "update.lock").open("a") as lock:
               updater.fcntl.flock(lock, updater.fcntl.LOCK_EX)
-              updater.apply(Path("/tmp/whatssip-package/Ringmeow.deb"), Path("/tmp/whatssip-previous.deb"))
+              updater.apply(Path("/tmp/ringmeow-package/Ringmeow.deb"), Path("/tmp/ringmeow-previous.deb"))
           PY
-          test "$(dpkg-query -W -f='${Version}' whatssip)" = "$(dpkg-deb -f "$package" Version)"
-          test "$(sudo sha256sum /var/lib/whatssip/secrets/session-key)" = "$before"
-          sudo test ! -e /var/lib/whatssip-updater/pending
-          sudo test ! -e /var/lib/whatssip-update-settings/schedule.json
+          test "$(dpkg-query -W -f='${Version}' ringmeow)" = "$(dpkg-deb -f "$package" Version)"
+          test "$(sudo sha256sum /var/lib/ringmeow/secrets/session-key)" = "$before"
+          sudo test ! -e /var/lib/ringmeow-updater/pending
+          sudo test ! -e /var/lib/ringmeow-update-settings/schedule.json
       - name: Enable Fail2Ban through interactive setup and verify cleanup
         shell: bash
         timeout-minutes: 4
@@ -669,8 +673,8 @@ jobs:
           test -s /etc/apt/sources.list.d/ubuntu.sources
           sudo apt-get -o Acquire::Retries=3 -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
           sudo apt-get install -y expect ufw
-          package=$(find /tmp/whatssip-package -type f -name Ringmeow.deb)
-          setup=$(find /tmp/whatssip-package -type f -name install.sh)
+          package=$(find /tmp/ringmeow-package -type f -name Ringmeow.deb)
+          setup=$(find /tmp/ringmeow-package -type f -name install.sh)
           expect -f - "$setup" "$package" <<'EXPECT'
           set timeout 90
           lassign $argv setup package
@@ -687,33 +691,33 @@ jobs:
               timeout { exit 1 }
           }
           EXPECT
-          sudo fail2ban-client status whatssip-dashboard
-          lan_address=$(sudo python3 -c 'import json; print(json.load(open("/run/whatssip/connection.json"))["adminLan"])')
-          log=$(sudo journalctl -u whatssip.service -o cat --no-pager | grep -Fx "WhatsSIP Dashboard authentication failed from $lan_address" | tail -n 1)
-          fail2ban-regex "$log" /etc/fail2ban/filter.d/whatssip-dashboard.conf | tee /tmp/whatssip-fail2ban-result
-          grep -Eq '1 matched' /tmp/whatssip-fail2ban-result
-          sudo fail2ban-client set whatssip-dashboard banip 192.0.2.7
+          sudo fail2ban-client status ringmeow-dashboard
+          lan_address=$(sudo python3 -c 'import json; print(json.load(open("/run/ringmeow/connection.json"))["adminLan"])')
+          log=$(sudo journalctl -u ringmeow.service -o cat --no-pager | grep -Fx "Ringmeow Dashboard authentication failed from $lan_address" | tail -n 1)
+          fail2ban-regex "$log" /etc/fail2ban/filter.d/ringmeow-dashboard.conf | tee /tmp/ringmeow-fail2ban-result
+          grep -Eq '1 matched' /tmp/ringmeow-fail2ban-result
+          sudo fail2ban-client set ringmeow-dashboard banip 192.0.2.7
           for attempt in $(seq 1 10); do
             if sudo nft list table inet f2b-table 2>/dev/null | grep -F '192.0.2.7'; then break; fi
             sleep 1
           done
           sudo nft list table inet f2b-table | grep -F '192.0.2.7'
-          sudo apt-get remove -y whatssip
-          test ! -e /etc/fail2ban/jail.d/whatssip-dashboard.local
-          if sudo fail2ban-client status whatssip-dashboard; then exit 1; fi
+          sudo apt-get remove -y ringmeow
+          test ! -e /etc/fail2ban/jail.d/ringmeow-dashboard.local
+          if sudo fail2ban-client status ringmeow-dashboard; then exit 1; fi
           dpkg -s ufw fail2ban | grep -c '^Status: install ok installed$' | grep -x 2
-          getent passwd whatssip
-          sudo test -d /var/lib/whatssip
-          sudo apt-get purge -y whatssip
-          for path in /usr/lib/whatssip /etc/whatssip /var/lib/whatssip /run/whatssip /run/whatssip-ufw.lock /var/lib/whatssip-updater /var/lib/whatssip-update-settings /var/lib/whatssip-call.lock; do
+          getent passwd ringmeow
+          sudo test -d /var/lib/ringmeow
+          sudo apt-get purge -y ringmeow
+          for path in /usr/lib/ringmeow /etc/ringmeow /var/lib/ringmeow /run/ringmeow /run/ringmeow-ufw.lock /var/lib/ringmeow-updater /var/lib/ringmeow-update-settings /var/lib/ringmeow-call.lock; do
             sudo test ! -e "$path"
           done
-          if getent passwd whatssip || getent group whatssip; then exit 1; fi
+          if getent passwd ringmeow || getent group ringmeow; then exit 1; fi
       - name: Show startup logs on failure
         if: failure()
         run: |
-          sudo systemctl --no-pager --full status whatssip.service || true
-          sudo journalctl --no-pager -u whatssip.service -n 50 || true
+          sudo systemctl --no-pager --full status ringmeow.service || true
+          sudo journalctl --no-pager -u ringmeow.service -n 50 || true
           sudo journalctl --no-pager -u fail2ban.service -n 25 || true
           sudo tail -n 40 /var/log/fail2ban.log || true
 
@@ -773,8 +777,8 @@ jobs:
         run: |
           set -euo pipefail
           install -m 0644 "$BUNDLE_PATH" dist/Ringmeow.deb.sigstore.json
-          dpkg-deb -x dist/Ringmeow.deb /tmp/whatssip-verifier
-          env -u GH_TOKEN -u GITHUB_TOKEN /tmp/whatssip-verifier/usr/lib/whatssip/amd64/gh attestation verify dist/Ringmeow.deb \
+          dpkg-deb -x dist/Ringmeow.deb /tmp/ringmeow-verifier
+          env -u GH_TOKEN -u GITHUB_TOKEN /tmp/ringmeow-verifier/usr/lib/ringmeow/amd64/gh attestation verify dist/Ringmeow.deb \
             --bundle dist/Ringmeow.deb.sigstore.json --repo "$GH_REPO" \
             --signer-workflow "$GH_REPO/.github/workflows/unix-installers.yml" \
             --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
@@ -902,6 +906,10 @@ jobs:
           ### Experimental outgoing WhatsApp calls
 
           New installations enable outgoing calls and start with the shared line off. Existing settings are preserved. Review **Outgoing WhatsApp calls** and configure either a dedicated account or the shared line. Register an approved SIP phone or PBX, then dial through the Ringmeow line. Select your dialling country to dial full national numbers. International numbers starting with `+` or `00` also work. A physical SIP phone to WhatsApp call is still pending validation.
+
+          ### Everything is now called Ringmeow
+
+          Behind the scenes, the last WhatsSIP names are gone. The Debian package is now `ringmeow`, the service is `ringmeow.service`, settings live in `/etc/ringmeow/ringmeow.conf` with `RINGMEOW_` names, data in `/var/lib/ringmeow`, and firewall rules are labelled Ringmeow. The update moves your existing installation across by itself: your accounts, phones, settings, passwords and backups are kept, and if anything goes wrong it puts everything back as it was. Settings files and Docker setups that still use the `WHATSSIP_` names keep working. If you use the Dashboard Fail2Ban protection, check it afterwards with `sudo fail2ban-client status ringmeow-dashboard`.
 
           ### A fresh new look
 

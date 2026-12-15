@@ -410,7 +410,7 @@ function showSIPGuide(active) {
   }
   if (active && location.pathname === "/password") walkthrough.querySelector(".sip-login").open = true;
 }
-const guideKey = "WhatsSIP.guide";
+const guideKey = "Ringmeow.guide";
 const steps = [
   ["security", "Protect your sign-in", "Use an authenticator app for two-step verification (MFA). Save your recovery codes, then sign in again to continue."],
   ["connection", "Check your network", "Reserve the server address in your router. Review the ports below and save any changes before continuing. If the address changes, reopen the guide from the Dashboard."],
@@ -457,14 +457,14 @@ async function moveGuide(to) {
   try {
     if (steps[step]?.[0] === "pairing") {
       for (const form of document.querySelectorAll('#pairing form[action="/pair/cancel"]:not([hidden])')) {
-        if (form.elements.id.value !== sessionStorage.getItem("WhatsSIP.guidePair")) continue;
+        if (form.elements.id.value !== sessionStorage.getItem("Ringmeow.guidePair")) continue;
         const response = await fetch(form.action, {method:"POST", body:new URLSearchParams(new FormData(form))});
         if (!response.ok || !response.redirected || new URL(response.url).pathname !== "/") throw new Error();
         form.hidden = true;
       }
     }
     if (to >= steps.length) await finishGuide();
-    sessionStorage.removeItem("WhatsSIP.guidePair");
+    sessionStorage.removeItem("Ringmeow.guidePair");
     step = to >= steps.length ? -1 : to;
     if (step < 0) sessionStorage.removeItem(guideKey);
     else sessionStorage.setItem(guideKey, steps[step][0]);
@@ -483,7 +483,7 @@ if (guide) {
   const start = document.getElementById("guide-start");
   document.getElementById("pairing").addEventListener("submit", event => {
     if (steps[step]?.[0] === "pairing" && event.target.matches('form[action="/pair"]')) {
-      sessionStorage.setItem("WhatsSIP.guidePair", event.target.elements.id.value);
+      sessionStorage.setItem("Ringmeow.guidePair", event.target.elements.id.value);
     }
   });
   document.getElementById("guide-reopen").onclick = () => moveGuide(0);

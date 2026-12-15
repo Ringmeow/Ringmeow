@@ -85,8 +85,11 @@ def service_of(name):
     return f"{name}.service"
 
 
+MANAGED_ROOTS = (Path("/var/lib"), Path("/etc"))
+
+
 def managed_paths(name):
-    return (Path("/var/lib") / name, Path("/etc") / name)
+    return tuple(root / name for root in MANAGED_ROOTS)
 
 
 def service_uid():
@@ -248,7 +251,8 @@ def install_package(package):
     run("dpkg", "--force-confold", "--install", str(package), timeout=300)
 
 
-def rollback(transaction=TRANSACTION):
+def rollback(transaction=None):
+    transaction = TRANSACTION if transaction is None else transaction
     previous = transaction / "previous.deb"
     old = package_field(previous, "Package")
     new = (transaction / "candidate-name").read_text().strip() if (transaction / "candidate-name").exists() else old
@@ -409,7 +413,8 @@ def purge_old_package():
     except subprocess.CalledProcessError:
         return
     old_data = Path("/var/lib/whatssip")
-    if state.startswith("rc") and not old_data.exists() and not old_data.is_symlink():
+    # Only its configuration files are left: "rc", or "ic" after dpkg -i.
+    if state[1:2] == "c" and not old_data.exists() and not old_data.is_symlink():
         run("dpkg", "--purge", "whatssip", timeout=300)
 
 
@@ -423,7 +428,8 @@ def finish_rename():
     if not LEGACY_ROOT.exists() and not LEGACY_ROOT.is_symlink():
         return True
     info = os.lstat(LEGACY_ROOT)
-    if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or stat.S_IMODE(info.st_mode) & 0o077:
+    # main() runs only as root, so this means owned by root.
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) & 0o077:
         raise RuntimeError("The previous updater directory must be private and owned by root.")
     with (LEGACY_ROOT / "update.lock").open("a") as lock:
         try:

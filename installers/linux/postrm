@@ -57,6 +57,7 @@ move_back_to_whatssip() {
   fi
 }
 
+umask 077
 if [ "$1" = remove ]; then
   if { [ "${RINGMEOW_UPDATER:-}" = 1 ] || [ "${WHATSSIP_UPDATER:-}" = 1 ]; } &&
      [ -n "$(dpkg-query -W -f='${Version}' whatssip 2>/dev/null || true)" ]; then

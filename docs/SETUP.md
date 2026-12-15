@@ -207,7 +207,7 @@ Each disconnection sends at most one ring and one e-mail, plus a second e-mail w
 
 On a Docker host with the managed Ringmeow firewall helper installed, the **Phones** page also accepts additional private IPv4 addresses. Assign each additional device its own dedicated SIP login under **WhatsApp accounts → SIP settings**. The host's SIP listening IP stays fixed; device settings and approved firewall peers are restored from the encrypted backup.
 
-This feature requires the matching host-side helper (`installers/docker/firewall.py`) and its restricted Unix socket, exposed to the unprivileged container. Enable `WHATSSIP_SIP_FIREWALL_DEVICES=1` only after upgrading that helper. A Docker installation without the helper continues to use its host-managed approved IP and firewall configuration. Do not expose SIP or the helper socket publicly.
+This feature requires the matching host-side helper (`installers/docker/firewall.py`) and its restricted Unix socket, exposed to the unprivileged container. Enable `RINGMEOW_SIP_FIREWALL_DEVICES=1` only after upgrading that helper. A Docker installation without the helper continues to use its host-managed approved IP and firewall configuration. Do not expose SIP or the helper socket publicly.
 
 ## Signed offline updates
 
@@ -215,7 +215,7 @@ Each release includes ready-made upgrade files for the most recent earlier versi
 
 If there is no file for your installed version, use **Check for updates** while the server is online, or make the file yourself: on a connected Debian machine with GitHub CLI, GNU tar and dpkg, run `bash installers/linux/offline-archive.sh INSTALLED_VERSION NEW_VERSION` from the Ringmeow source, using exact versions including the Debian revision, without a leading v. The helper downloads and verifies both signed public releases and creates the archive.
 
-In **Software updates**, open **Upgrade from file**, select the archive and choose **Verify and install**. The server needs no internet connection for this step. Older Dashboards with four upload fields still require the two original DEBs and both matching signature files to upgrade to this version. The service verifies provenance and installed dependencies and defers changes during calls. Unsigned builds and missing rollback versions are rejected. Keep your encrypted backup. Check results with `journalctl -u whatssip-update.service`.
+In **Software updates**, open **Upgrade from file**, select the archive and choose **Verify and install**. The server needs no internet connection for this step. Older Dashboards with four upload fields still require the two original DEBs and both matching signature files to upgrade to this version. The service verifies provenance and installed dependencies and defers changes during calls. Unsigned builds and missing rollback versions are rejected. Keep your encrypted backup. Check results with `journalctl -u ringmeow-update.service`.
 
 ### Restoring on replacement hardware
 

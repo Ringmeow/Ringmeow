@@ -2,7 +2,7 @@
 
 <img src="admin_assets/ringmeow-logo.svg" alt="Ringmeow logo" width="320">
 
-> 🐱📞 **WhatsSIP is now Ringmeow.** Say it out loud: *Ring me now*. Existing installations update as usual and keep their accounts, phones and settings. Some technical names (the `whatssip` package, service and folders, and this GitHub address) change in later updates. [Read the announcement](https://github.com/Ringmeow/Ringmeow/issues/14).
+> 🐱📞 **WhatsSIP is now Ringmeow.** Say it out loud: *Ring me now*. Existing installations update as usual and keep their accounts, phones and settings. From 0.1.90-1 the package, service, folders and firewall rules are called `ringmeow` too, and the update moves everything across by itself. [Read the announcement](https://github.com/Ringmeow/Ringmeow/issues/14).
 
 Ringmeow is an open-source, experimental bridge for incoming WhatsApp voice calls. It runs on your own computer and rings a compatible SIP phone, softphone, or PBX when an allowed caller calls your linked WhatsApp account. Ringmeow waits for the SIP phone to answer before answering the WhatsApp call.
 
@@ -139,14 +139,14 @@ Quick setup verifies the release attestation before installing and cleans its ow
 | Task | Command |
 | --- | --- |
 | Install a local package | `sh ./install.sh install ./Ringmeow.deb` |
-| Back up | `sh ./install.sh backup whatssip.wsbackup` |
-| Restore | `sh ./install.sh restore whatssip.wsbackup` |
-| Restore and allow a free port if a saved port is busy | `sh ./install.sh restore whatssip.wsbackup --available-ports` |
+| Back up | `sh ./install.sh backup ringmeow.wsbackup` |
+| Restore | `sh ./install.sh restore ringmeow.wsbackup` |
+| Restore and allow a free port if a saved port is busy | `sh ./install.sh restore ringmeow.wsbackup --available-ports` |
 | Uninstall and keep your data | `sh ./install.sh uninstall` |
-| Back up, then uninstall | `sh ./install.sh uninstall --backup whatssip.wsbackup` |
+| Back up, then uninstall | `sh ./install.sh uninstall --backup ringmeow.wsbackup` |
 | Uninstall and delete local data after confirmation | `sh ./install.sh uninstall --purge` |
 
-On supported Debian packages, interactive setup offers optional Fail2Ban protection for direct Dashboard connections. After five failed logins within ten minutes, it blocks new TCP connections from that IP to the host for 15 minutes. Leave it disabled if clients reach the Dashboard through a shared proxy. Check the jail with `sudo fail2ban-client status whatssip-dashboard`.
+On supported Debian packages, interactive setup offers optional Fail2Ban protection for direct Dashboard connections. After five failed logins within ten minutes, it blocks new TCP connections from that IP to the host for 15 minutes. Leave it disabled if clients reach the Dashboard through a shared proxy. Check the jail with `sudo fail2ban-client status ringmeow-dashboard`.
 
 On a headless Linux server, open the Dashboard address printed by setup in your browser. The Debian Dashboard serves HTTPS and HTTP on port 8443 by default. Under **Connection and ports**, choose 80, 443, or another supported port. Custom ports share HTTP and HTTPS. On Debian, choosing 80 or 443 also enables the other standard port when available. The **Allow HTTP access** setting is enabled by default; disable it only while signed in over HTTPS. If the server uses the generated certificate, your browser may ask you to verify and trust it. On a fresh install, create the admin password in your browser from any network that can reach the Dashboard. The first visitor to complete setup sets the password. After setup, sign in with the password you created. Use HTTPS to encrypt browser traffic.
 
@@ -203,8 +203,8 @@ Docker Compose builds Ringmeow directly from the source checkout using the `Dock
 
    A restart applies changes. For LID-only callers, obtain the stable account identifier independently. The current UI deliberately omits a caller discovery view.
 
-4. Before binding a LAN address, configure the host firewall to admit TCP 8443 only from your admin device, TCP 5060 only from the SIP device or PBX, and UDP 17000–17015 only from the SIP device or PBX. In isolated `udp-lab` mode use UDP 5060 instead. Do not add a router port forward. Set `WHATSSIP_BIND` to the Ringmeow host's reserved LAN IPv4, `WHATSSIP_FRITZ_IP` to the SIP device or PBX's LAN IPv4, and optionally `WHATSSIP_SIP_USER` to the numeric extension. If port 5060 is occupied, set `WHATSSIP_SIP_PORT` to a free port and use that same port in your firewall and SIP registrar settings.
-5. Build with `docker compose build`. Run `./scan.sh whatssip:local` with govulncheck and Trivy installed. Start with `docker compose up -d` only after the firewall and TLS trust are configured. Set up the SIP device or PBX SIP provider account against the LAN bind address and configured user and password, and route it to one spare handset. Verify Digest SHA-256, certificate trust, reverse-direction INVITE delivery and SRTP on the installed PBX firmware. There is no automatic downgrade.
+4. Before binding a LAN address, configure the host firewall to admit TCP 8443 only from your admin device, TCP 5060 only from the SIP device or PBX, and UDP 17000–17015 only from the SIP device or PBX. In isolated `udp-lab` mode use UDP 5060 instead. Do not add a router port forward. Set `RINGMEOW_BIND` to the Ringmeow host's reserved LAN IPv4, `RINGMEOW_FRITZ_IP` to the SIP device or PBX's LAN IPv4, and optionally `RINGMEOW_SIP_USER` to the numeric extension. If port 5060 is occupied, set `RINGMEOW_SIP_PORT` to a free port and use that same port in your firewall and SIP registrar settings.
+5. Build with `docker compose build`. Run `./scan.sh ringmeow:local` with govulncheck and Trivy installed. Start with `docker compose up -d` only after the firewall and TLS trust are configured. Set up the SIP device or PBX SIP provider account against the LAN bind address and configured user and password, and route it to one spare handset. Verify Digest SHA-256, certificate trust, reverse-direction INVITE delivery and SRTP on the installed PBX firmware. There is no automatic downgrade.
 6. Visit HTTPS port 8443 with the admin client certificate. Select **Pair WhatsApp** and scan the QR code from **Linked devices** in the account you want to link.
 
 ## Dashboard access
@@ -213,7 +213,7 @@ By default, the dashboard serves HTTP at `http://<Ringmeow-host-IP>:8443/`. With
 
 For HTTPS, place `server.crt` and `server.key` in the private TLS directory. The certificate must cover the IP or hostname you use, and the browser must trust its issuer. HTTPS does not require a browser client certificate by default.
 
-Administrators can set `WHATSSIP_ADMIN_MODE` in the Compose environment to pin `http`, `https`, `both`, or `https-mtls`. The last mode also requires an admin CA and browser client certificate. All modes use the same dashboard port and password/MFA settings. **Connection and ports** lets you change the web and SIP ports. Ringmeow saves them and restarts. Update the SIP registrar port on your SIP device and any host firewall rules tied to the previous ports. Initially, `WHATSSIP_WEB_PORT` and `WHATSSIP_SIP_PORT` set the defaults. Keep the dashboard on a trusted LAN or limit access to your VPN. HTTP does not encrypt browser traffic. These settings do not change encrypted storage or SIP transport.
+Settings use the `RINGMEOW_` names; the `WHATSSIP_` names from before the rename still work. Administrators can set `RINGMEOW_ADMIN_MODE` in the Compose environment to pin `http`, `https`, `both`, or `https-mtls`. The last mode also requires an admin CA and browser client certificate. All modes use the same dashboard port and password/MFA settings. **Connection and ports** lets you change the web and SIP ports. Ringmeow saves them and restarts. Update the SIP registrar port on your SIP device and any host firewall rules tied to the previous ports. Initially, `RINGMEOW_WEB_PORT` and `RINGMEOW_SIP_PORT` set the defaults. Keep the dashboard on a trusted LAN or limit access to your VPN. HTTP does not encrypt browser traffic. These settings do not change encrypted storage or SIP transport.
 
 ## Call forwarding
 
@@ -227,7 +227,7 @@ Open **Software updates**, select **Check for updates**, then choose **Install u
 
 1. In the Ringmeow dashboard, open **Set up a SIP device** for the registrar address, port, transport, and allowed device address.
 2. Add a SIP account to your desk phone, softphone, or PBX. Enter the same configured SIP username for the username and authentication name, and use the matching SIP password. The shared credentials are managed under **Passwords**. Dedicated credentials are managed under the linked account’s **SIP settings**.
-3. Select G.711 A-law (PCMA) or G.711 μ-law (PCMU) and match the configured SIP and media modes. New Debian installs default to SIP over UDP with RTP. In **Connection and ports**, choose **TLS (encrypted SIP)** for SIP TLS and SDES-SRTP. Upgrades keep the existing transport until you change it. On Debian, UDP defaults to MD5 Digest for compatibility with softphones such as Zoiper. TLS uses SHA-256 Digest. Administrators can set `WHATSSIP_SIP_LAB_MD5=0` to require SHA-256 Digest on UDP.
+3. Select G.711 A-law (PCMA) or G.711 μ-law (PCMU) and match the configured SIP and media modes. New Debian installs default to SIP over UDP with RTP. In **Connection and ports**, choose **TLS (encrypted SIP)** for SIP TLS and SDES-SRTP. Upgrades keep the existing transport until you change it. On Debian, UDP defaults to MD5 Digest for compatibility with softphones such as Zoiper. TLS uses SHA-256 Digest. Administrators can set `RINGMEOW_SIP_LAB_MD5=0` to require SHA-256 Digest on UDP.
 4. For a LAN device, enter its private IP in the dashboard's SIP setup and save the changes. Apply the host firewall rules for that peer if your installation manages them manually.
 5. Wait for the phone to show **Online**, pair the receiving WhatsApp account, press **Ring my phones** on the Dashboard to check it rings (answer it to hear a short tone), then make a voice call from an allowed caller. Check ringing and audio both ways.
 
