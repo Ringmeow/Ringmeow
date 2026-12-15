@@ -2,6 +2,8 @@
 
 <img src="admin_assets/whatssip-logo.svg" alt="WhatsSIP logo" width="320">
 
+> 💡 **Help us choose a new name!** WhatsSIP is getting a new name. Share your ideas and vote for your favourites in [issue #14](https://github.com/WhatsSIP/WhatsSIP/issues/14).
+
 WhatsSIP is an open-source, experimental bridge for incoming WhatsApp voice calls. It runs on your own computer and rings a compatible SIP phone, softphone, or PBX when an allowed caller calls your linked WhatsApp account. WhatsSIP waits for the SIP phone to answer before answering the WhatsApp call.
 
 Use the web Dashboard to link your WhatsApp account, set up your SIP device, and choose which callers can ring through. The project uses an unofficial WhatsApp linked-device integration and is independent of WhatsApp and Meta.
