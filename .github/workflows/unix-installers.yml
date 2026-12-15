@@ -860,6 +860,10 @@ jobs:
 
           The Dashboard now shows a red warning when a linked WhatsApp account has been disconnected for two minutes or more. Under **Alerts**, you can also choose to ring your SIP phones or receive an e-mail when an account stays disconnected. Both are off by default. E-mail alerts always use an encrypted connection; use an app password from your mail provider.
 
+          ### A tidier Dashboard
+
+          The **SIP phones** card shows how many devices are registered and the SIP server address. Badges are shorter, accounts and SIP devices have a small **Rename** button, and **Fix**, **Remove** and **Unpair** now sit at the bottom of each account card. If a phone removes the WhatsApp link, the warning offers **Pair again**. Under **Alerts**, the ring length and e-mail settings appear only when their option is ticked.
+
           ### Device names on the Dashboard
 
           The **Accounts and devices** panel on the Dashboard now lists each SIP device by its friendly name, with its address, extensions and live registration status. Each account's **SIP settings** also show the name of the device it uses.
