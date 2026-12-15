@@ -435,9 +435,8 @@ html.christmas { background: #f5f7f2; --accent: #176044; --muted: #53685d; }
 .power-form { display: grid; gap: 8px; margin-top: 12px; max-width: 420px; }
 .power-form label { display: grid; gap: 6px; }
 @media (max-width: 480px) { .system-info { grid-template-columns: 1fr; gap: 2px; } .system-info dd { margin-bottom: 8px; } }
-.link-warning { margin-bottom: 15px; border: 1px solid #d48b80; border-left-width: 6px; padding: 12px 15px; border-radius: 9px; color: #8e2926; background: #fce8e5; }
+.link-warning { margin-bottom: 15px; border: 1px solid #d48b80; padding: 12px 15px; border-radius: 9px; color: #8e2926; background: #fce8e5; }
 .link-warning[hidden] { display: none; }
 .link-warning p { margin: 4px 0; }
 .link-warning ul { margin: 4px 0 8px; padding-left: 20px; overflow-wrap: anywhere; }
 .link-warning a { color: inherit; font-weight: 600; }
-#alerts .inline-choice { margin-top: 14px; }
