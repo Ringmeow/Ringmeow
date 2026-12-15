@@ -10,7 +10,7 @@
 </head>
 <body{{if not (or .PasswordChanged .NextAddress)}} class="dashboard-page"{{end}}>
   <header class="top"><div class="wrapper bar">
-    <a class="brand" href="/" aria-label="Ringmeow home"><img class="brand-image" src="/whatssip-logo.svg" alt="Ringmeow" width="420" height="112"></a>
+    <a class="brand" href="/" aria-label="Ringmeow home"><img class="brand-image" src="/ringmeow-logo.svg" alt="Ringmeow" width="420" height="112"></a>
     <nav aria-label="Session actions">{{if not .PasswordChanged}}<form action="/logout" method="post"><input type="hidden" name="token" value="{{.FormToken}}"><button class="logout">Log out</button></form>{{end}}</nav>
   </div></header>
   {{if not (or .PasswordChanged .NextAddress)}}
@@ -190,7 +190,7 @@
       <form class="power-form" action="/system/power" method="post"><input type="hidden" name="token" value="{{.FormToken}}"><input type="hidden" name="action" value="reboot"><label>Type RESTART to restart the machine <input name="confirmation" autocomplete="off" spellcheck="false" required pattern="RESTART"></label><button class="danger">Restart machine</button></form>{{end}}
     </section>
     <section class="panel settings-view" id="about" data-dashboard-view="about" data-title="About Ringmeow" data-description="">
-      <img class="brand-image" src="/whatssip-logo.svg" alt="Ringmeow" width="420" height="112">
+      <img class="brand-image" src="/ringmeow-logo.svg" alt="Ringmeow" width="420" height="112">
       <p>Ringmeow version: <strong>{{.Version}}</strong></p>
       <p>Copyright: <strong>© Ringmeow.com</strong></p>
       <p>Licence: <strong>Free and open source · GPL-3.0</strong></p>

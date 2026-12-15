@@ -511,13 +511,13 @@ func ringForAlert(ctx context.Context, phone *diago.Diago, dialogs *sipDialogPee
 	if !ok {
 		return errors.New("no SIP phone is registered for this account")
 	}
-	from := &sip.FromHeader{DisplayName: caller, Address: sip.Uri{User: "whatssip", Host: "whatssip.local"}}
+	from := &sip.FromHeader{DisplayName: caller, Address: sip.Uri{User: "ringmeow", Host: "ringmeow.local"}}
 	if ringFor <= 0 || ringFor > time.Minute {
 		ringFor = defaultAlertRingSeconds * time.Second
 	}
 	ring, stopRing := context.WithTimeout(ctx, ringFor)
 	defer stopRing()
-	callID := sip.CallIDHeader(rand.Text() + "@whatssip.local")
+	callID := sip.CallIDHeader(rand.Text() + "@ringmeow.local")
 	if dialogs != nil {
 		dialogs.active.Store(callID.Value(), route.peer)
 		defer dialogs.active.Delete(callID.Value())

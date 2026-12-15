@@ -9,7 +9,6 @@ import (
 	"log"
 	"log/slog"
 	"net/netip"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -109,9 +108,9 @@ func (r *registrar) target() (sip.Uri, bool) {
 }
 
 func sipDigestAlgorithm(protocol string) string {
-	compatibility := os.Getenv("WHATSSIP_SIP_LAB_MD5")
+	compatibility := setting("SIP_LAB_MD5")
 	if protocol == "udp" && (compatibility == "1" ||
-		compatibility == "" && os.Getenv("WHATSSIP_DEBIAN_SETUP") == "1") {
+		compatibility == "" && setting("DEBIAN_SETUP") == "1") {
 		return "MD5"
 	}
 	return "SHA-256"
@@ -233,7 +232,7 @@ func (r *registrar) register(req *sip.Request, tx sip.ServerTransaction) {
 }
 
 func (r *registrar) note(status string) {
-	if os.Getenv("WHATSSIP_SIP_DIAGNOSTICS") == "1" {
+	if setting("SIP_DIAGNOSTICS") == "1" {
 		log.Print("SIP: ", status)
 	}
 }

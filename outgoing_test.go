@@ -147,7 +147,7 @@ func TestOutgoingSIPAnswersAfterWhatsAppAndHangsUp(t *testing.T) {
 		accept:        make(chan func(), 1), ended: make(chan struct{}),
 	}
 	const number = "+442012345678"
-	callID := sip.CallIDHeader("outgoing-test@whatssip.local")
+	callID := sip.CallIDHeader("outgoing-test@ringmeow.local")
 	o := &outgoingCalls{}
 	o.authorized.Store(callID.Value(), outgoingTarget{
 		context: ctx, number: number, peer: netip.MustParseAddr(local),

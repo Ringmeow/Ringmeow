@@ -8,7 +8,6 @@ import (
 	"log"
 	"net"
 	"net/netip"
-	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -265,10 +264,10 @@ func (b *bridge) forward(parent context.Context, call *meowcaller.Call, identity
 	if number == "" {
 		number = "anonymous"
 	}
-	from := &sip.FromHeader{DisplayName: identity.Username, Address: sip.Uri{User: number, Host: "whatssip.local"}}
+	from := &sip.FromHeader{DisplayName: identity.Username, Address: sip.Uri{User: number, Host: "ringmeow.local"}}
 	ring, stopRing := context.WithTimeout(ctx, 25*time.Second)
 	b.note("Sending SIP INVITE to the SIP device")
-	callID := sip.CallIDHeader(rand.Text() + "@whatssip.local")
+	callID := sip.CallIDHeader(rand.Text() + "@ringmeow.local")
 	if b.dialogs != nil {
 		b.dialogs.active.Store(callID.Value(), route.peer)
 		defer b.dialogs.active.Delete(callID.Value())
@@ -276,7 +275,7 @@ func (b *bridge) forward(parent context.Context, call *meowcaller.Call, identity
 	dialog, med, err := b.phone.Invite(ring, target, diago.InviteOptions{
 		Transport: route.protocol, Headers: []sip.Header{from, &callID},
 		OnResponse: func(response *sip.Response) error {
-			if os.Getenv("WHATSSIP_SIP_DIAGNOSTICS") == "1" {
+			if setting("SIP_DIAGNOSTICS") == "1" {
 				log.Printf("Call: SIP device SIP response %d", response.StatusCode)
 			}
 			// Normalize the final SDP before diago initializes RTP from it.
@@ -520,7 +519,7 @@ func validAnswer(body []byte, peer netip.Addr, secure bool) bool {
 }
 
 func (b *bridge) note(status string) {
-	if os.Getenv("WHATSSIP_SIP_DIAGNOSTICS") == "1" {
+	if setting("SIP_DIAGNOSTICS") == "1" {
 		log.Print("Call: ", status)
 	}
 }

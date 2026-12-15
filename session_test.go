@@ -10,7 +10,7 @@ import (
 func TestSessionDatabaseURIPath(t *testing.T) {
 	for _, test := range []struct{ path, want string }{
 		{"/var/lib/Ringmeow #1/state/session.db", "file:///var/lib/Ringmeow%20%231/state/session.db"},
-		{"/var/lib/whatssip/state/session.db", "file:///var/lib/whatssip/state/session.db"},
+		{"/var/lib/ringmeow/state/session.db", "file:///var/lib/ringmeow/state/session.db"},
 	} {
 		u := url.URL{Scheme: "file", Path: test.path}
 		if got := u.String(); got != test.want {

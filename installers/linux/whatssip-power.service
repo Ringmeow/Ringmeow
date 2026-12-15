@@ -1,6 +1,0 @@
-[Unit]
-Description=Shut down or restart the machine at a WhatsSIP Dashboard request
-
-[Service]
-Type=oneshot
-ExecStart=/usr/lib/whatssip/power-action

@@ -58,8 +58,8 @@ func TestDisableSharedLineDoesNotDisableDedicatedAccounts(t *testing.T) {
 		addr netip.Addr
 		want int
 	}{{"6001", primary, 403}, {"6002", extra, 401}} {
-		req := sip.NewRequest(sip.REGISTER, sip.Uri{Host: "whatssip.local"})
-		req.AppendHeader(&sip.ToHeader{Address: sip.Uri{User: tc.user, Host: "whatssip.local"}})
+		req := sip.NewRequest(sip.REGISTER, sip.Uri{Host: "ringmeow.local"})
+		req.AppendHeader(&sip.ToHeader{Address: sip.Uri{User: tc.user, Host: "ringmeow.local"}})
 		req.SetSource(netip.AddrPortFrom(tc.addr, 5060).String())
 		tx := new(registrarTestTx)
 		p.register(shared, req, tx)

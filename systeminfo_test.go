@@ -165,7 +165,7 @@ func TestPowerRequestIsExactAndPrivate(t *testing.T) {
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o022 != 0 {
 		t.Fatalf("request mode = %v, %v", info.Mode(), err)
 	}
-	if old != "/run/whatssip/power-request" {
+	if old != "/run/ringmeow/power-request" {
 		t.Fatalf("power requests must live in the runtime folder, got %s", old)
 	}
 }

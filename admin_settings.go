@@ -182,7 +182,7 @@ func (r *registrar) applyPassword(values passwordValues) {
 }
 
 func saveAdminFile(path string, value any) error {
-	file, err := os.CreateTemp(filepath.Dir(path), ".whatssip-*")
+	file, err := os.CreateTemp(filepath.Dir(path), ".ringmeow-*")
 	if err != nil {
 		return err
 	}

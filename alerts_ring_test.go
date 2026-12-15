@@ -80,7 +80,7 @@ func TestRingForAlertCallsTheRegisteredPhone(t *testing.T) {
 	}
 	select {
 	case call := <-calls:
-		if call.display != alertCallerName || call.user != "whatssip" {
+		if call.display != alertCallerName || call.user != "ringmeow" {
 			t.Fatalf("wrong caller shown: %+v", call)
 		}
 		if call.ended < 1500*time.Millisecond || call.ended > 6*time.Second {

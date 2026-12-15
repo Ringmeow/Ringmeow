@@ -1,4 +1,4 @@
-module whatssip
+module ringmeow
 
 go 1.27.5
 

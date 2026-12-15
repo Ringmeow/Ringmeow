@@ -1,0 +1,19 @@
+[Unit]
+Description=Install an attested Ringmeow update
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=|/var/lib/ringmeow-update-settings/schedule.json
+ConditionPathExists=|/var/lib/ringmeow-update-settings/manual-update.json
+ConditionPathExists=|/var/lib/ringmeow-update-settings/local-update
+ConditionPathExists=|/var/lib/ringmeow-updater/pending
+ConditionPathExists=|/var/lib/ringmeow-updater/manual-deferred.json
+
+[Service]
+Type=oneshot
+StateDirectory=ringmeow-updater
+StateDirectoryMode=0700
+UMask=0077
+Environment=GH_PROMPT_DISABLED=1
+Environment=XDG_CACHE_HOME=/var/lib/ringmeow-updater/cache
+ExecStart=/usr/lib/ringmeow/auto-update.py
+TimeoutStartSec=20min

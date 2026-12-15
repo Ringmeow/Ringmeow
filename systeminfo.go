@@ -34,7 +34,7 @@ var (
 	systemOSRelease   = "/etc/os-release"
 	systemProcDir     = "/proc"
 	systemThermalZone = "/sys/class/thermal/thermal_zone0/temp"
-	systemStoragePath = "/var/lib/whatssip"
+	systemStoragePath = "/var/lib/ringmeow"
 )
 
 func readSystemInfo() systemInfo {
@@ -183,13 +183,13 @@ func defaultRoute(path string) (string, string) {
 	return "", ""
 }
 
-// Machine power requests are handed to the root-owned whatssip-power.path unit.
+// Machine power requests are handed to the root-owned ringmeow-power.path unit.
 // They live in the service's runtime folder, which systemd empties when the
 // service stops and which is gone after a reboot, so a request is never kept
 // for later. power-action checks the owner, age and exact contents again.
-var powerRequestPath = "/run/whatssip/power-request"
+var powerRequestPath = "/run/ringmeow/power-request"
 
-var powerUnitPath = "/lib/systemd/system/whatssip-power.path"
+var powerUnitPath = "/lib/systemd/system/ringmeow-power.path"
 
 // powerControlsAvailable reports whether this host can be shut down or restarted
 // from the Dashboard: a normal systemd host with the power unit installed, not a

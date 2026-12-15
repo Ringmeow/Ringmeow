@@ -310,7 +310,7 @@ func exerciseSIP(t *testing.T, transport string, tlsConfig *tls.Config) {
 	if destination, bound := r.target(); !bound || destination.String() != target.String() {
 		t.Fatal("dedicated registration changed the shared registration")
 	}
-	callerID := &sip.FromHeader{DisplayName: "test-caller", Address: sip.Uri{User: "+442012345678", Host: "whatssip.local"}}
+	callerID := &sip.FromHeader{DisplayName: "test-caller", Address: sip.Uri{User: "+442012345678", Host: "ringmeow.local"}}
 	dialog, med, err := bridgePhone.Invite(ctx, target, diago.InviteOptions{Transport: transport, Headers: []sip.Header{callerID}})
 	if err != nil {
 		t.Fatal(err)

@@ -10,9 +10,9 @@ import (
 
 func adminSessionCookie(r *http.Request) string {
 	if r.TLS != nil {
-		return "__Host-whatssip-admin"
+		return "__Host-ringmeow-admin"
 	}
-	return "whatssip-admin-http"
+	return "ringmeow-admin-http"
 }
 
 func adminCertificate(r *http.Request) [32]byte {

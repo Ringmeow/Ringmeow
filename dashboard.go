@@ -384,9 +384,9 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			view.System = readSystemInfo()
 			view.CanPower = powerAvailable()
 			view.GuidePending = passwords.snapshot().GuidePending
-			if _, err := os.Lstat("/var/lib/whatssip-update-settings/local-update"); err == nil {
+			if _, err := os.Lstat("/var/lib/ringmeow-update-settings/local-update"); err == nil {
 				view.UpdateResult = "Files pending verification or waiting for calls to finish."
-			} else if data, err := os.ReadFile("/run/whatssip-update-result"); err == nil {
+			} else if data, err := readUpdateResult(); err == nil {
 				view.UpdateResult = string(data)
 			}
 			view.AvailableUpdate = updateTag
@@ -550,7 +550,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			return true
 		}
 		w.Header().Set("Retry-After", "12")
-		log.Printf("WhatsSIP Dashboard authentication rate limited from %s", ip)
+		log.Printf("Ringmeow Dashboard authentication rate limited from %s", ip)
 		return false
 	}
 	mux.HandleFunc("POST /login", func(w http.ResponseWriter, r *http.Request) {
@@ -604,7 +604,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			if err == errInvalidAdminPassword || err == errInvalidAdminCode {
 				if remote, parseErr := netip.ParseAddrPort(r.RemoteAddr); parseErr == nil {
 					ip := remote.Addr().Unmap().WithZone("")
-					log.Printf("WhatsSIP Dashboard authentication failed from %s", ip)
+					log.Printf("Ringmeow Dashboard authentication failed from %s", ip)
 				}
 			}
 			renderLogin(w, r, http.StatusUnauthorized, err.Error())
@@ -641,9 +641,15 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		}{appVersion, overview, rows, dndOverview(passwords.snapshot().DND[allAccountsDND], rows, time.Now()), linkedAccountCount(rows), passwords.sipDeviceStatuses(registry), !passwords.snapshot().SharedSIPDisabled})
 	})
 	assets, _ := fs.Sub(dashboardFiles, "admin_assets")
-	for _, filename := range []string{"dashboard.css", "dashboard.js", "setup.js", "login-cartoon.webp", "login-christmas.webp", "whatssip-logo.svg", "whatssip-icon.svg", "favicon.svg"} {
+	for _, filename := range []string{"dashboard.css", "dashboard.js", "setup.js", "login-cartoon.webp", "login-christmas.webp", "ringmeow-logo.svg", "ringmeow-icon.svg", "favicon.svg"} {
 		mux.HandleFunc("GET /"+filename, func(w http.ResponseWriter, r *http.Request) {
 			http.ServeFileFS(w, r, assets, filename)
+		})
+	}
+	// Addresses used before the rename to Ringmeow.
+	for old, current := range map[string]string{"whatssip-logo.svg": "ringmeow-logo.svg", "whatssip-icon.svg": "ringmeow-icon.svg"} {
+		mux.HandleFunc("GET /"+old, func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, "/"+current, http.StatusMovedPermanently)
 		})
 	}
 	mux.HandleFunc("POST /pair", func(w http.ResponseWriter, r *http.Request) {
@@ -1081,7 +1087,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 					return
 				}
 				w.Header().Set("Content-Type", "application/octet-stream")
-				w.Header().Set("Content-Disposition", "attachment; filename=whatssip-"+time.Now().UTC().Format("20060102-150405")+".wsbackup")
+				w.Header().Set("Content-Disposition", "attachment; filename=ringmeow-"+time.Now().UTC().Format("20060102-150405")+".wsbackup")
 				if _, err := w.Write(data); err == nil {
 					if err := passwords.update(r.Context(), func(v *passwordValues) { v.LastBackup = time.Now().UTC() }); err != nil {
 						log.Print("Could not record the backup time")
@@ -1135,7 +1141,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			http.NotFound(w, r)
 			return
 		}
-		if err := queueLocalUpdate(r, "/var/lib/whatssip-update-settings"); err != nil {
+		if err := queueLocalUpdate(r, "/var/lib/ringmeow-update-settings"); err != nil {
 			render(w, r, http.StatusBadRequest, "Choose one valid Ringmeow offline archive (.tar) and wait for any pending upload to finish.", false)
 			return
 		}
@@ -1220,11 +1226,11 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			return
 		}
 		if err := powerRequest(action); err != nil {
-			log.Printf("WhatsSIP could not request machine %s: %v", action, err)
+			log.Printf("Ringmeow could not request machine %s: %v", action, err)
 			render(w, r, http.StatusInternalServerError, "The request could not be saved. Nothing was changed.", false)
 			return
 		}
-		log.Printf("WhatsSIP Dashboard requested machine %s", action)
+		log.Printf("Ringmeow Dashboard requested machine %s", action)
 		message := "The machine is shutting down. Calls have ended. Turn it back on at the machine itself."
 		if action == "reboot" {
 			message = "The machine is restarting. Calls have ended. Sign in again when it is back, usually within a few minutes."
@@ -1355,7 +1361,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			return
 		}
 		public := (r.URL.Path == "/login" && (r.Method == http.MethodGet || r.Method == http.MethodPost)) ||
-			((r.URL.Path == "/dashboard.css" || r.URL.Path == "/setup.js" || r.URL.Path == "/login-cartoon.webp" || r.URL.Path == "/login-christmas.webp" || r.URL.Path == "/whatssip-logo.svg" || r.URL.Path == "/whatssip-icon.svg" || r.URL.Path == "/favicon.svg") && r.Method == http.MethodGet)
+			((r.URL.Path == "/dashboard.css" || r.URL.Path == "/setup.js" || r.URL.Path == "/login-cartoon.webp" || r.URL.Path == "/login-christmas.webp" || r.URL.Path == "/ringmeow-logo.svg" || r.URL.Path == "/ringmeow-icon.svg" || r.URL.Path == "/whatssip-logo.svg" || r.URL.Path == "/whatssip-icon.svg" || r.URL.Path == "/favicon.svg") && r.Method == http.MethodGet)
 		setupRestore := r.Method == http.MethodPost && r.URL.Path == "/restore" && r.URL.Query().Get("setup") == "restore" &&
 			connection.backup != nil && setupAllowed(r) && passwords.setupPending()
 		if !public && !setupRestore && !sessions.authorized(r, passwords.snapshot().sessionCredential()) {

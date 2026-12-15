@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch for a Ringmeow Dashboard request to shut down or restart the machine
+
+[Path]
+PathExists=/run/ringmeow/power-request
+Unit=ringmeow-power.service
+
+[Install]
+WantedBy=multi-user.target

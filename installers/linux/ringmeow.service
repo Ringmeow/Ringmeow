@@ -1,0 +1,33 @@
+[Unit]
+Description=Ringmeow
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ringmeow
+Group=ringmeow
+Environment=RINGMEOW_DATA_DIR=/var/lib/ringmeow
+Environment=RINGMEOW_RUNTIME_FILE=/run/ringmeow/connection.json
+Environment=RINGMEOW_CALL_LOCK=/var/lib/ringmeow-call.lock
+Environment=RINGMEOW_SYSTEMD_RESTART=1
+Environment=RINGMEOW_DEBIAN_SETUP=1
+EnvironmentFile=/etc/ringmeow/ringmeow.conf
+ExecStart=/usr/lib/ringmeow/ringmeow
+ExecStartPost=+/usr/lib/ringmeow/firewall.py --startup ${MAINPID}
+ExecStopPost=+/usr/lib/ringmeow/firewall.py --remove
+Restart=on-failure
+RestartSec=4
+UMask=0077
+NoNewPrivileges=yes
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/ringmeow-update-settings
+RuntimeDirectory=ringmeow
+RuntimeDirectoryMode=0711
+StateDirectory=ringmeow
+StateDirectoryMode=0700
+
+[Install]
+WantedBy=multi-user.target

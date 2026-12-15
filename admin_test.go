@@ -411,7 +411,7 @@ func testAdminAccess(t *testing.T, mode string) {
 }
 
 func TestPrototypeStartsWithEncryptedStoreAndHTTPS(t *testing.T) {
-	t.Setenv("WHATSSIP_ADMIN_MODE", "https-mtls")
+	t.Setenv("RINGMEOW_ADMIN_MODE", "https-mtls")
 	fixture := httptest.NewTLSServer(http.NotFoundHandler())
 	defer fixture.Close()
 	dir := t.TempDir()
@@ -432,12 +432,12 @@ func TestPrototypeStartsWithEncryptedStoreAndHTTPS(t *testing.T) {
 	write("session-key", []byte(strings.Repeat("a2", 32)))
 	write("sip-password", []byte("sip test password 24 characters"))
 	write("admin-password", []byte("admin test password 24 characters"))
-	t.Setenv("WHATSSIP_BIND", "127.0.0.1")
-	t.Setenv("WHATSSIP_FRITZ_IP", "127.0.0.1")
-	t.Setenv("WHATSSIP_SIP_USER", "6001")
-	t.Setenv("WHATSSIP_SIP_MODE", "udp-lab")
+	t.Setenv("RINGMEOW_BIND", "127.0.0.1")
+	t.Setenv("RINGMEOW_FRITZ_IP", "127.0.0.1")
+	t.Setenv("RINGMEOW_SIP_USER", "6001")
+	t.Setenv("RINGMEOW_SIP_MODE", "udp-lab")
 	runtimeFile := filepath.Join(dir, "runtime.json")
-	t.Setenv("WHATSSIP_RUNTIME_FILE", runtimeFile)
+	t.Setenv("RINGMEOW_RUNTIME_FILE", runtimeFile)
 	initial, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

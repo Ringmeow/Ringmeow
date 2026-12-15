@@ -1,5 +1,5 @@
 [Unit]
-Description=Check for and install verified WhatsSIP updates
+Description=Check for and install verified Ringmeow updates
 
 [Timer]
 OnCalendar=minutely

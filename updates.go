@@ -77,8 +77,8 @@ func dashboardUpdateStatus(ctx context.Context, installed string) (message, avai
 	return fmt.Sprintf("All caught up! Installed version %s matches the latest release %s.", installed, release.Tag), "", nil
 }
 
-const updateSchedulePath = "/var/lib/whatssip-update-settings/schedule.json"
-const manualUpdatePath = "/var/lib/whatssip-update-settings/manual-update.json"
+const updateSchedulePath = "/var/lib/ringmeow-update-settings/schedule.json"
+const manualUpdatePath = "/var/lib/ringmeow-update-settings/manual-update.json"
 const defaultUpdateTime = "03:00"
 
 func validUpdateTime(at string) bool {

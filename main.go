@@ -57,7 +57,7 @@ var errRestartRequested = errors.New("restart requested")
 
 func main() {
 	log.SetFlags(0)
-	slog.SetDefault(slog.New(sipDiagnostics{enabled: os.Getenv("WHATSSIP_SIP_DIAGNOSTICS") == "1"}))
+	slog.SetDefault(slog.New(sipDiagnostics{enabled: setting("SIP_DIAGNOSTICS") == "1"}))
 	log.SetOutput(os.Stderr)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -65,15 +65,15 @@ func main() {
 		if ctx.Err() != nil {
 			return
 		}
-		if os.Getenv("WHATSSIP_SYSTEMD_RESTART") == "1" {
+		if setting("SYSTEMD_RESTART") == "1" {
 			os.Exit(75)
 		}
 		executable, err := os.Executable()
 		if err != nil {
-			log.Fatal("could not locate WhatsSIP executable")
+			log.Fatal("could not locate Ringmeow executable")
 		}
 		if err := restartProcess(executable, os.Args, os.Environ()); err != nil {
-			log.Fatal("could not restart WhatsSIP")
+			log.Fatal("could not restart Ringmeow")
 		}
 	} else if err != nil {
 		log.Fatal(err)
@@ -81,41 +81,41 @@ func main() {
 }
 
 func run(ctx context.Context) error {
-	webPort := os.Getenv("WHATSSIP_WEB_PORT")
+	webPort := setting("WEB_PORT")
 	if webPort == "" {
 		webPort = "8443"
 	}
 	sipPort := 5060
-	if raw := os.Getenv("WHATSSIP_SIP_PORT"); raw != "" {
+	if raw := setting("SIP_PORT"); raw != "" {
 		var err error
 		sipPort, err = strconv.Atoi(raw)
 		if err != nil {
-			return errors.New("invalid WHATSSIP_SIP_PORT")
+			return errors.New("invalid RINGMEOW_SIP_PORT")
 		}
 	}
-	if root := os.Getenv("WHATSSIP_DATA_DIR"); root != "" {
+	if root := setting("DATA_DIR"); root != "" {
 		return runWithPaths(ctx, filepath.Join(root, "secrets"), filepath.Join(root, "config"),
 			filepath.Join(root, "tls"), filepath.Join(root, "state", "session.db"), sipPort, webPort)
 	}
-	return runWithPaths(ctx, "/run/secrets", "/run/config", "/run/tls", "/var/lib/whatssip/session.db", sipPort, webPort)
+	return runWithPaths(ctx, "/run/secrets", "/run/config", "/run/tls", containerState(), sipPort, webPort)
 }
 
 func runWithPaths(ctx context.Context, secrets, config, certificates, state string, sipPort int, adminPort string) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	bind, err := localIP(os.Getenv("WHATSSIP_BIND"))
+	bind, err := localIP(setting("BIND"))
 	if err != nil {
-		return errors.New("WHATSSIP_BIND must be a local private IPv4 address without a port; set the web and SIP ports separately")
+		return errors.New("RINGMEOW_BIND must be a local private IPv4 address without a port; set the web and SIP ports separately")
 	}
-	peerAddress := os.Getenv("WHATSSIP_SIP_PEER_IP")
+	peerAddress := setting("SIP_PEER_IP")
 	if peerAddress == "" {
-		peerAddress = os.Getenv("WHATSSIP_FRITZ_IP")
+		peerAddress = setting("FRITZ_IP")
 	}
 	peer, err := localIP(peerAddress)
 	if err != nil {
-		return errors.New("WHATSSIP_SIP_PEER_IP must be a private IPv4 address without a port")
+		return errors.New("RINGMEOW_SIP_PEER_IP must be a private IPv4 address without a port")
 	}
-	user := os.Getenv("WHATSSIP_SIP_USER")
+	user := setting("SIP_USER")
 	if !digits.MatchString(user) {
 		return errors.New("SIP user must be a numeric extension")
 	}
@@ -153,7 +153,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		log.Print("Invalid allow list; forwarding disabled until corrected.")
 	}
 
-	linuxSetup := os.Getenv("WHATSSIP_DEBIAN_SETUP") == "1"
+	linuxSetup := setting("DEBIAN_SETUP") == "1"
 	if linuxSetup {
 		if err := renewGeneratedCertificate(certificates, time.Now()); err != nil {
 			return fmt.Errorf("renew dashboard certificate: %w", err)
@@ -189,7 +189,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		}
 	}
 	saved := passwords.snapshot()
-	sipTransport := os.Getenv("WHATSSIP_SIP_MODE")
+	sipTransport := setting("SIP_MODE")
 	if linuxSetup && saved.SIPTransport != "" {
 		sipTransport = saved.SIPTransport
 	}
@@ -211,7 +211,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 	}
 	savedDevices := saved.SIPDevices
 	sipRecovery := false
-	peersSetting := os.Getenv("WHATSSIP_ADDITIONAL_SIP_PEERS")
+	peersSetting := setting("ADDITIONAL_SIP_PEERS")
 	if savedDevices != nil {
 		bind, err = savedDevices.bindAddress(bind)
 		if err != nil && linuxSetup && missingLocalBind(savedDevices.Bind) {
@@ -231,7 +231,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 	}
 	webPort, err := strconv.Atoi(adminPort)
 	if err != nil {
-		return errors.New("invalid WHATSSIP_WEB_PORT")
+		return errors.New("invalid RINGMEOW_WEB_PORT")
 	}
 	ports := servicePorts{Web: webPort, SIP: sipPort}
 	savedPorts := saved.Ports
@@ -242,7 +242,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		return err
 	}
 	saveLocalSIPPort := false
-	if os.Getenv("WHATSSIP_SYSTEMD_RESTART") == "1" &&
+	if setting("SYSTEMD_RESTART") == "1" &&
 		!sipRecovery && savedPorts == (servicePorts{}) && ports.SIP == 5060 && bind.IsLoopback() {
 		original := ports.SIP
 		ports, err = ports.chooseLocalSIPPort(bind, protocol)
@@ -259,12 +259,12 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 			lanAddress = bind
 		}
 	}
-	mode := os.Getenv("WHATSSIP_ADMIN_MODE")
+	mode := setting("ADMIN_MODE")
 	// Debian's legacy http setting served HTTP on localhost and HTTPS on the LAN.
 	if linuxSetup && mode == "http" {
 		mode = "both"
 	}
-	connection := dashboardConnection{sipRecovery: sipRecovery, firewallSocket: os.Getenv("WHATSSIP_SIP_FIREWALL_SOCKET"), managedHostFirewall: os.Getenv("WHATSSIP_SIP_FIREWALL_DEVICES") == "1" && os.Getenv("WHATSSIP_SIP_FIREWALL_SOCKET") != "", localAdmin: linuxSetup, mode: mode, certificates: certificates, address: bind, lanAddress: lanAddress, ports: ports, sipProtocol: protocol, savedSIPTransport: saved.SIPTransport, savedDevices: savedDevices, savedHTTPDisabled: saved.HTTPDisabled, backup: &backupManager{db: db, state: state, config: config, key: key, user: user, settings: passwords}}
+	connection := dashboardConnection{sipRecovery: sipRecovery, firewallSocket: setting("SIP_FIREWALL_SOCKET"), managedHostFirewall: setting("SIP_FIREWALL_DEVICES") == "1" && setting("SIP_FIREWALL_SOCKET") != "", localAdmin: linuxSetup, mode: mode, certificates: certificates, address: bind, lanAddress: lanAddress, ports: ports, sipProtocol: protocol, savedSIPTransport: saved.SIPTransport, savedDevices: savedDevices, savedHTTPDisabled: saved.HTTPDisabled, backup: &backupManager{db: db, state: state, config: config, key: key, user: user, settings: passwords}}
 	connection, adminTLS, err := connection.resolveTLS()
 	if err != nil {
 		return err
@@ -341,7 +341,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		}
 	}
 	accounts := &whatsappAccounts{}
-	callSlot, err := newCallGate(os.Getenv("WHATSSIP_CALL_LOCK"))
+	callSlot, err := newCallGate(setting("CALL_LOCK"))
 	if err != nil {
 		return err
 	}
@@ -534,9 +534,9 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		if err := passwords.saveInitialPorts(ctx, ports); err != nil {
 			return err
 		}
-		log.Printf("Default SIP port 5060 is in use. WhatsSIP will use %d.", sipPort)
+		log.Printf("Default SIP port 5060 is in use. Ringmeow will use %d.", sipPort)
 	}
-	if runtimeFile := os.Getenv("WHATSSIP_RUNTIME_FILE"); runtimeFile != "" {
+	if runtimeFile := setting("RUNTIME_FILE"); runtimeFile != "" {
 		status := struct {
 			PID              int          `json:"pid"`
 			Bind             string       `json:"bind"`
@@ -559,9 +559,9 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 			return fmt.Errorf("could not record service readiness: %w", err)
 		}
 		defer os.Remove(runtimeFile)
-		if linuxSetup && runtimeFile == "/run/whatssip/connection.json" {
+		if linuxSetup && runtimeFile == "/run/ringmeow/connection.json" {
 			// Expose only the local protocol and port to unprivileged desktop users.
-			launch := "/run/whatssip/dashboard"
+			launch := "/run/ringmeow/dashboard"
 			scheme := "http"
 			if connection.mode == "https" || connection.mode == "https-mtls" {
 				scheme = "https"
@@ -599,7 +599,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		account.reconnect()
 	}
 	go watchWhatsAppLinks(ctx, accounts, passwords)
-	log.Print("WhatsSIP started")
+	log.Print("Ringmeow started")
 	select {
 	case <-ctx.Done():
 		_ = admin.Close()

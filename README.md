@@ -1,6 +1,6 @@
 # Ringmeow
 
-<img src="admin_assets/whatssip-logo.svg" alt="Ringmeow logo" width="320">
+<img src="admin_assets/ringmeow-logo.svg" alt="Ringmeow logo" width="320">
 
 > 🐱📞 **WhatsSIP is now Ringmeow.** Say it out loud: *Ring me now*. Existing installations update as usual and keep their accounts, phones and settings. Some technical names (the `whatssip` package, service and folders, and this GitHub address) change in later updates. [Read the announcement](https://github.com/Ringmeow/Ringmeow/issues/14).
 

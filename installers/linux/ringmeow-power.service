@@ -1,0 +1,6 @@
+[Unit]
+Description=Shut down or restart the machine at a Ringmeow Dashboard request
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/ringmeow/power-action

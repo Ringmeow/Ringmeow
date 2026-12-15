@@ -36,8 +36,8 @@ func TestSIPDevicesIsolation(t *testing.T) {
 		{"6001", first, 401}, {"6001", second, 0},
 		{"6002", first, 0}, {"6002", second, 401},
 	} {
-		req := sip.NewRequest(sip.REGISTER, sip.Uri{Host: "whatssip.local"})
-		req.AppendHeader(&sip.ToHeader{Address: sip.Uri{User: tc.user, Host: "whatssip.local"}})
+		req := sip.NewRequest(sip.REGISTER, sip.Uri{Host: "ringmeow.local"})
+		req.AppendHeader(&sip.ToHeader{Address: sip.Uri{User: tc.user, Host: "ringmeow.local"}})
 		req.SetSource(netip.AddrPortFrom(tc.source, 5060).String())
 		tx := new(registrarTestTx)
 		settings.register(shared, req, tx)
@@ -50,7 +50,7 @@ func TestSIPDevicesIsolation(t *testing.T) {
 	hits := 0
 	handler := dialogs.middleware(func(*sip.Request, sip.ServerTransaction) { hits++ })
 	for _, source := range []netip.Addr{first, second} {
-		req := sip.NewRequest(sip.BYE, sip.Uri{Host: "whatssip.local"})
+		req := sip.NewRequest(sip.BYE, sip.Uri{Host: "ringmeow.local"})
 		id := sip.CallIDHeader("dialog")
 		req.AppendHeader(&id)
 		req.SetSource(netip.AddrPortFrom(source, 5060).String())
@@ -62,7 +62,7 @@ func TestSIPDevicesIsolation(t *testing.T) {
 }
 
 func TestDebianSIPDigestRegistration(t *testing.T) {
-	t.Setenv("WHATSSIP_DEBIAN_SETUP", "1")
+	t.Setenv("RINGMEOW_DEBIAN_SETUP", "1")
 	peer := netip.MustParseAddr("192.168.0.30")
 	const password = "a test SIP password for digest"
 	for _, tc := range []struct {
@@ -75,10 +75,10 @@ func TestDebianSIPDigestRegistration(t *testing.T) {
 		{"tls", "1", "SHA-256"},
 	} {
 		t.Run(tc.protocol+tc.override, func(t *testing.T) {
-			t.Setenv("WHATSSIP_SIP_LAB_MD5", tc.override)
+			t.Setenv("RINGMEOW_SIP_LAB_MD5", tc.override)
 			route := &registrar{peer: peer, user: "6001", password: password, protocol: tc.protocol}
-			req := sip.NewRequest(sip.REGISTER, sip.Uri{Host: "whatssip.local"})
-			req.AppendHeader(&sip.ToHeader{Address: sip.Uri{User: route.user, Host: "whatssip.local"}})
+			req := sip.NewRequest(sip.REGISTER, sip.Uri{Host: "ringmeow.local"})
+			req.AppendHeader(&sip.ToHeader{Address: sip.Uri{User: route.user, Host: "ringmeow.local"}})
 			req.AppendHeader(&sip.ContactHeader{Address: sip.Uri{User: route.user, Host: peer.String(), Port: 5060}, Params: sip.NewParams()})
 			req.SetSource(netip.AddrPortFrom(peer, 5060).String())
 			tx := new(registrarTestTx)

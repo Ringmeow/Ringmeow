@@ -48,7 +48,7 @@ func TestOverviewReflectsLinkedAccountsAndDND(t *testing.T) {
 		t.Fatal("sidebar footer missing or in wrong order")
 	}
 	for _, part := range []string{`data-initial-view="updates"`, `data-dashboard-view="overview"`, `data-dashboard-view="system"`, `data-dashboard-view="about"`, `data-title="About Ringmeow" data-description="">
-      <img class="brand-image" src="/whatssip-logo.svg" alt="Ringmeow" width="420" height="112">
+      <img class="brand-image" src="/ringmeow-logo.svg" alt="Ringmeow" width="420" height="112">
       <p>Ringmeow version: <strong>0.1.50-1</strong></p>
       <p>Copyright: <strong>© Ringmeow.com</strong></p>
       <p>Licence: <strong>Free and open source · GPL-3.0</strong></p>
