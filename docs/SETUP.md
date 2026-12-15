@@ -174,8 +174,27 @@ Under **Software updates**, select **Check for updates**, then **Install update*
 | SIP 484 | Use a complete number in the selected dialling country or a valid international number. |
 | SIP 488 | Confirm PCMA or PCMU, matching RTP/SRTP security settings, and the device's reachable media address. |
 | Call rings but audio fails | Check the microphone, speaker, codec selection, VPN route and RTP firewall rules. |
+| Red disconnect warning | Open **WhatsApp accounts**. If the link was removed on the phone, pair the number again. Otherwise check the internet connection; WhatsSIP keeps reconnecting. |
+| Alert test e-mail fails | Check the SMTP server, port and connection type (TLS or STARTTLS), and use an app password if your provider requires one. |
+| Alert test does not ring | Register a SIP phone for a linked account and check that Do Not Disturb is off. |
 
 If a call fails, report the installed WhatsSIP version, SIP device model, whether you are using a LAN or VPN, the call direction, SIP error code, and which side can hear the other. Keep passwords and authentication data private.
+
+## 10. Disconnect alerts (optional)
+
+If a linked WhatsApp account disconnects, its calls cannot reach your phones. The Dashboard shows a red warning after two minutes. To be told even when you are not looking at the Dashboard:
+
+1. Open **Alerts**.
+2. Tick **Ring my phones**, **E-mail me**, or both.
+3. For e-mail, enter the address to send alerts to, the sender address, and your provider's SMTP server, port, connection type (**TLS** or **STARTTLS**), username and app password.
+4. Choose **Send an alert after** (10 minutes by default), enter your current admin password, and select **Save and test**.
+5. Check that the test e-mail arrives and that your phones ring showing **WhatsApp disconnected**.
+
+Each disconnection sends at most one ring and one e-mail, plus a second e-mail when the account connects again. See [Disconnect alerts](../README.md#disconnect-alerts) for details.
+
+## 11. System information and machine power
+
+**System** shows the machine's details, such as uptime, memory, storage and temperature. On Debian installations, **Machine power** can restart or shut down the whole machine: type `RESTART` or `SHUTDOWN` to confirm. This ends all calls. After a shutdown, the machine must be turned on again in person.
 
 [Return to the WhatsSIP README](../README.md) · [Report an issue](https://github.com/WhatsSIP/WhatsSIP/issues)
 

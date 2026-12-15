@@ -178,6 +178,8 @@ WhatsSIP is licensed under [GNU GPL version 3](LICENSE). Its dependencies retain
 - Use shared SIP credentials or configure dedicated credentials for a linked account.
 - Manage WhatsApp accounts and SIP registration from the dashboard. Protect dashboard sign-in with an admin password and optional authenticator MFA.
 - Back up and restore settings, credentials, and linked sessions with a passphrase-encrypted backup.
+- See a Dashboard warning when a linked WhatsApp account stays disconnected, and optionally ring your SIP phones or receive an encrypted e-mail alert.
+- Install verified updates automatically or from the Dashboard, view system information, and restart or shut down the machine from the Dashboard on Debian installations.
 
 ## Docker Compose development environment
 
@@ -230,9 +232,24 @@ Outgoing voice calls are experimental and enabled on new installations. The shar
 
 A shared SIP line can place a call when exactly one linked WhatsApp account uses it. If several linked accounts share the line, configure a dedicated SIP login for the account you want to call from. WhatsSIP uses WhatsApp voice calling for this route. Keep your normal phone service for emergency calls.
 
+## Disconnect alerts
+
+While a linked WhatsApp account is disconnected, its WhatsApp calls cannot ring your phones. After two minutes, the Dashboard shows a red warning that names the account and says whether WhatsSIP is reconnecting or the link was removed on the phone. A removed link stays in the warning until you pair that number again or remove that account.
+
+Under **Alerts**, you can also choose **Ring my phones**, **E-mail me**, or both. Both are off by default. Choose how long an account must stay disconnected before an alert is sent: 5, 10 (the default), 30 or 60 minutes. Each alert is sent once per disconnection.
+
+- **Ring my phones** rings the SIP phones for that account for 30 seconds, showing **WhatsApp disconnected** as the caller. If someone answers, WhatsSIP hangs up after two seconds; no audio is sent. Phones are not rung while Do Not Disturb applies.
+- **E-mail me** sends an e-mail when an account disconnects and another when it connects again. Enter the outgoing mail (SMTP) details from your e-mail provider. Choose **TLS** (usually port 465) or **STARTTLS** (usually port 587). Many providers, such as Gmail and Outlook, need an app password instead of your normal password. The connection is always encrypted and the mail server's certificate is checked; WhatsSIP never sends mail unencrypted. If the mail server is unavailable, WhatsSIP tries again every minute, up to five attempts in all.
+
+Save with your current admin password. **Save and test** sends a test e-mail and rings the first linked account whose SIP phone is registered, and reports each result separately. The SMTP password is stored in the encrypted settings database, included in encrypted backups, and never shown in the Dashboard.
+
+## System and machine power
+
+On Debian installations, **System** shows the host name, operating system, architecture, uptime, CPU load, memory, storage, temperature and network details. **Restart WhatsSIP** restarts only WhatsSIP. Under **Machine power**, type `SHUTDOWN` or `RESTART` to shut down or restart the whole machine. Both end all calls; after a shutdown, someone must turn the machine back on in person. Machine power controls are not offered in Docker, other containers or WSL.
+
 ## Dashboard backup and restore
 
-Open **Backup and restore** in the Dashboard over either HTTP or HTTPS. The backup file is encrypted in both modes. Use HTTPS over the network to encrypt the admin password and backup passphrase in transit. Download an encrypted backup using a separate passphrase of at least 16 characters. This includes linked WhatsApp sessions, admin and SIP credentials, MFA, global and per-account caller lists, call policies, HTTP access preference, and ports. The download is limited to 64 MiB. Host-specific installation settings, firewall rules, and TLS certificate files are maintained separately.
+Open **Backup and restore** in the Dashboard over either HTTP or HTTPS. The backup file is encrypted in both modes. Use HTTPS over the network to encrypt the admin password and backup passphrase in transit. Download an encrypted backup using a separate passphrase of at least 16 characters. This includes linked WhatsApp sessions, admin and SIP credentials, MFA, global and per-account caller lists, call policies, disconnect alert settings (including the SMTP password), HTTP access preference, and ports. The download is limited to 64 MiB. Host-specific installation settings, firewall rules, and TLS certificate files are maintained separately.
 
 To restore, choose the backup, enter its passphrase and your current admin password, and confirm replacement. The app checks the backup before scheduling a restart. Sign in with the admin password and MFA from the restored backup. Update any SIP clients and firewall rules if the restored ports differ. WhatsSIP keeps the prior database and caller lists in the protected state directory for rollback. On a different installation, pair again. Dedicated SIP logins stay inactive until you pair the same WhatsApp identity.
 
