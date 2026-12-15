@@ -41,7 +41,7 @@ If you are already logged in as root, omit `sudo` from the commands.
 Then run the installer:
 
 ```bash
-bash <(curl -fsSL https://install.whatssip.net)
+bash <(curl -fsSL https://install.ringmeow.com)
 ```
 
 [Download Ringmeow.deb](https://github.com/Ringmeow/Ringmeow/releases/latest/download/Ringmeow.deb) for Debian on 64-bit Intel and AMD PCs (amd64) and 64-bit Raspberry Pi OS (arm64).
@@ -50,7 +50,7 @@ bash <(curl -fsSL https://install.whatssip.net)
 sudo apt install ./Ringmeow.deb
 ```
 
-[Release notes, downloads and checksums](https://download.whatssip.net)
+[Release notes, downloads and checksums](https://download.ringmeow.com)
 
 ## Windows and Windows Server using WSL 2 (experimental — still in testing)
 
@@ -78,7 +78,7 @@ Users of Windows and Windows Server versions supporting WSL 2 can try the same D
 4. Inside Debian, run the official installer and choose Install/Upgrade:
 
    ```bash
-   bash <(curl -fsSL https://install.whatssip.net)
+   bash <(curl -fsSL https://install.ringmeow.com)
    ```
 
 5. Follow the installer prompts. UFW and Fail2Ban can be installed; leave Windows antivirus and firewall protection enabled. If enabling UFW, review its saved rules first and allow SSH only if needed. Run `sudo ufw enable` from the Debian console, then `sudo ufw status`. Automatic Debian security updates are optional; avoid unattended OS reboots until automatic WSL recovery has been tested.
@@ -111,7 +111,7 @@ Check `TcpTestSucceeded`. Do not disable antivirus or firewall protection to mak
 
 ## Web filtering for schools and organisations
 
-The official project addresses are [www.whatssip.net](https://www.whatssip.net) (website), [github.whatssip.net](https://github.whatssip.net) (public source repository), [install.whatssip.net](https://install.whatssip.net) (setup script) and [download.whatssip.net](https://download.whatssip.net) (release downloads).
+The official project addresses are [www.whatssip.net](https://www.whatssip.net) (website), [github.ringmeow.com](https://github.ringmeow.com) (public source repository), [install.ringmeow.com](https://install.ringmeow.com) (setup script) and [download.ringmeow.com](https://download.ringmeow.com) (release downloads).
 
 Administrators can restrict the installer and download subdomains separately. These are redirects, not access controls: direct GitHub repository, raw script and release asset URLs remain accessible unless separately restricted. Apply your organisation's software installation and network policies as appropriate.
 
@@ -134,7 +134,7 @@ Use **Software updates → Check for updates** in the Dashboard to compare the i
 
 Run the setup command in [Downloads](#downloads). The menu lets you install or upgrade, back up, restore, or uninstall Ringmeow.
 
-Quick setup verifies the release attestation before installing and cleans its own staging directory. The quick command leaves no script behind. For the individual commands below, save a copy with `curl -fsSLo install.sh https://install.whatssip.net`. Your saved copy and local packages are kept. Only pass a local file you have independently verified.
+Quick setup verifies the release attestation before installing and cleans its own staging directory. The quick command leaves no script behind. For the individual commands below, save a copy with `curl -fsSLo install.sh https://install.ringmeow.com`. Your saved copy and local packages are kept. Only pass a local file you have independently verified.
 
 | Task | Command |
 | --- | --- |

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Publish install.sh from the main commit being built ($GITHUB_SHA) to the live
-# installer branch served at install.whatssip.net.
+# installer branch served at install.ringmeow.com.
 #
 # The live branch is replaced only when it holds exactly what an earlier
 # publication put there: one install.sh, byte-identical to that file in the
