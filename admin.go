@@ -288,10 +288,14 @@ func (p *pairing) pair(qrContext context.Context, cancel context.CancelFunc) {
 	}
 }
 
+// latestWhatsAppVersion asks WhatsApp for the current linked-device version.
+// Tests replace it so they never reach WhatsApp's servers.
+var latestWhatsAppVersion = whatsmeow.GetLatestVersion
+
 func refreshWhatsAppVersion(parent context.Context) {
 	ctx, cancel := context.WithTimeout(parent, 8*time.Second)
 	defer cancel()
-	current, err := whatsmeow.GetLatestVersion(ctx, nil)
+	current, err := latestWhatsAppVersion(ctx, nil)
 	if err != nil || current == nil || current.IsZero() {
 		log.Print("Could not refresh the WhatsApp linked-device version.")
 		return
