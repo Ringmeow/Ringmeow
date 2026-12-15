@@ -860,6 +860,10 @@ jobs:
 
           The Dashboard now shows a red warning when a linked WhatsApp account has been disconnected for two minutes or more. Under **Alerts**, you can also choose to ring your SIP phones or receive an e-mail when an account stays disconnected. Both are off by default. E-mail alerts always use an encrypted connection; use an app password from your mail provider.
 
+          ### Security and reliability fixes
+
+          Machine shutdown and restart requests from the Dashboard are now checked more strictly and can never be acted on after a restart. Alert calls end at once if a phone answers with an unexpected media address. A WhatsApp link removed on the phone now stays visible as a warning until the number is paired again. Failed alert e-mails are retried, and **Save and test** reports e-mail and ringing separately. The live setup script is only replaced after it is verified against the release it came from.
+
           ### Experimental outgoing WhatsApp calls
 
           New installations enable outgoing calls and start with the shared line off. Existing settings are preserved. Review **Outgoing WhatsApp calls** and configure either a dedicated account or the shared line. Register an approved SIP phone or PBX, then dial through the WhatsSIP line. Select your dialling country to dial full national numbers. International numbers starting with `+` or `00` also work. A physical SIP phone to WhatsApp call is still pending validation.
