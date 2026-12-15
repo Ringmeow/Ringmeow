@@ -33,7 +33,7 @@
     <a href="#system"><span aria-hidden="true">⚙</span> System</a>
     {{if .CanScheduleUpdates}}<a href="#help"><span aria-hidden="true">?</span> Help</a>{{end}}
     <a href="#about"><span aria-hidden="true">ⓘ</span> About</a>
-  </nav><footer class="detail sidebar-footer"><span>Ringmeow v{{.Version}}</span><span>© Ringmeow.net</span></footer></aside>
+  </nav><footer class="detail sidebar-footer"><span>Ringmeow v{{.Version}}</span><span>© Ringmeow.com</span></footer></aside>
   {{end}}
   <main class="wrapper dashboard-main" id="overview" data-initial-view="{{.InitialView}}">
     {{if .PasswordChanged}}
@@ -192,7 +192,7 @@
     <section class="panel settings-view" id="about" data-dashboard-view="about" data-title="About Ringmeow" data-description="">
       <img class="brand-image" src="/whatssip-logo.svg" alt="Ringmeow" width="420" height="112">
       <p>Ringmeow version: <strong>{{.Version}}</strong></p>
-      <p>Copyright: <strong>© Ringmeow.net</strong></p>
+      <p>Copyright: <strong>© Ringmeow.com</strong></p>
       <p>Licence: <strong>Free and open source · GPL-3.0</strong></p>
     </section>
     <section class="panel settings-view" id="callers" data-dashboard-view="callers" data-title="Call forwarding" data-description="Choose who can ring your phones.">
@@ -734,7 +734,7 @@
     </details>
     {{end}}
     {{end}}
-    {{if or .PasswordChanged .NextAddress}}<footer class="detail copyright">© Ringmeow.net</footer>{{end}}
+    {{if or .PasswordChanged .NextAddress}}<footer class="detail copyright">© Ringmeow.com</footer>{{end}}
   </main>
 </body>
 </html>

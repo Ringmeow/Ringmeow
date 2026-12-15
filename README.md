@@ -169,7 +169,7 @@ Ringmeow forwards call audio and caller ID to the SIP device you configure. Use 
 
 ## License
 
-© Ringmeow.net
+© Ringmeow.com
 
 Ringmeow is licensed under [GNU GPL version 3](LICENSE). Its dependencies retain their own licenses. The Personal build includes the GPL-3.0 dependency `github.com/polymorfa/libsignal-protocol-go`.
 

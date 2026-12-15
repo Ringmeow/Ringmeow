@@ -206,7 +206,7 @@ jobs:
           service_pid=$!
           curl --retry 12 --retry-connrefused --retry-delay 1 -fsSL http://127.0.0.1:8443/ -o /tmp/whatssip.html || { cat /tmp/whatssip.log; exit 1; }
           grep -qi 'create the admin password' /tmp/whatssip.html
-          grep -Fq '© Ringmeow.net' /tmp/whatssip.html
+          grep -Fq '© Ringmeow.com' /tmp/whatssip.html
           curl -fsS http://127.0.0.1:8443/whatssip-logo.svg | cmp - admin_assets/whatssip-logo.svg
           python3 - <<'PY'
           from pathlib import Path
@@ -453,7 +453,7 @@ jobs:
           package_version = subprocess.check_output(["dpkg-query", "-W", "-f=${Version}", "whatssip"]).strip()
           import html
           assert "Ringmeow v" + package_version.decode() in html.unescape(page.decode())
-          assert page.count("© Ringmeow.net".encode()) == 2
+          assert page.count("© Ringmeow.com".encode()) == 2
           assert b"Upgrade from file" in page
           assert b"Check for updates" in page
           assert f"SIP server {status['adminLan']}:{status['sipPort']}".encode() in page
