@@ -813,15 +813,15 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+    outputs:
+      tag: ${{ steps.publish.outputs.tag }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: signed-package
           path: dist
       - name: Publish the tested package
+        id: publish
         run: |
           set -euo pipefail
           (cd dist && printf '%s  WhatsSIP.deb\n' "$(cat WhatsSIP.deb.sha256)" | sha256sum -c -)
@@ -906,10 +906,27 @@ jobs:
             --notes-file release-notes.md dist/WhatsSIP.deb dist/WhatsSIP.deb.sha256 dist/WhatsSIP.deb.sigstore.json
           gh release download "$tag" -D downloaded
           diff -qr dist downloaded
-          rm -rf downloaded
-          # Ready-made archives for Upgrade from file, from recent releases.
-          .github/scripts/offline-archives.sh "$tag"
           gh release edit "$tag" --draft=false --latest
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  offline-archives:
+    # Ready-made archives for Upgrade from file. A separate job, so a problem
+    # here shows as a failure without holding back the release or installer.
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish
+    needs: publish
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.publish.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Attach verified offline upgrade archives
+        run: .github/scripts/offline-archives.sh "$TAG"
 
   publish-installer:
     if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish

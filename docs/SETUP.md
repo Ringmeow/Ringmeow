@@ -70,7 +70,7 @@ For a VPN connection, enter the source IP address WhatsSIP sees for the SIP devi
 
 WhatsSIP displays its SIP server address and port in the registration card. This is the address your SIP phone connects to.
 
-To tell your devices apart, open **Friendly name** under a device in **Configured SIP devices**, enter a name such as `Kitchen phone`, and save. Names are private Dashboard labels, are saved in encrypted backups, and do not change which devices are approved.
+To tell your devices apart, select **✎ Rename** under a device in **Configured SIP devices**, enter a name such as `Kitchen phone`, and save. Names are private Dashboard labels, are saved in encrypted backups, and do not change which devices are approved.
 
 ## 4. Link your WhatsApp account
 
@@ -80,7 +80,7 @@ To tell your devices apart, open **Friendly name** under a device in **Configure
 
 You can add more WhatsApp accounts using **Add WhatsApp account**.
 
-A linked WhatsApp account can be given a friendly name under **WhatsApp accounts → Friendly name**. Names are private dashboard labels, saved in encrypted backups, and do not affect credentials or the WhatsApp profile.
+A linked WhatsApp account can be given a friendly name with **✎ Rename** under the account in **WhatsApp accounts**. Names are private dashboard labels, saved in encrypted backups, and do not affect credentials or the WhatsApp profile.
 
 ## 5. Choose SIP credentials
 
