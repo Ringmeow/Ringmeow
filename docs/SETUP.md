@@ -70,7 +70,7 @@ For a VPN connection, enter the source IP address WhatsSIP sees for the SIP devi
 
 WhatsSIP displays its SIP server address and port in the registration card. This is the address your SIP phone connects to.
 
-To tell your devices apart, select **✎ Rename** under a device in **Configured SIP devices**, enter a name such as `Kitchen phone`, and save. Names are private Dashboard labels, are saved in encrypted backups, and do not change which devices are approved.
+To tell your devices apart, select **✎ Rename** under a phone in **Phones → Your phones**, enter a name such as `Kitchen phone`, and save. Names are private Dashboard labels, are saved in encrypted backups, and do not change which devices are approved.
 
 ## 4. Link your WhatsApp account
 
@@ -86,12 +86,12 @@ A linked WhatsApp account can be given a friendly name with **✎ Rename** under
 
 Choose one of these options.
 
-- **Shared line** — disabled by default on fresh installations. Enable it under **SIP devices** before registering a shared phone. Then under **Passwords → SIP credentials**, set a SIP username and password. The shared line uses the primary SIP device address from step 3.
+- **Shared line** — disabled by default on fresh installations. Enable it under **Phones** before registering a shared phone. Then under **Passwords → SIP credentials**, set a SIP username and password. The shared line uses the primary SIP device address from step 3.
 - **Dedicated line** — under the linked WhatsApp account, open **SIP settings**. Choose the SIP device address, enter a unique SIP username and password, and save the dedicated credentials using your admin password.
 
 Use the matching SIP credentials on your phone. Dedicated SIP credentials allow each linked WhatsApp account to have its own registration and route.
 
-The **SIP devices** page also lets you disable the shared SIP extension. Dedicated SIP accounts keep working; re-enable the shared line and register it again if needed.
+The **Phones** page also lets you disable the shared SIP extension. Dedicated SIP accounts keep working; re-enable the shared line and register it again if needed.
 
 ## 6. Configure a desk phone or softphone
 
@@ -146,7 +146,7 @@ Add a SIP account with the same credentials. If automatic configuration fails, e
 
 For TLS, first select TLS in the WhatsSIP Dashboard under **Connection and ports**, configure the SIP device for TLS and SRTP, and configure trust for the SIP server certificate. TLS uses SHA-256 Digest, while Debian UDP uses MD5 Digest by default for legacy SIP device compatibility.
 
-Save the account and wait for **Registered** on the WhatsSIP Dashboard.
+Save the account and wait for the phone to show **Online** on the WhatsSIP Dashboard. Then press **Ring my phones** to check that it rings; the call shows **WhatsSIP test** and stops after 20 seconds. Open **Phone settings** under a phone to see and copy the exact server, port and username to enter.
 
 ## 7. Allow incoming calls
 
@@ -204,7 +204,7 @@ Each disconnection sends at most one ring and one e-mail, plus a second e-mail w
 
 ### Docker installations (advanced)
 
-On a Docker host with the managed WhatsSIP firewall helper installed, the **SIP devices** page also accepts additional private IPv4 addresses. Assign each additional device its own dedicated SIP login under **WhatsApp accounts → SIP settings**. The host's SIP listening IP stays fixed; device settings and approved firewall peers are restored from the encrypted backup.
+On a Docker host with the managed WhatsSIP firewall helper installed, the **Phones** page also accepts additional private IPv4 addresses. Assign each additional device its own dedicated SIP login under **WhatsApp accounts → SIP settings**. The host's SIP listening IP stays fixed; device settings and approved firewall peers are restored from the encrypted backup.
 
 This feature requires the matching host-side helper (`installers/docker/firewall.py`) and its restricted Unix socket, exposed to the unprivileged container. Enable `WHATSSIP_SIP_FIREWALL_DEVICES=1` only after upgrading that helper. A Docker installation without the helper continues to use its host-managed approved IP and firewall configuration. Do not expose SIP or the helper socket publicly.
 

@@ -75,7 +75,7 @@ func TestRingForAlertCallsTheRegisteredPhone(t *testing.T) {
 	// Unanswered: the phone rings until the alert gives up.
 	answer <- false
 	// The chosen ring length ends the call.
-	if err := ringForAlert(ctx, bridgePhone, dialogs, route, 2*time.Second); err != nil {
+	if err := ringForAlert(ctx, bridgePhone, dialogs, route, 2*time.Second, alertCallerName); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -92,7 +92,7 @@ func TestRingForAlertCallsTheRegisteredPhone(t *testing.T) {
 
 	// Answered: WhatsSIP hangs up by itself after about two seconds.
 	answer <- true
-	if err := ringForAlert(ctx, bridgePhone, dialogs, route, 30*time.Second); err != nil {
+	if err := ringForAlert(ctx, bridgePhone, dialogs, route, 30*time.Second, alertCallerName); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -138,7 +138,7 @@ func TestRingForAlertCallsTheRegisteredPhone(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := ringForAlert(ctx, bridgePhone, dialogs, registered(peer, roguePort), 30*time.Second); !errors.Is(err, errUnexpectedMedia) {
+	if err := ringForAlert(ctx, bridgePhone, dialogs, registered(peer, roguePort), 30*time.Second, alertCallerName); !errors.Is(err, errUnexpectedMedia) {
 		t.Fatalf("foreign media answer: %v", err)
 	}
 	select {
@@ -157,7 +157,7 @@ func TestRingForAlertCallsTheRegisteredPhone(t *testing.T) {
 	silent := registered(peer, udpPort(t))
 	quick, stopQuick := context.WithTimeout(t.Context(), 2*time.Second)
 	defer stopQuick()
-	if err := ringForAlert(quick, bridgePhone, dialogs, silent, 30*time.Second); err == nil {
+	if err := ringForAlert(quick, bridgePhone, dialogs, silent, 30*time.Second, alertCallerName); err == nil {
 		t.Fatal("a phone that never responded counted as rung")
 	}
 }

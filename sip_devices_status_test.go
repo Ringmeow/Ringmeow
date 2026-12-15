@@ -27,7 +27,7 @@ func TestSIPDeviceStatusesShowsAllConfiguredDevices(t *testing.T) {
 	if err := dashboardTemplate.Execute(&buf, dashboardView{SIPAddress: "192.168.50.5:5060", SIPDeviceStatuses: rows}); err != nil {
 		t.Fatal(err)
 	}
-	for _, part := range []string{"Configured SIP devices", "192.168.50.10", "192.168.50.20", "192.168.50.30", "Extension 6001", "Extension 6002", "Extension 6003", "No SIP extension assigned", "Docker configuration"} {
+	for _, part := range []string{"Your phones", "192.168.50.10", "192.168.50.20", "192.168.50.30", "Number 6001", "Number 6002", "Number 6003", "No SIP extension assigned", "Docker configuration"} {
 		if !strings.Contains(buf.String(), part) {
 			t.Fatalf("missing device detail %q", part)
 		}
@@ -52,7 +52,7 @@ func TestSIPDeviceNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	html := buf.String()
-	for _, part := range []string{"<strong>Kitchen phone</strong><p class=\"detail\">192.168.50.20 · Additional SIP device", "<strong>192.168.50.10</strong>", `action="/sip-device-name"`, `name="device" value="192.168.50.20"`, ">Kitchen phone (192.168.50.20)</option>", "Default device (192.168.50.10)"} {
+	for _, part := range []string{"<strong>Kitchen phone</strong><p class=\"detail\">192.168.50.20 · Additional phone", "<strong>192.168.50.10</strong>", `action="/sip-device-name"`, `name="device" value="192.168.50.20"`, ">Kitchen phone (192.168.50.20)</option>", "Default device (192.168.50.10)"} {
 		if !strings.Contains(html, part) {
 			t.Errorf("missing %q", part)
 		}
@@ -101,9 +101,9 @@ func TestOverviewShowsSIPDeviceNames(t *testing.T) {
 	for _, part := range []string{
 		`data-overview-sip-device="192.168.50.10"><span class="overview-avatar sip-avatar" aria-hidden="true">☎</span><div class="overview-row-details"><strong>Office PBX</strong><p class="detail">192.168.50.10 · <span data-overview-sip-extensions>6001</span>`,
 		`<strong>Kitchen phone</strong><p class="detail">192.168.50.20 · <span data-overview-sip-extensions>6002</span>`,
-		`data-overview-sip-device-state data-state="Registered" title="Registered">Registered</span>`,
-		`data-sip-device-state data-state="Waiting for registration" title="Waiting for registration">Waiting</span>`,
-		`<span id="registered-sip-users" data-device-count="2">1 of 2 devices registered</span>`,
+		`data-overview-sip-device-state data-state="Registered" title="Registered">Online</span>`,
+		`data-sip-device-state data-state="Waiting for registration" title="Waiting for registration">Offline</span>`,
+		`<span id="registered-sip-users" data-device-count="2">1 of 2 phones online</span>`,
 		`<span class="account-sip-device">· Kitchen phone</span>`,
 		`<span class="account-sip-device">· Office PBX</span>`,
 	} {

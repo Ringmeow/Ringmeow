@@ -25,10 +25,10 @@ const accounts = new Map(Array.from(document.querySelectorAll("[data-account]"),
 ]));
 
 // Badges show a short form; keep this in step with badgeText in Go.
-const badgeText = {"Waiting for registration": "Waiting", "No SIP extension assigned": "Not assigned"};
+const badgeText = {"Registered": "Online", "Waiting for registration": "Offline", "No SIP extension assigned": "No number"};
 
 function showState(element, value) {
-  const badge = element.classList.contains("overview-badge");
+  const badge = element.classList.contains("overview-badge") || "short" in element.dataset;
   element.textContent = badge && badgeText[value] ? badgeText[value] : value;
   if (badge) element.title = value;
   element.dataset.state = value;
@@ -58,7 +58,7 @@ async function refreshStatus() {
       if (sipUsers) {
         const devices = status.SIPDevices || [];
         const registered = devices.filter(device => device.State === "Registered").length;
-        sipUsers.textContent = devices.length ? registered + " of " + devices.length + (devices.length === 1 ? " device" : " devices") + " registered" : status.RegisteredSIPUsers;
+        sipUsers.textContent = devices.length ? registered + " of " + devices.length + (devices.length === 1 ? " phone" : " phones") + " online" : status.RegisteredSIPUsers;
         sipUsers.hidden = !sipUsers.textContent;
       }
       for (const device of status.SIPDevices || []) {
@@ -74,7 +74,7 @@ async function refreshStatus() {
         const list = row.querySelector("[data-sip-extensions]");
         const rows = (device.Extensions || []).map(extension => {
           const item = document.createElement("li");
-          item.textContent = "Extension " + extension.User + " · " + extension.State;
+          item.textContent = "Number " + extension.User + " · " + (badgeText[extension.State] || extension.State);
           return item;
         });
         if (!rows.length) {
@@ -84,6 +84,7 @@ async function refreshStatus() {
         }
         list.replaceChildren(...rows);
       }
+      showHealth(status);
       if (linkWarning && linkWarningList) {
         const offline = status.Accounts.filter(account => account.LinkWarning);
         linkWarningList.replaceChildren(...offline.map(account => {
@@ -350,7 +351,7 @@ const steps = [
   ["outgoing", "Choose a dialling country", "Select your country and save below to dial national numbers, such as 07… for UK mobiles. If you skip this without selecting a country, use international numbers starting with + or 00. You can change this later in Outgoing calls."],
   ["sip-setup", "Connect a SIP device", "Follow the steps below to register a phone. Choose Skip for now to set it up later."],
   ["pairing", "Link WhatsApp", "Choose Pair WhatsApp, then scan the QR code from Linked devices on your phone. You can cancel pairing or leave this for later."],
-  ["finish", "Finish setup", "Check linked accounts and SIP registration on the Dashboard. You can reopen this guide at any time under Help."]
+  ["finish", "Finish setup", "The Dashboard shows whether everything is working. Press Ring my phones there to check your phones ring. You can reopen this guide at any time under Help."]
 ];
 let step = guide ? steps.findIndex(([key]) => key === sessionStorage.getItem(guideKey)) : -1;
 function renderGuide(page) {
@@ -555,4 +556,71 @@ for (const fields of document.querySelectorAll("[data-alert-reveal]")) {
   const update = () => { fields.hidden = !box.checked; };
   box.addEventListener("change", update);
   update();
+}
+
+// Overview headline: what stops calls from reaching the phones. Keep the
+// wording in step with healthItems in dashboard_health.go.
+function showHealth(status) {
+  const health = document.getElementById("health");
+  if (!health) return;
+  const list = document.getElementById("health-list");
+  const items = [];
+  if (!status.LinkedAccounts) items.push(["Link your WhatsApp account.", "#pairing"]);
+  for (const account of status.Accounts) {
+    if (account.LinkWarning && !account.Hidden) items.push([(account.FriendlyName || "WhatsApp account " + account.Number) + " is disconnected from WhatsApp.", "#pairing"]);
+  }
+  const devices = status.SIPDevices || [];
+  if (health.dataset.sip && !devices.length) items.push(["Set up a phone.", "#sip-setup"]);
+  for (const device of devices) {
+    const name = device.Name || device.IP;
+    if (device.State === "Registered") continue;
+    if (device.State === "No SIP extension assigned") items.push([name + " has no number assigned.", "#pairing"]);
+    else if (device.State === "Disabled") items.push([name + " is on a line that is turned off.", "#sip-setup"]);
+    else items.push([name + " is offline. Check the phone's settings.", "#sip-setup"]);
+  }
+  const rows = Array.from(list.querySelectorAll("li[data-static]"));
+  for (const [text, link] of items) {
+    const item = document.createElement("li");
+    const anchor = document.createElement("a");
+    anchor.href = link;
+    anchor.textContent = text + " ";
+    const arrow = document.createElement("span");
+    arrow.setAttribute("aria-hidden", "true");
+    arrow.textContent = "›";
+    anchor.append(arrow);
+    item.append(anchor);
+    rows.push(item);
+  }
+  list.replaceChildren(...rows);
+  list.hidden = !rows.length;
+  health.dataset.state = rows.length ? "attention" : "ok";
+  health.querySelector(".health-icon").textContent = rows.length ? "!" : "✓";
+  document.getElementById("health-title").textContent = !rows.length ? "Everything is working" : rows.length === 1 ? "1 thing needs attention" : rows.length + " things need attention";
+  document.getElementById("health-detail").textContent = rows.length ? "Fix these so WhatsApp calls can ring your phones." : "WhatsApp calls will ring your phones.";
+  // The setup checklist ticks itself as steps are done.
+  const step = name => document.querySelector('[data-guide-step="' + name + '"]');
+  if (step("pair")) step("pair").classList.toggle("done", status.LinkedAccounts > 0);
+  if (step("phone")) step("phone").classList.toggle("done", devices.some(device => device.State === "Registered"));
+}
+
+// Copy buttons next to the values a phone needs.
+if (navigator.clipboard) {
+  for (const value of document.querySelectorAll(".copy-value")) {
+    if (!value.textContent.trim()) continue;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "logout copy-button";
+    button.textContent = "Copy";
+    button.setAttribute("aria-label", "Copy " + value.textContent.trim());
+    button.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(value.textContent.trim());
+        button.textContent = "Copied";
+      } catch {
+        button.textContent = "Select and copy";
+      }
+      setTimeout(() => { button.textContent = "Copy"; }, 2000);
+    });
+    value.after(button);
+  }
 }

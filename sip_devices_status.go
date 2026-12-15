@@ -78,10 +78,12 @@ func (p *adminPasswords) sipDeviceStatuses(shared *registrar) []sipDeviceStatus 
 // keeps the same mapping.
 func badgeText(state string) string {
 	switch state {
+	case "Registered":
+		return "Online"
 	case "Waiting for registration":
-		return "Waiting"
+		return "Offline"
 	case "No SIP extension assigned":
-		return "Not assigned"
+		return "No number"
 	}
 	return state
 }
@@ -99,9 +101,9 @@ func sipDeviceSummary(devices []sipDeviceStatus, registeredUsers string) string 
 			registered++
 		}
 	}
-	noun := "devices"
+	noun := "phones"
 	if len(devices) == 1 {
-		noun = "device"
+		noun = "phone"
 	}
-	return fmt.Sprintf("%d of %d %s registered", registered, len(devices), noun)
+	return fmt.Sprintf("%d of %d %s online", registered, len(devices), noun)
 }

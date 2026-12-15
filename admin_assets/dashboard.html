@@ -24,7 +24,7 @@
     <a href="#dnd-all"><span aria-hidden="true">◷</span> Do Not Disturb</a>
     <a href="#alerts"><span aria-hidden="true">✉</span> Alerts</a>
     <div class="nav-label">Settings</div>
-    {{if .SIPAddress}}<a href="#sip-setup"><span aria-hidden="true">▣</span> SIP devices</a>{{end}}
+    {{if .SIPAddress}}<a href="#sip-setup"><span aria-hidden="true">▣</span> Phones</a>{{end}}
     <a href="#passwords"><span aria-hidden="true">⚿</span> Passwords</a>
     <a href="#connection"><span aria-hidden="true">⚙</span> Connection &amp; ports</a>
     {{if .CanBackup}}<a href="#updates"><span aria-hidden="true">↻</span> Software updates</a>
@@ -78,31 +78,42 @@
       <a href="#pairing">Check WhatsApp accounts <span aria-hidden="true">›</span></a>
     </div>
     <div id="dashboard-overview" data-dashboard-view="overview" data-title="WhatsSIP dashboard" data-description="Everything you need to manage your WhatsApp calls.">
+      {{$health := healthItems .}}
+      <section class="panel overview-panel health" id="health" aria-live="polite" data-sip="{{if .SIPAddress}}yes{{end}}" data-state="{{if $health}}attention{{else}}ok{{end}}">
+        <div class="health-head">
+          <span class="health-icon" aria-hidden="true">{{if $health}}!{{else}}✓{{end}}</span>
+          <div><h2 id="health-title">{{if not $health}}Everything is working{{else if eq (len $health) 1}}1 thing needs attention{{else}}{{len $health}} things need attention{{end}}</h2>
+          <p class="detail" id="health-detail">{{if $health}}Fix these so WhatsApp calls can ring your phones.{{else}}WhatsApp calls will ring your phones.{{end}}</p></div>
+          {{if .SIPDeviceStatuses}}<form action="/test-ring" method="post" class="health-test"><input type="hidden" name="token" value="{{.FormToken}}"><button title="Rings each connected phone for 20 seconds, showing WhatsSIP test">☎ Ring my phones</button></form>{{end}}
+        </div>
+        <ul id="health-list"{{if not $health}} hidden{{end}}>{{range $health}}<li{{if .Static}} data-static{{end}}><a href="{{.Link}}">{{.Text}} <span aria-hidden="true">›</span></a></li>{{end}}</ul>
+      </section>
       {{if .GuidePending}}
       <details class="panel overview-panel" id="guide-reminder" open>
         <summary>Finish setting up WhatsSIP</summary>
         <button type="button" id="guide-start" hidden>Open setup guide</button>
         <button type="button" class="logout" id="guide-dismiss">Dismiss reminder</button>
         <p role="alert" id="dismiss-error" hidden>Could not save this change. Try again.</p>
-        <ol>
-          <li><a href="/mfa">Set up two-step verification</a> and save the recovery codes.</li>
-          <li><a href="#connection">Check your server address and ports</a>. Reserve this address in your router or set a static address.</li>
-          <li><a href="#pairing">Pair WhatsApp</a>. Create a dedicated SIP account or enable the shared line under SIP devices.</li>
-          <li><a href="#sip-setup">Configure your SIP phone or PBX</a> and check registration. Review outgoing calls and choose your dialling country for national numbers.</li>
+        <ol class="guide-steps">
+          <li data-guide-step="mfa"{{if .MFAEnabled}} class="done"{{end}}><a href="/mfa">Set up two-step verification</a> and save the recovery codes.</li>
+          <li data-guide-step="address"><a href="#connection">Check your server address and ports</a>. Reserve this address in your router or set a static address.</li>
+          <li data-guide-step="pair"{{if linkedAccountCount .Accounts}} class="done"{{end}}><a href="#pairing">Pair WhatsApp</a>. Create a dedicated SIP account or enable the shared line under Phones.</li>
+          <li data-guide-step="phone"{{if anyRegistered .SIPDeviceStatuses}} class="done"{{end}}><a href="#sip-setup">Connect your phone or PBX</a> and wait for it to show <strong>Online</strong>. Review outgoing calls and choose your dialling country for national numbers.</li>
+          <li data-guide-step="test">Press <strong>Ring my phones</strong> above to check that your phones ring, then make a WhatsApp call to be sure.</li>
         </ol>
-        <p>{{if linkedAccountCount .Accounts}}Check the registration below and make a test call to confirm setup.{{else}}Your linked accounts and SIP registration will appear below.{{end}}</p>
+        <p>{{if linkedAccountCount .Accounts}}Each step ticks itself when it is done.{{else}}Your linked accounts and phones will appear below.{{end}}</p>
       </details>
       {{end}}
       <div class="status-grid" aria-live="polite">
         <section class="status-card"><h2>WhatsApp <span aria-hidden="true">◉</span></h2><p id="wa-status" class="state" data-state="{{.Status.WhatsApp}}">{{.Status.WhatsApp}}</p><span id="overview-linked-count">{{linkedAccountCount .Accounts}}{{if eq (linkedAccountCount .Accounts) 1}} linked account{{else}} linked accounts{{end}}</span><a class="status-link" href="#pairing">Manage accounts <span aria-hidden="true">›</span></a></section>
-        <section class="status-card"><h2>SIP phones <span aria-hidden="true">☎</span></h2><p id="sip-status" class="state" data-state="{{.Status.SIP}}">{{.Status.SIP}}</p><span id="registered-sip-users" data-device-count="{{len .SIPDeviceStatuses}}"{{if not (sipDeviceSummary .SIPDeviceStatuses .Status.RegisteredSIPUsers)}} hidden{{end}}>{{sipDeviceSummary .SIPDeviceStatuses .Status.RegisteredSIPUsers}}</span>{{if .SIPAddress}}<div class="sip-card-server">SIP server {{if .SIPNetworkAddress}}{{.SIPNetworkAddress}}{{else}}{{.SIPAddress}}{{end}}</div>{{end}}{{if .SIPMode}}<div>{{.SIPMode}}{{if .SIPNetworkAddress}} · Network setup required{{end}}</div>{{end}}{{if .SIPAddress}}<a class="status-link" href="#sip-setup">Manage SIP devices <span aria-hidden="true">›</span></a>{{end}}</section>
+        <section class="status-card"><h2>Phones <span aria-hidden="true">☎</span></h2><p id="sip-status" class="state" data-state="{{.Status.SIP}}" data-short title="{{.Status.SIP}}">{{badgeText .Status.SIP}}</p><span id="registered-sip-users" data-device-count="{{len .SIPDeviceStatuses}}"{{if not (sipDeviceSummary .SIPDeviceStatuses .Status.RegisteredSIPUsers)}} hidden{{end}}>{{sipDeviceSummary .SIPDeviceStatuses .Status.RegisteredSIPUsers}}</span>{{if .SIPAddress}}<div class="sip-card-server">SIP server {{if .SIPNetworkAddress}}{{.SIPNetworkAddress}}{{else}}{{.SIPAddress}}{{end}}</div>{{end}}{{if .SIPMode}}<div>{{.SIPMode}}{{if .SIPNetworkAddress}} · Network setup required{{end}}</div>{{end}}{{if .SIPAddress}}<a class="status-link" href="#sip-setup">Manage phones <span aria-hidden="true">›</span></a>{{end}}</section>
         <section class="status-card"><h2>Call forwarding <span aria-hidden="true">↗</span></h2><p class="count">{{if or .AllowListWarning .BlockWarning}}Needs attention{{else if .AllowAll}}Allow all{{else}}Allow list only{{end}}</p><span>{{if or .AllowListWarning .BlockWarning}}Caller list needs attention{{else if .AllowAll}}{{len .Blocked}} blocked{{else}}{{len .Callers}} allowed{{end}}</span><a class="status-link" href="#callers">Manage call forwarding <span aria-hidden="true">›</span></a></section>
       </div>
       <div class="overview-columns">
         <section class="panel overview-panel"><div class="section-head"><div><h2>Accounts and devices</h2><p>See what's ready to receive calls.</p></div><a class="button logout" href="#pairing">Manage</a></div>
           {{range .Accounts}}<div class="overview-row" data-overview-account="{{.Number}}"{{if .Hidden}} hidden{{end}}><span class="overview-avatar" aria-hidden="true">☎</span><div class="overview-row-details"><strong class="overview-account-title">{{if .FriendlyName}}{{.FriendlyName}}{{else}}WhatsApp account {{.Number}}{{end}}</strong><p class="detail overview-account-name">{{.Name}}</p></div><span class="overview-badge overview-account-state" data-state="{{.WhatsApp}}">{{.WhatsApp}}</span></div>{{else}}<p class="detail">No linked WhatsApp accounts.</p>{{end}}
           {{range .SIPDeviceStatuses}}<div class="overview-row" data-overview-sip-device="{{.IP}}"><span class="overview-avatar sip-avatar" aria-hidden="true">☎</span><div class="overview-row-details"><strong>{{if .Name}}{{.Name}}{{else}}{{.IP}}{{end}}</strong><p class="detail">{{if .Name}}{{.IP}} · {{end}}<span data-overview-sip-extensions>{{range $i, $e := .Extensions}}{{if $i}}, {{end}}{{$e.User}}{{else}}No extension assigned{{end}}</span></p></div><span class="overview-badge" data-overview-sip-device-state data-state="{{.State}}" title="{{.State}}">{{badgeText .State}}</span></div>{{end}}
-          {{if not .SIPDeviceStatuses}}<div class="overview-row"><span class="overview-avatar sip-avatar" aria-hidden="true">☎</span><div class="overview-row-details"><strong>No SIP devices configured</strong>{{if .SIPAddress}}<p class="detail"><a href="#sip-setup">Set up a SIP phone</a></p>{{end}}</div></div>{{end}}
+          {{if not .SIPDeviceStatuses}}<div class="overview-row"><span class="overview-avatar sip-avatar" aria-hidden="true">☎</span><div class="overview-row-details"><strong>No phones set up yet</strong>{{if .SIPAddress}}<p class="detail"><a href="#sip-setup">Set up a phone</a></p>{{end}}</div></div>{{end}}
         </section>
         <section class="panel overview-panel"><div class="section-head"><div><h2>Call forwarding</h2><p>Choose who can ring your phones.</p></div><a class="button logout" href="#callers">Manage</a></div>
           <div class="overview-row"><div class="overview-row-details"><strong>{{if or .AllowListWarning .BlockWarning}}Call forwarding needs attention{{else if .AllowAll}}Allow all except blocked callers{{else}}Allow list only{{end}}</strong><p class="detail">{{if or .AllowListWarning .BlockWarning}}Correct the saved caller lists to resume forwarding.{{else if .AllowAll}}Anyone can ring unless blocked.{{else}}Only approved callers can ring your SIP phones.{{end}}</p></div><span class="overview-badge gold">{{if .AllowAll}}{{len .Blocked}} blocked{{else}}{{len .Callers}} allowed{{end}}</span></div>
@@ -112,7 +123,7 @@
       <section class="panel overview-panel overview-quick"><div class="section-head"><div><h2>What would you like to do?</h2><p class="detail">Go straight to the settings you need.</p></div><a class="setup-guide-link" href="https://github.com/WhatsSIP/WhatsSIP/blob/main/docs/SETUP.md#6-configure-a-desk-phone-or-softphone" target="_blank" rel="noopener noreferrer">SIP device setup guide ↗</a></div><div class="overview-quick-grid">
         <a href="#add-caller"><span aria-hidden="true" class="quick-icon">＋</span><span><strong>Add a caller</strong><small>Allow someone to ring</small></span><b aria-hidden="true">›</b></a>
         <a href="#pairing"><span aria-hidden="true" class="quick-icon">◉</span><span><strong>Link WhatsApp</strong><small>Manage your accounts</small></span><b aria-hidden="true">›</b></a>
-        {{if .SIPAddress}}<a href="#sip-setup"><span aria-hidden="true" class="quick-icon">☎</span><span><strong>Set up a SIP phone</strong><small>Connect a phone or PBX</small></span><b aria-hidden="true">›</b></a>{{end}}
+        {{if .SIPAddress}}<a href="#sip-setup"><span aria-hidden="true" class="quick-icon">☎</span><span><strong>Set up a phone</strong><small>Desk phone, FRITZ!Box, PBX or app</small></span><b aria-hidden="true">›</b></a>{{end}}
         <a href="#outgoing"><span aria-hidden="true" class="quick-icon">↗</span><span><strong>Outgoing calls</strong><small>Call WhatsApp from SIP</small></span><b aria-hidden="true">›</b></a>
         {{if .CanBackup}}<a href="#updates"><span aria-hidden="true" class="quick-icon">↻</span><span><strong>Software updates</strong><small>Check for a new version</small></span><b aria-hidden="true">›</b></a>
         <a href="#backup"><span aria-hidden="true" class="quick-icon">▤</span><span><strong>Backup &amp; restore</strong><small>Keep your settings safe</small></span><b aria-hidden="true">›</b></a>{{end}}
@@ -375,8 +386,8 @@
       {{end}}
     </section>
     {{if .SIPAddress}}
-    <details class="panel settings-view" id="sip-setup" data-dashboard-view="sip-setup" data-title="SIP devices" data-description="Set up your phone, softphone or PBX.">
-      <summary class="password-summary"><h2>Set up a SIP device</h2></summary>
+    <details class="panel settings-view" id="sip-setup" data-dashboard-view="sip-setup" data-title="Phones" data-description="Connect a desk phone, FRITZ!Box, PBX or phone app (SIP).">
+      <summary class="password-summary"><h2>Phones</h2></summary>
       {{if .CanScheduleUpdates}}
       <div id="sip-walkthrough" hidden>
         <h2>1. Allow your phone or PBX</h2>
@@ -404,7 +415,7 @@
         <p>Use <strong>Show SIP password</strong> when creating a login. Existing passwords cannot be retrieved. If you replace one, update the phone too.</p>
         <p>{{if eq .SIPTransport "udp"}}Use UDP with ordinary RTP on a trusted network. Disable SRTP on this account.{{else}}Use TLS with SRTP and trust the server certificate on the phone.{{end}} <a href="https://github.com/WhatsSIP/WhatsSIP/blob/main/docs/SETUP.md#6-configure-a-desk-phone-or-softphone" target="_blank" rel="noopener noreferrer">Yealink, FRITZ!Box, Zoiper and other device instructions ↗</a></p>
         <h2>4. Check registration</h2>
-        <p>Save the account on your phone. Look for <strong>Registered</strong> next to your extension below. If it stays waiting, check the device IP, line, password and transport. You can skip this step and return under SIP devices.</p>
+        <p>Save the account on your phone. Look for <strong>Online</strong> next to your phone below. If it stays offline, check the phone’s IP address, username, password and transport. Then press <strong>Ring my phones</strong> to check it rings. You can skip this step and return under Phones.</p>
         <p id="sip-offline" role="alert" hidden>Live status unavailable. Reconnecting…</p>
         <div data-slot="status" aria-live="polite"></div>
       </div>
@@ -413,14 +424,27 @@
         <div class="overview-row-details"><h2>Shared SIP line</h2><p class="detail">Extension {{.SIPExtension}} · <strong id="shared-line-status">{{if .SharedLineEnabled}}Enabled{{else}}Disabled{{end}}</strong></p><p class="detail">Turning off the shared line prevents new SIP registrations and calls using it. Accounts with dedicated SIP credentials are unaffected. Calls already in progress may finish.</p></div>
         <form action="/shared-line" method="post"><input type="hidden" name="token" value="{{.FormToken}}"><button id="shared-line-toggle" name="enabled" value="{{if .SharedLineEnabled}}no{{else}}yes{{end}}" class="{{if .SharedLineEnabled}}danger{{end}}">{{if .SharedLineEnabled}}Disable shared line{{else}}Enable shared line{{end}}</button></form>
       </div>{{end}}
-      <h2>Configured SIP devices</h2>
-      <p class="detail">See the approved phone or PBX addresses, assigned extensions and live registration status. A device must register its assigned extension before it can receive calls.</p>
+      <h2>Your phones</h2>
+      <p class="detail">Each phone shows <strong>Online</strong> once it has connected (registered) with its number. Open <strong>Phone settings</strong> to see exactly what to enter on the phone.</p>
       {{if .SIPDeviceStatuses}}
       <div class="sip-device-list" aria-label="Configured SIP devices">
         {{range .SIPDeviceStatuses}}<div class="overview-row sip-device-row" data-sip-device="{{.IP}}">
           <span class="overview-avatar sip-avatar" aria-hidden="true">☎</span>
-          <div class="overview-row-details"><strong>{{if .Name}}{{.Name}}{{else}}{{.IP}}{{end}}</strong><p class="detail">{{if .Name}}{{.IP}} · {{end}}{{if .Primary}}Primary SIP device{{else}}Additional SIP device{{end}}</p>
-            <ul class="sip-device-extensions" data-sip-extensions>{{range .Extensions}}<li><span>Extension {{.User}}</span> · <span class="extension-state" data-state="{{.State}}">{{.State}}</span></li>{{else}}<li>No extension assigned. Assign one in WhatsApp accounts.</li>{{end}}</ul>
+          <div class="overview-row-details"><strong>{{if .Name}}{{.Name}}{{else}}{{.IP}}{{end}}</strong><p class="detail">{{if .Name}}{{.IP}} · {{end}}{{if .Primary}}Main phone{{else}}Additional phone{{end}}</p>
+            <ul class="sip-device-extensions" data-sip-extensions>{{range .Extensions}}<li><span>Number {{.User}}</span> · <span class="extension-state" data-state="{{.State}}">{{badgeText .State}}</span></li>{{else}}<li>No extension assigned. Assign one in WhatsApp accounts.</li>{{end}}</ul>
+            <details class="device-settings">
+              <summary class="rename-button"><span aria-hidden="true">⚙</span> Phone settings</summary>
+              {{if $.MissingBind}}<p class="notice">SIP is paused. Save the phone settings below and restart first.</p>{{else}}
+              <dl class="sip-values">
+                <dt>Server (registrar)</dt><dd><span class="copy-value">{{$.SIPHost}}</span></dd>
+                <dt>Port</dt><dd><span class="copy-value">{{$.SIPListenPort}}</span></dd>
+                <dt>Transport</dt><dd>{{$.SIPMode}}</dd>
+                <dt>Username</dt><dd>{{range $i, $e := .Extensions}}{{if $i}}, {{end}}<span class="copy-value">{{$e.User}}</span>{{else}}No number yet. Assign one under <a href="#pairing">WhatsApp accounts</a> or use the shared line.{{end}}</dd>
+                <dt>Authentication name</dt><dd>The same as the username</dd>
+                <dt>Password</dt><dd>The SIP password saved for that username. Never the Dashboard password.</dd>
+              </dl>
+              {{if $.SIPLocalOnly}}<p class="detail">These values work only on this server until you save this phone's address and restart.</p>{{end}}{{end}}
+            </details>
             <details class="account-name-settings device-name-settings">
               <summary class="rename-button"><span aria-hidden="true">✎</span> Rename</summary>
               <form action="/sip-device-name" method="post">
@@ -433,7 +457,27 @@
           <span class="overview-badge" data-sip-device-state data-state="{{.State}}" title="{{.State}}">{{badgeText .State}}</span>
         </div>{{end}}
       </div>
-      {{else}}<p class="detail">No SIP devices have been configured yet.</p>{{end}}
+      <form action="/sip-devices/test-ring" method="post" class="phone-test"><input type="hidden" name="token" value="{{.FormToken}}"><button>☎ Ring my phones</button> <span class="detail">Rings each connected phone for 20 seconds, showing <strong>WhatsSIP test</strong>.</span></form>
+      {{else}}<p class="detail">No phones have been set up yet.</p>{{end}}
+      <details class="device-guides">
+        <summary>How to enter these settings on your phone</summary>
+        <details><summary>FRITZ!Box</summary><ol>
+          <li>Open the FRITZ!Box, then <strong>Telephony → Telephone Numbers → New Telephone Number</strong> and choose <strong>Other provider</strong>.</li>
+          <li>Enter the <strong>Username</strong> from Phone settings as the telephone number and user name, and the SIP password.</li>
+          <li>Enter the <strong>Server</strong> as the registrar, and the <strong>Port</strong> if asked. Leave proxy and STUN empty.</li>
+          <li>Save, then under <strong>Telephony → Telephony Devices</strong> choose which handsets ring for this number.</li>
+        </ol></details>
+        <details><summary>Yealink and other desk phones</summary><ol>
+          <li>Open the phone's web page and go to <strong>Account → Register</strong>.</li>
+          <li>Turn the line on. Enter the username as register name and user name, the SIP password, the <strong>Server</strong> and <strong>Port</strong>.</li>
+          <li>Choose the transport shown in Phone settings. Under <strong>Codec</strong>, allow PCMA and PCMU.</li>
+        </ol></details>
+        <details><summary>Phone apps (Zoiper and others)</summary><ol>
+          <li>Add a SIP account and enter the username, SIP password and <strong>Server:Port</strong> from Phone settings.</li>
+          <li>Choose the transport shown in Phone settings and save. Keep the app open while testing.</li>
+        </ol></details>
+        <p class="detail"><a href="https://github.com/WhatsSIP/WhatsSIP/blob/main/docs/SETUP.md#6-configure-a-desk-phone-or-softphone" target="_blank" rel="noopener noreferrer">Full guide for more devices ↗</a></p>
+      </details>
       {{if not .ManagedSIPDevices}}<p class="detail">SIP device IPs are managed by your host or Docker configuration. The list above reflects the currently approved addresses.</p>{{end}}
       <h2 class="add">Set up a SIP device</h2>
 
@@ -454,14 +498,16 @@
         <button>Save SIP devices and restart</button>
       </form>
       {{end}}
+      <details class="advanced"><summary>Detailed steps</summary>
       <ol class="sip-steps">
         <li>Before registering your first SIP device, open <a href="#passwords">Passwords</a> and set a password under <strong>SIP credentials</strong>. If your device already has a working SIP password, use it.</li>
         <li>On the device, add a SIP account. {{if .SIPNetworkAddress}}After saving the device IP and restarting WhatsSIP, use the SIP server address shown on this page.{{else}}Set the registrar or SIP server to <strong>{{.SIPAddress}}</strong>.{{end}}</li>
         <li>Use the shared SIP username and password, or the dedicated credentials under the linked WhatsApp account. If the device asks for an authentication name, use the same SIP username.</li>
         <li>Match the transport and media settings shown in the SIP registration card. Enable G.711 A-law (PCMA) or G.711 μ-law (PCMU). For TLS, configure trust for the registrar certificate.</li>
-        <li>Save and wait for <strong>Registered</strong>. If you use a PBX, assign the SIP number to the phones that should ring.</li>
+        <li>Save and wait for <strong>Online</strong>. If you use a PBX, assign the SIP number to the phones that should ring.</li>
         <li>Make a WhatsApp voice call from an allowed caller and check ringing and audio in both directions.</li>
       </ol>
+      </details>
     </details>
     {{end}}
     <details class="panel settings-view" id="passwords" data-dashboard-view="passwords" data-title="Passwords" data-description="Manage your dashboard and SIP credentials." {{if .ShowPasswords}}open{{end}}>
@@ -526,6 +572,9 @@
           <label>Send alerts to<input type="email" name="alert-to" value="{{.Alerts.To}}" maxlength="254" autocomplete="email"></label>
           <label>Send from<input type="email" name="alert-from" value="{{.Alerts.From}}" maxlength="254"></label>
           <label>SMTP server<input name="alert-host" value="{{.Alerts.Host}}" maxlength="253" placeholder="smtp.example.com" autocapitalize="none" spellcheck="false"></label>
+          <label>SMTP username<input name="alert-username" value="{{.Alerts.Username}}" maxlength="256" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+          <label>SMTP password<input type="password" name="alert-password" maxlength="256" autocomplete="new-password"{{if .AlertPasswordSaved}} placeholder="Saved. Leave blank to keep it."{{end}}></label>
+          <details class="advanced"><summary>Advanced mail settings</summary><div class="fields">
           <label>SMTP port<input name="alert-port" value="{{if .Alerts.Port}}{{.Alerts.Port}}{{else}}587{{end}}" inputmode="numeric" pattern="[0-9]{1,5}" maxlength="5"></label>
           <label>Connection
             <select name="alert-security">
@@ -533,8 +582,7 @@
               <option value="tls" {{if eq .Alerts.Security "tls"}}selected{{end}}>TLS (usually port 465)</option>
             </select>
           </label>
-          <label>SMTP username<input name="alert-username" value="{{.Alerts.Username}}" maxlength="256" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
-          <label>SMTP password<input type="password" name="alert-password" maxlength="256" autocomplete="new-password"{{if .AlertPasswordSaved}} placeholder="Saved. Leave blank to keep it."{{end}}></label>
+          </div></details>
         </div>
         <div class="fields">
           <label>Send an alert after

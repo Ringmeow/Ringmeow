@@ -19,6 +19,11 @@ type whatsappAccounts struct {
 	// rung now: Do Not Disturb (errAlertSilenced), no SIP line or no
 	// registered phone. nil means ringAlert would ring.
 	ringReady func(*pairing) error
+	// lineRoute returns the SIP line an account's calls ring, or why it
+	// cannot ring now; ringLine rings that line for the Dashboard's phone
+	// test. Both are set at start-up.
+	lineRoute func(*pairing) (*registrar, error)
+	ringLine  func(context.Context, *registrar) error
 }
 
 func (a *whatsappAccounts) list() []*pairing {

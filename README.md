@@ -226,7 +226,7 @@ Open **Software updates**, select **Check for updates**, then choose **Install u
 2. Add a SIP account to your desk phone, softphone, or PBX. Enter the same configured SIP username for the username and authentication name, and use the matching SIP password. The shared credentials are managed under **Passwords**. Dedicated credentials are managed under the linked account’s **SIP settings**.
 3. Select G.711 A-law (PCMA) or G.711 μ-law (PCMU) and match the configured SIP and media modes. New Debian installs default to SIP over UDP with RTP. In **Connection and ports**, choose **TLS (encrypted SIP)** for SIP TLS and SDES-SRTP. Upgrades keep the existing transport until you change it. On Debian, UDP defaults to MD5 Digest for compatibility with softphones such as Zoiper. TLS uses SHA-256 Digest. Administrators can set `WHATSSIP_SIP_LAB_MD5=0` to require SHA-256 Digest on UDP.
 4. For a LAN device, enter its private IP in the dashboard's SIP setup and save the changes. Apply the host firewall rules for that peer if your installation manages them manually.
-5. Confirm **Registered**, pair the receiving WhatsApp account, and make a voice call from an allowed caller. Check ringing and audio both ways.
+5. Wait for the phone to show **Online**, pair the receiving WhatsApp account, press **Ring my phones** on the Dashboard to check it rings, then make a voice call from an allowed caller. Check ringing and audio both ways.
 
 ## Outgoing WhatsApp calls
 

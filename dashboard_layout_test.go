@@ -7,7 +7,7 @@ import (
 )
 
 func TestBadgeText(t *testing.T) {
-	for state, want := range map[string]string{"Waiting for registration": "Waiting", "No SIP extension assigned": "Not assigned", "Registered": "Registered", "Disabled": "Disabled"} {
+	for state, want := range map[string]string{"Waiting for registration": "Offline", "No SIP extension assigned": "No number", "Registered": "Online", "Disabled": "Disabled"} {
 		if got := badgeText(state); got != want {
 			t.Errorf("badgeText(%q) = %q, want %q", state, got, want)
 		}
@@ -18,10 +18,10 @@ func TestSIPDeviceSummary(t *testing.T) {
 	if got := sipDeviceSummary(nil, "6001"); got != "6001" {
 		t.Errorf("no devices: %q", got)
 	}
-	if got := sipDeviceSummary([]sipDeviceStatus{{State: "Waiting for registration"}}, ""); got != "0 of 1 device registered" {
+	if got := sipDeviceSummary([]sipDeviceStatus{{State: "Waiting for registration"}}, ""); got != "0 of 1 phone online" {
 		t.Errorf("one device: %q", got)
 	}
-	if got := sipDeviceSummary([]sipDeviceStatus{{State: "Registered"}, {State: "No SIP extension assigned"}, {State: "Registered"}}, ""); got != "2 of 3 devices registered" {
+	if got := sipDeviceSummary([]sipDeviceStatus{{State: "Registered"}, {State: "No SIP extension assigned"}, {State: "Registered"}}, ""); got != "2 of 3 phones online" {
 		t.Errorf("three devices: %q", got)
 	}
 }
@@ -39,7 +39,7 @@ func TestDashboardLayout(t *testing.T) {
 	html := buf.String()
 	for _, part := range []string{
 		`id="guide-reminder"`,
-		`<strong>No SIP devices configured</strong>`,
+		`<strong>No phones set up yet</strong>`,
 		`<div class="sip-card-server">SIP server 192.168.50.5:5060</div>`,
 		`<summary class="rename-button"><span aria-hidden="true">✎</span> Rename</summary>`,
 		`<form class="pair-again" action="/pair" method="post"><input type="hidden" name="token" value="tok"><input type="hidden" name="id" value="b"><button>Pair again</button></form>`,

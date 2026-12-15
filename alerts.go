@@ -420,6 +420,76 @@ func (w *linkWatch) check(ctx context.Context, settings alertSettings, samples [
 // and DECT handsets show at most 20 characters, so keep it within that.
 const alertCallerName = "WhatsApp offline"
 
+// testCallerName is shown when the Dashboard's "Ring my phones" button
+// rings the phones to check setup.
+const testCallerName = "WhatsSIP test"
+
+// phoneTestRingFor is how long the "Ring my phones" test rings.
+const phoneTestRingFor = 20 * time.Second
+
+// phoneTestActive stops a second test from starting while one still rings.
+var phoneTestActive atomic.Bool
+
+// startPhoneTest rings every phone line that can ring now, once each, in the
+// background, showing testCallerName. Accounts that share a line ring it
+// once. route says which line an account uses, or why it cannot ring; ring
+// rings one line. ok is false when nothing was rung.
+func startPhoneTest(pairs []*pairing, route func(*pairing) (*registrar, error), ring func(context.Context, *registrar) error) (message string, ok bool) {
+	if route == nil || ring == nil {
+		return "Ringing cannot be tested here.", false
+	}
+	if !phoneTestActive.CompareAndSwap(false, true) {
+		return "Your phones are already ringing for a test. Wait for it to finish.", false
+	}
+	var reason error
+	var lines []*registrar
+	seen := make(map[*registrar]bool)
+	for _, pair := range pairs {
+		if pair.sipIdentity() == "" {
+			continue
+		}
+		line, err := route(pair)
+		if err != nil {
+			if reason == nil {
+				reason = err
+			}
+			continue
+		}
+		if !seen[line] {
+			seen[line] = true
+			lines = append(lines, line)
+		}
+	}
+	if len(lines) == 0 {
+		phoneTestActive.Store(false)
+		switch {
+		case reason == nil:
+			return "Nothing was rung: link a WhatsApp account and connect a phone first.", false
+		case errors.Is(reason, errAlertSilenced):
+			return "Nothing was rung because Do Not Disturb is on. Turn it off to test your phones.", false
+		}
+		return "Nothing was rung: " + reason.Error() + ".", false
+	}
+	var wg sync.WaitGroup
+	for _, line := range lines {
+		wg.Go(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), phoneTestRingFor+15*time.Second)
+			defer cancel()
+			if err := ring(ctx, line); err != nil {
+				log.Print("Phone test ring failed: ", err)
+			}
+		})
+	}
+	go func() {
+		wg.Wait()
+		phoneTestActive.Store(false)
+	}()
+	if len(lines) == 1 {
+		return "Your phone should ring now for 20 seconds, showing " + testCallerName + ". You can answer or let it ring.", true
+	}
+	return fmt.Sprintf("Your phones on %d lines should ring now for 20 seconds, showing %s. You can answer or let them ring.", len(lines), testCallerName), true
+}
+
 // errAlertSilenced marks a ring alert skipped on purpose, such as during Do Not Disturb.
 var errAlertSilenced = errors.New("ringing is silenced")
 
@@ -432,15 +502,15 @@ var errNoAnswerFromPhone = errors.New("the SIP phone did not respond")
 var errUnexpectedMedia = errors.New("the SIP phone answered with an unexpected media address, so the call was ended")
 
 // ringForAlert rings the SIP phone or PBX on route for up to ringFor with
-// "WhatsApp offline" as the caller. If someone answers, it hangs up
+// caller as the name shown ("WhatsApp offline" for alerts). If someone answers, it hangs up
 // after two seconds. No audio is sent. A call that rang but was not answered,
 // was declined or was busy is a success: the phones rang, which is the alert.
-func ringForAlert(ctx context.Context, phone *diago.Diago, dialogs *sipDialogPeers, route *registrar, ringFor time.Duration) error {
+func ringForAlert(ctx context.Context, phone *diago.Diago, dialogs *sipDialogPeers, route *registrar, ringFor time.Duration, caller string) error {
 	target, ok := route.target()
 	if !ok {
 		return errors.New("no SIP phone is registered for this account")
 	}
-	from := &sip.FromHeader{DisplayName: alertCallerName, Address: sip.Uri{User: "whatssip", Host: "whatssip.local"}}
+	from := &sip.FromHeader{DisplayName: caller, Address: sip.Uri{User: "whatssip", Host: "whatssip.local"}}
 	if ringFor <= 0 || ringFor > time.Minute {
 		ringFor = defaultAlertRingSeconds * time.Second
 	}

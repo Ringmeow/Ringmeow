@@ -421,7 +421,7 @@ func TestLinkWatchRingsPhonesOncePerOutage(t *testing.T) {
 }
 
 func TestRingForAlertNeedsARegisteredPhone(t *testing.T) {
-	if err := ringForAlert(t.Context(), nil, nil, &registrar{}, 30*time.Second); err == nil {
+	if err := ringForAlert(t.Context(), nil, nil, &registrar{}, 30*time.Second, alertCallerName); err == nil {
 		t.Fatal("ringing must report that no SIP phone is registered")
 	}
 }

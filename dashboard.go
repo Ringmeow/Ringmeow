@@ -36,6 +36,8 @@ var dashboardTemplate = template.Must(template.New("dashboard.html").Funcs(seaso
 	"linkWarning":        linkWarning,
 	"badgeText":          badgeText,
 	"sipDeviceSummary":   sipDeviceSummary,
+	"healthItems":        healthItems,
+	"anyRegistered":      anyRegistered,
 	"accountCallerLists": accountCallerLists,
 	"displayWebAddress":  func(address string) string { return strings.TrimSuffix(address, "/") },
 }).ParseFS(dashboardFiles, "admin_assets/dashboard.html"))
@@ -170,7 +172,7 @@ func dashboardSection(path, dndID string) string {
 		return "outgoing"
 	case "/alerts":
 		return "alerts"
-	case "/sip-devices", "/shared-line", "/sip-device-name":
+	case "/sip-devices", "/shared-line", "/sip-device-name", "/sip-devices/test-ring":
 		return "sip-setup"
 	case "/password":
 		return "passwords"
@@ -857,6 +859,22 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		}
 		render(w, r, http.StatusOK, message, false)
 	})
+	// "Ring my phones": rings each connected phone line once so a new user
+	// can check setup without waiting for a WhatsApp call.
+	phoneTest := func(w http.ResponseWriter, r *http.Request) {
+		if accounts == nil {
+			render(w, r, http.StatusNotFound, "Ringing cannot be tested here.", false)
+			return
+		}
+		message, ok := startPhoneTest(accounts.list(), accounts.lineRoute, accounts.ringLine)
+		status := http.StatusOK
+		if !ok {
+			status = http.StatusConflict
+		}
+		render(w, r, status, message, false)
+	}
+	mux.HandleFunc("POST /test-ring", phoneTest)
+	mux.HandleFunc("POST /sip-devices/test-ring", phoneTest)
 	mux.HandleFunc("POST /alerts", func(w http.ResponseWriter, r *http.Request) {
 		port, _ := strconv.Atoi(strings.TrimSpace(r.PostForm.Get("alert-port")))
 		minutes, _ := strconv.Atoi(r.PostForm.Get("alert-minutes"))
