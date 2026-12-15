@@ -449,3 +449,4 @@ html.christmas { background: #f5f7f2; --accent: #176044; --muted: #53685d; }
 .account-danger:not(:has(form:not([hidden]))) { display: none; }
 .link-warning .pair-again { display: inline; }
 .link-warning .pair-again button { min-height: 0; margin-left: 4px; padding: 3px 10px; font-size: .78rem; }
+.sip-card-server { overflow-wrap: anywhere; }
