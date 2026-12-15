@@ -111,7 +111,7 @@ Check `TcpTestSucceeded`. Do not disable antivirus or firewall protection to mak
 
 ## Web filtering for schools and organisations
 
-The official project addresses are [www.whatssip.net](https://www.whatssip.net) (website), [github.ringmeow.com](https://github.ringmeow.com) (public source repository), [install.ringmeow.com](https://install.ringmeow.com) (setup script) and [download.ringmeow.com](https://download.ringmeow.com) (release downloads).
+The official project addresses are [www.ringmeow.com](https://www.ringmeow.com) (website), [github.ringmeow.com](https://github.ringmeow.com) (public source repository), [install.ringmeow.com](https://install.ringmeow.com) (setup script) and [download.ringmeow.com](https://download.ringmeow.com) (release downloads).
 
 Administrators can restrict the installer and download subdomains separately. These are redirects, not access controls: direct GitHub repository, raw script and release asset URLs remain accessible unless separately restricted. Apply your organisation's software installation and network policies as appropriate.
 

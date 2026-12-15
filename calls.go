@@ -104,6 +104,7 @@ const backupReminderAge = 90 * 24 * time.Hour
 // an entry get a plain "updated" note with a link to the release notes.
 func whatsNew(version string) string {
 	notes := map[string]string{
+		"0.1.88": "The sign-in page has a new picture: Ringmeeeooow?! And the About page now credits our Chief Ringing Officer, Misty the Cat. Visit the new website at www.ringmeow.com.",
 		"0.1.87": "Ringmeow has moved on GitHub to github.com/Ringmeow/Ringmeow. Future updates come from there automatically. The copyright now reads Ringmeow.com.",
 		"0.1.86": "Ringmeow has its new logo: a happy cat answering the phone. You will see it on the Dashboard, the sign-in page and your browser tab.",
 		"0.1.85": "WhatsSIP is now called Ringmeow. Say it out loud: Ring me now. Your WhatsApp accounts, phones, settings and backups are unchanged, and the Dashboard address stays the same.",
