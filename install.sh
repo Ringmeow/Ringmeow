@@ -60,14 +60,14 @@ check_ufw() {
   installed=$(dpkg-query -W -f='${db:Status-Status}' ufw 2>/dev/null || true)
   if [ "$installed" != installed ]; then
     printf '\nUFW is a firewall. When enabled, it uses rules to decide which incoming connections to allow.\n'
-    printf 'WhatsSIP manages rules for its Dashboard and approved SIP devices.\n'
+    printf 'Ringmeow manages rules for its Dashboard and approved SIP devices.\n'
     printf 'Installing UFW leaves it off so you can review your rules before enabling it.\n\n'
     printf 'Install UFW now? [y/N] '
     IFS= read -r choice || return 0
     case "$choice" in
       y|Y|yes|YES)
         if ! run_as_root apt-get install -y -- ufw; then
-          printf 'UFW installation failed. Continuing with WhatsSIP setup.\n' >&2
+          printf 'UFW installation failed. Continuing with Ringmeow setup.\n' >&2
           return 0
         fi
         ;;
@@ -77,8 +77,8 @@ check_ufw() {
 
   status=$(run_as_root env LC_ALL=C ufw status 2>/dev/null || true)
   case "$status" in
-    'Status: active'*) printf 'UFW is active. WhatsSIP manages firewall rules for Dashboard access and approved SIP devices.\n' ;;
-    'Status: inactive'*) printf 'UFW is installed and inactive. WhatsSIP saves a Dashboard rule for when you enable UFW.\n' ;;
+    'Status: active'*) printf 'UFW is active. Ringmeow manages firewall rules for Dashboard access and approved SIP devices.\n' ;;
+    'Status: inactive'*) printf 'UFW is installed and inactive. Ringmeow saves a Dashboard rule for when you enable UFW.\n' ;;
     *) printf 'UFW is installed. Its status could not be checked.\n' ;;
   esac
 }
@@ -166,7 +166,7 @@ offer_os_maintenance() {
   IFS= read -r choice || return 0
   case "$choice" in y|Y|yes|YES) ;; *) return 0 ;; esac
   if ! run_as_root apt-get install -y -- unattended-upgrades; then
-    printf '%s\n' 'OS maintenance setup failed; WhatsSIP remains installed.' >&2
+    printf '%s\n' 'OS maintenance setup failed; Ringmeow remains installed.' >&2
     return 0
   fi
   automatic_reboot=false
@@ -200,21 +200,21 @@ MAINTENANCE
     return 0
   fi
   printf '%s\n' 'OS maintenance enabled using distribution update origins. Review with sudo unattended-upgrade --dry-run --debug.'
-  printf '%s\n' 'OS maintenance is independent of WhatsSIP and may restart updated services.'
+  printf '%s\n' 'OS maintenance is independent of Ringmeow and may restart updated services.'
 }
 
 offer_fail2ban() {
   filter=/etc/fail2ban/filter.d/whatssip-dashboard.conf
   jail=/etc/fail2ban/jail.d/whatssip-dashboard.local
   if ! run_as_root test -f "$filter"; then
-    printf 'This WhatsSIP package does not support the Dashboard Fail2Ban jail.\n'
+    printf 'This Ringmeow package does not support the Dashboard Fail2Ban jail.\n'
     return 0
   fi
   if run_as_root test -e "$jail" || run_as_root test -L "$jail"; then
     if run_as_root fail2ban-client status whatssip-dashboard >/dev/null 2>&1; then
-      printf 'WhatsSIP Dashboard Fail2Ban protection is active.\n'
+      printf 'Ringmeow Dashboard Fail2Ban protection is active.\n'
     else
-      printf 'A WhatsSIP Fail2Ban jail is already configured. Check it with: sudo fail2ban-client status whatssip-dashboard\n'
+      printf 'A Ringmeow Fail2Ban jail is already configured. Check it with: sudo fail2ban-client status whatssip-dashboard\n'
     fi
     return 0
   fi
@@ -225,7 +225,7 @@ offer_fail2ban() {
   case "$choice" in y|Y|yes|YES) ;; *) return 0 ;; esac
 
   if ! run_as_root apt-get install -y -- fail2ban python3-systemd nftables; then
-    printf 'Fail2Ban dependencies could not be installed. WhatsSIP is still installed.\n' >&2
+    printf 'Fail2Ban dependencies could not be installed. Ringmeow is still installed.\n' >&2
     return 0
   fi
   if ! run_as_root sh -c 'umask 022; set -C; cat > "$1"' sh "$jail" <<'JAIL'
@@ -240,23 +240,23 @@ bantime = 15m
 action = nftables[type=allports, protocol=tcp]
 JAIL
   then
-    printf 'Could not write the WhatsSIP Fail2Ban jail.\n' >&2
+    printf 'Could not write the Ringmeow Fail2Ban jail.\n' >&2
     return 0
   fi
   if run_as_root fail2ban-client -t &&
     run_as_root systemctl start fail2ban.service &&
     run_as_root fail2ban-client reload &&
     run_as_root fail2ban-client status whatssip-dashboard >/dev/null 2>&1; then
-    printf 'Fail2Ban is active for WhatsSIP Dashboard logins.\n'
+    printf 'Fail2Ban is active for Ringmeow Dashboard logins.\n'
   else
     run_as_root fail2ban-client stop whatssip-dashboard >/dev/null 2>&1 || true
     run_as_root rm -f -- "$jail"
-    printf 'Could not activate the WhatsSIP Fail2Ban jail. Its configuration was removed.\n' >&2
+    printf 'Could not activate the Ringmeow Fail2Ban jail. Its configuration was removed.\n' >&2
   fi
 }
 
 health_diagnostics() {
-  printf '\nWhatsSIP health diagnostics\n'
+  printf '\nRingmeow health diagnostics\n'
   dpkg-query -W -f='${Package} ${Version} ${db:Status-Status}\n' whatssip 2>/dev/null || printf 'Package not installed.\n'
   for unit in whatssip.service apt-daily.timer apt-daily-upgrade.timer; do
     printf '%s: ' "$unit"
@@ -306,7 +306,7 @@ firewall_review() {
   printf 'Firewall activation and rule changes must be reviewed from a local console to avoid SSH lockout.\n'
   printf 'No firewall rules have been changed.\n'
   if run_as_root fail2ban-client status whatssip-dashboard >/dev/null 2>&1; then
-    printf 'WhatsSIP Dashboard Fail2Ban protection: Enabled (active).\n'
+    printf 'Ringmeow Dashboard Fail2Ban protection: Enabled (active).\n'
   else
     offer_fail2ban
   fi
@@ -331,11 +331,11 @@ fi
 
 while [ "$#" -eq 0 ]; do
   printf '\n============================================\n'
-  printf '          Welcome to WhatsSIP\n'
+  printf '          Welcome to Ringmeow\n'
   printf '============================================\n\n'
   printf 'Bring your WhatsApp calls to your SIP phones.\n\n'
-  printf 'This setup assistant will help you install,\nupdate and maintain WhatsSIP.\n\n'
-  printf '  1) Install, upgrade or repair\n  2) Back up your settings\n  3) Restore a backup\n  4) Uninstall WhatsSIP\n  5) Run health diagnostics\n  6) Configure operating system updates\n  7) Review network / static IP address\n  8) Check firewall\n  0) Exit\n\n'
+  printf 'This setup assistant will help you install,\nupdate and maintain Ringmeow.\n\n'
+  printf '  1) Install, upgrade or repair\n  2) Back up your settings\n  3) Restore a backup\n  4) Uninstall Ringmeow\n  5) Run health diagnostics\n  6) Configure operating system updates\n  7) Review network / static IP address\n  8) Check firewall\n  0) Exit\n\n'
   printf '© Ringmeow.com\nChoose an option: '
   IFS= read -r choice || { printf '\nInput closed; setup cancelled.\n' >&2; exit 1; }
   choice=$(printf '%s' "$choice" | LC_ALL=C sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
@@ -363,15 +363,15 @@ while [ "$#" -eq 0 ]; do
       fi
       ;;
     4)
-      printf '\nUninstall WhatsSIP\n\n'
+      printf '\nUninstall Ringmeow\n\n'
       printf '  1) Keep settings and uninstall\n  2) Back up settings and uninstall\n  3) Delete everything and uninstall\n  0) Back\n\n'
       printf '© Ringmeow.com\nChoose an option: '
       IFS= read -r choice || exit 0
       case "$choice" in
-        1) printf 'Keep settings and uninstall WhatsSIP? [y/N] '; IFS= read -r confirm || exit 0; case "$confirm" in y|Y|yes|YES) set -- uninstall ;; esac ;;
+        1) printf 'Keep settings and uninstall Ringmeow? [y/N] '; IFS= read -r confirm || exit 0; case "$confirm" in y|Y|yes|YES) set -- uninstall ;; esac ;;
         2)
           file=$(backup_file) || exit 0
-          printf 'Back up settings and uninstall WhatsSIP? [y/N] '
+          printf 'Back up settings and uninstall Ringmeow? [y/N] '
           IFS= read -r confirm || exit 0
           case "$confirm" in y|Y|yes|YES) set -- uninstall --backup "$file" ;; esac
           ;;
@@ -384,7 +384,7 @@ while [ "$#" -eq 0 ]; do
     6) configure_os_updates ;;
     7) network_review ;;
     8) firewall_review ;;
-    0) printf '\nThank you for using WhatsSIP. Goodbye!\n'; exit 0 ;;
+    0) printf '\nThank you for using Ringmeow. Goodbye!\n'; exit 0 ;;
     '') continue ;;
     *) printf 'Choose an option from 0 to 8.\n' ;;
   esac
@@ -488,7 +488,7 @@ try:
             data = source.read(limit + 1)
         if not 0 < len(data) <= limit:
             raise ValueError("The backup file is empty or exceeds 64 MiB.")
-        if input("Replace the current WhatsSIP data? Type yes to continue: ") != "yes":
+        if input("Replace the current Ringmeow data? Type yes to continue: ") != "yes":
             raise ValueError("Restore cancelled.")
 
     with request("/login") as response:
@@ -536,7 +536,7 @@ try:
                     raise ValueError("The Dashboard did not accept the restore.")
                 result = FormToken()
                 result.feed(response.read().decode())
-            print("Restore accepted. WhatsSIP will restart to apply it.")
+            print("Restore accepted. Ringmeow will restart to apply it.")
             if result.next_address:
                 print(f"Dashboard after restart: {result.next_address}")
     finally:
@@ -571,7 +571,7 @@ case "${1:-}" in
     case "$architecture" in
       amd64|arm64) asset=Ringmeow.deb ;;
       *)
-        printf 'WhatsSIP supports amd64 and arm64 Debian-based Linux. This system reports %s.\n' "$architecture" >&2
+        printf 'Ringmeow supports amd64 and arm64 Debian-based Linux. This system reports %s.\n' "$architecture" >&2
         if [ "$architecture" = armhf ]; then
           printf 'On a compatible Raspberry Pi, use 64-bit Raspberry Pi OS.\n' >&2
         fi
@@ -595,10 +595,10 @@ case "${1:-}" in
           releases=${latest%/tag/*}
           tag=${latest#"$releases/tag/"}
           ;;
-        *) printf 'Unexpected WhatsSIP release address.\n' >&2; exit 1 ;;
+        *) printf 'Unexpected Ringmeow release address.\n' >&2; exit 1 ;;
       esac
       case "$tag" in
-        ''|*[!a-zA-Z0-9._-]*) printf 'Could not identify the latest WhatsSIP release.\n' >&2; exit 1 ;;
+        ''|*[!a-zA-Z0-9._-]*) printf 'Could not identify the latest Ringmeow release.\n' >&2; exit 1 ;;
       esac
       release="$releases/download/$tag"
       request=$(date +%s)
@@ -620,14 +620,14 @@ case "${1:-}" in
     case "$(dpkg-deb -f "$package" Package)" in
       whatssip|whatssip-personal) ;;
       *)
-        printf 'Expected a WhatsSIP Debian package.\n' >&2
+        printf 'Expected a Ringmeow Debian package.\n' >&2
         exit 1
         ;;
     esac
     package_id=$(dpkg-deb -f "$package" Package)
     package_architecture=$(dpkg-deb -f "$package" Architecture)
     if [ "$package_architecture" != all ] && [ "$package_architecture" != "$architecture" ]; then
-      printf 'This package is for %s. Download the WhatsSIP package for %s.\n' "$package_architecture" "$architecture" >&2
+      printf 'This package is for %s. Download the Ringmeow package for %s.\n' "$package_architecture" "$architecture" >&2
       exit 1
     fi
     package_version=$(dpkg-deb -f "$package" Version)
@@ -641,7 +641,7 @@ case "${1:-}" in
     repair=false
     if [ "$installed_status" = installed ] && [ "$current_version" = "$package_version" ]; then
       if [ -t 0 ]; then
-        printf 'WhatsSIP %s is already present. Repair by reinstalling? Calls may be interrupted. Back up your settings first. [y/N] ' "$package_version"
+        printf 'Ringmeow %s is already present. Repair by reinstalling? Calls may be interrupted. Back up your settings first. [y/N] ' "$package_version"
         IFS= read -r choice || exit 0
         case "$choice" in y|Y|yes|YES) repair=true ;; *) exit 0 ;; esac
       fi
@@ -652,22 +652,22 @@ case "${1:-}" in
     else
       run_as_root apt-get install -y -- "$package"
     fi
-    printf 'WhatsSIP %s package installation completed.\n' "$package_version"
+    printf 'Ringmeow %s package installation completed.\n' "$package_version"
     if run_as_root systemctl is-active --quiet whatssip.service; then
-      printf 'Health check: WhatsSIP service is running.\n'
+      printf 'Health check: Ringmeow service is running.\n'
     else
-      printf 'Health check: WhatsSIP service is not running. Check sudo systemctl status whatssip.\n' >&2
+      printf 'Health check: Ringmeow service is not running. Check sudo systemctl status whatssip.\n' >&2
     fi
     if [ -t 0 ]; then offer_fail2ban; offer_os_maintenance; fi
     printf '\n'
     dashboard=$(run_as_root python3 -c 'import json; p=json.load(open("/run/whatssip/connection.json")); ip=p.get("adminLan"); print("https://%s:%d/" % (ip, p["webPort"]) if ip else "http://127.0.0.1:%d/" % p["webPort"])' 2>/dev/null || true)
     case "$dashboard" in
       https://*)
-        printf 'Open your WhatsSIP Dashboard in a browser on a device that can reach this server.\n'
+        printf 'Open your Ringmeow Dashboard in a browser on a device that can reach this server.\n'
         printf '  %s\n' "$dashboard"
         ;;
       http://*)
-        printf 'Open your WhatsSIP Dashboard in a browser on this server.\n'
+        printf 'Open your Ringmeow Dashboard in a browser on this server.\n'
         printf '  %s\n' "$dashboard"
         ;;
       *)
@@ -678,7 +678,7 @@ case "${1:-}" in
       case "$(run_as_root env LC_ALL=C ufw status 2>/dev/null || true)" in
         'Status: inactive'*)
           printf '\nUFW is a firewall that controls which incoming connections the server accepts.\n'
-          printf 'WhatsSIP saves a rule for its Dashboard port. If you connect over SSH, allow your SSH port before enabling UFW.\n'
+          printf 'Ringmeow saves a rule for its Dashboard port. If you connect over SSH, allow your SSH port before enabling UFW.\n'
           printf 'For SSH on the default TCP port 22, run:\n'
           printf '  sudo ufw allow 22/tcp\n'
           printf 'If SSH uses a custom port, replace 22 with that port. Skip this rule if you do not use SSH.\n'
@@ -704,7 +704,7 @@ case "${1:-}" in
         ;;
       --purge)
         [ "$#" -eq 2 ] || usage
-        printf 'Permanently delete WhatsSIP settings and linked-account data? Type DELETE to continue: '
+        printf 'Permanently delete Ringmeow settings and linked-account data? Type DELETE to continue: '
         IFS= read -r confirmation || { printf 'Uninstall cancelled.\n'; exit 1; }
         if [ "$confirmation" != DELETE ]; then
           printf 'Uninstall cancelled.\n'
@@ -728,17 +728,17 @@ case "${1:-}" in
     done
     if [ "$operation" = purge ]; then
       run_as_root rm -rf --one-file-system -- /var/lib/whatssip
-      printf 'WhatsSIP and its local data were removed.\n'
+      printf 'Ringmeow and its local data were removed.\n'
     else
-      printf 'WhatsSIP has been uninstalled successfully.\n'
-      printf 'Your WhatsSIP settings and data have been preserved.\n'
+      printf 'Ringmeow has been uninstalled successfully.\n'
+      printf 'Your Ringmeow settings and data have been preserved.\n'
       printf 'Preserved locations:\n'
       for location in /var/lib/whatssip /var/lib/whatssip-updater /var/lib/whatssip-update-settings /var/lib/whatssip-service-owner /var/lib/whatssip-call.lock /etc/whatssip; do
         if run_as_root test -e "$location"; then
           printf '  %s\n' "$location"
         fi
       done
-      printf '\nReinstall WhatsSIP to restore your previous setup.\n'
+      printf '\nReinstall Ringmeow to restore your previous setup.\n'
     fi
     ;;
   backup|restore)
