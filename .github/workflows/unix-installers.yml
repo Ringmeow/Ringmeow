@@ -860,6 +860,10 @@ jobs:
 
           The Dashboard now shows a red warning when a linked WhatsApp account has been disconnected for two minutes or more. Under **Alerts**, you can also choose to ring your SIP phones or receive an e-mail when an account stays disconnected. Both are off by default. E-mail alerts always use an encrypted connection; use an app password from your mail provider.
 
+          ### SIP device names and alert ring length
+
+          Give each SIP device a friendly name under **SIP devices → Configured SIP devices**, such as "Kitchen phone". Names appear in the device list and when choosing a device for an account, are saved in encrypted backups, and do not change which devices are approved. Under **Alerts**, choose how long alert calls ring: 15, 30, 45 or 60 seconds (30 by default). Alert calls now show **WhatsApp offline** as the caller, so the whole name fits on phones that display 20 characters.
+
           ### Security and reliability fixes
 
           Machine shutdown and restart requests from the Dashboard are now checked more strictly and can never be acted on after a restart. Alert calls end at once if a phone answers with an unexpected media address. A WhatsApp link removed on the phone now stays visible as a warning until the number is paired again. Failed alert e-mails are retried, and **Save and test** reports e-mail and ringing separately. The live setup script is only replaced after it is verified against the release it came from.
