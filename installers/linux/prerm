@@ -4,7 +4,11 @@ set -eu
 if [ "$1" = remove ]; then
   rm -f -- /run/whatssip-admin-setup
   jail=/etc/fail2ban/jail.d/whatssip-dashboard.local
-  if [ -f "$jail" ] && grep -qx '# Managed by WhatsSIP Setup' "$jail"; then
+  # When the renamed ringmeow package replaces this one (dpkg passes
+  # "remove in-favour ringmeow"), keep the jail so ringmeow can move it across.
+  if [ "${2:-}" = in-favour ]; then
+    :
+  elif [ -f "$jail" ] && grep -qx '# Managed by WhatsSIP Setup' "$jail"; then
     if command -v fail2ban-client >/dev/null 2>&1; then
       fail2ban-client stop whatssip-dashboard >/dev/null 2>&1 || true
     fi
