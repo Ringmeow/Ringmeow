@@ -27,7 +27,7 @@ import (
 )
 
 const backupLimit = 64 << 20
-const backupMagic = "WhatsSIP backup v1\n"
+const backupMagic = "WhatsSIP backup v1\n" // file format marker: never rename
 
 type backupManager struct {
 	db            *sql.DB
@@ -54,7 +54,7 @@ type backupPayload struct {
 
 func (b *backupManager) backupInstallationID() string {
 	mac := hmac.New(sha256.New, []byte(b.key))
-	mac.Write([]byte("WhatsSIP backup installation identity v1"))
+	mac.Write([]byte("WhatsSIP backup installation identity v1")) // never rename: identifies existing installations
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
@@ -101,7 +101,7 @@ func unsealBackup(blob []byte, passphrase string) (backupPayload, error) {
 	var data backupPayload
 	const offset = len(backupMagic)
 	if !bytes.HasPrefix(blob, []byte(backupMagic)) || len(blob) < offset+16+12+16 {
-		return data, errors.New("Choose a WhatsSIP backup file.")
+		return data, errors.New("Choose a RingMeow backup file.")
 	}
 	aead, err := backupCipher(passphrase, blob[offset:offset+16])
 	if err != nil {
@@ -228,7 +228,7 @@ func (b *backupManager) prepareRestore(ctx context.Context, blob []byte, passphr
 	}
 	var count int
 	if err := source.QueryRowContext(ctx, "SELECT count(*) FROM whatssip_credentials WHERE id = 1").Scan(&count); err != nil || count != 1 {
-		return servicePorts{}, netip.Addr{}, errors.New("The backup has no WhatsSIP credentials.")
+		return servicePorts{}, netip.Addr{}, errors.New("The backup has no RingMeow credentials.")
 	}
 	restored, err := loadAdminPasswords(ctx, source, "", b.user, "", "")
 	if err != nil {

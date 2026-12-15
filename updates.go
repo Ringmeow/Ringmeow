@@ -64,11 +64,11 @@ func dashboardUpdateStatus(ctx context.Context, installed string) (message, avai
 	current, currentOK := versionNumbers(installed)
 	latest, latestOK := versionNumbers(release.Tag)
 	if !currentOK || !latestOK {
-		return "", "", errors.New("unexpected WhatsSIP version format")
+		return "", "", errors.New("unexpected RingMeow version format")
 	}
 	for i, number := range current {
 		if latest[i] > number {
-			return fmt.Sprintf("Ring ring! A new WhatsSIP update is calling! Installed version %s. Latest release %s.", installed, release.Tag), release.Tag, nil
+			return fmt.Sprintf("Ring ring! A new RingMeow update is calling! Installed version %s. Latest release %s.", installed, release.Tag), release.Tag, nil
 		}
 		if latest[i] < number {
 			return fmt.Sprintf("This build is newer than the latest public release %s.", release.Tag), "", nil

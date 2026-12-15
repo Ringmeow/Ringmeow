@@ -92,7 +92,7 @@ async function refreshStatus() {
           const title = account.FriendlyName || "WhatsApp account " + account.Number;
           const number = account.Name || account.RemovedName;
           item.textContent = title + (number ? " (" + number + ")" : "") + ": disconnected since " + account.OfflineSince + ". " +
-            (account.LinkRemoved ? "The link was removed on the phone. Pair it again." : "WhatsSIP keeps trying to reconnect.");
+            (account.LinkRemoved ? "The link was removed on the phone. Pair it again." : "RingMeow keeps trying to reconnect.");
           const token = document.querySelector('input[name="token"]');
           if (account.LinkRemoved && !account.PairingActive && account.WhatsApp === "Disconnected" && token) {
             const form = document.createElement("form");
@@ -190,7 +190,7 @@ document.addEventListener("submit", (event) => {
     event.preventDefault();
     return;
   }
-  if (event.target.id === "restart-form" && !window.confirm("Restart WhatsSIP? Active calls will end and you will need to sign in again.")) {
+  if (event.target.id === "restart-form" && !window.confirm("Restart RingMeow? Active calls will end and you will need to sign in again.")) {
     event.preventDefault();
     return;
   }
@@ -251,13 +251,13 @@ function watchUpdate(panel) {
     try {
       const response = await fetch("/status", { cache: "no-store", credentials: "same-origin", signal: controller.signal });
       if (response.status === 401 || response.status === 403) {
-        finish("WhatsSIP has restarted. Sign in again to see the result.", "/login");
+        finish("RingMeow has restarted. Sign in again to see the result.", "/login");
         return;
       }
       if (!response.ok) throw new Error("Status unavailable");
       const status = await response.json();
       if (status.Version && status.Version !== panel.dataset.version) {
-        finish("WhatsSIP is now on version " + status.Version + ". Reloading…", "/");
+        finish("RingMeow is now on version " + status.Version + ". Reloading…", "/");
         return;
       }
       // Same version and still signed in: the service has not restarted
@@ -269,7 +269,7 @@ function watchUpdate(panel) {
       }
     } catch {
       step("restart");
-      text.textContent = "WhatsSIP is installing the update and restarting. This usually takes a minute or two.";
+      text.textContent = "RingMeow is installing the update and restarting. This usually takes a minute or two.";
     } finally {
       window.clearTimeout(timer);
     }
@@ -392,7 +392,7 @@ if (walkthrough) {
     };
     const note = document.createElement("p");
     note.className = "detail";
-    note.textContent = "Copy the new SIP password to your device or password manager before saving. WhatsSIP cannot show it again.";
+    note.textContent = "Copy the new SIP password to your device or password manager before saving. RingMeow cannot show it again.";
     tools.append(generate, reveal);
     confirm.closest("label").after(tools, note);
     form.addEventListener("submit", () => show(false));

@@ -24,7 +24,8 @@ fetch() {
   done
   test -n "$verified"
   test "$(dpkg-deb -f "$dir/WhatsSIP.deb" Version)" = "$version"
-  test "$(dpkg-deb -f "$dir/WhatsSIP.deb" Package)" = whatssip
+  # The package is renamed from whatssip to ringmeow; archives may span the rename.
+  case "$(dpkg-deb -f "$dir/WhatsSIP.deb" Package)" in whatssip | ringmeow) ;; *) exit 1 ;; esac
   test "$(dpkg-deb -f "$dir/WhatsSIP.deb" Architecture)" = all
   for ext in deb deb.sigstore.json; do mv "$dir/WhatsSIP.$ext" "$stage/$name.$ext"; done
 }

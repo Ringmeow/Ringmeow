@@ -75,7 +75,7 @@ func TestWhatsNewNote(t *testing.T) {
 	if note := whatsNew("0.1.84-1"); !strings.Contains(note, "short tone") {
 		t.Fatalf("0.1.84 note: %q", note)
 	}
-	if note := whatsNew("9.9.9-1"); note != "WhatsSIP was updated to version 9.9.9-1." {
+	if note := whatsNew("9.9.9-1"); note != "RingMeow was updated to version 9.9.9-1." {
 		t.Fatalf("fallback note: %q", note)
 	}
 }
@@ -175,7 +175,7 @@ func TestTestToneIsAudibleAndShaped(t *testing.T) {
 }
 
 // TestRingMyPhonesPlaysToneWhenAnswered answers a test call on a fake phone
-// and checks that audio arrives before WhatsSIP hangs up.
+// and checks that audio arrives before RingMeow hangs up.
 func TestRingMyPhonesPlaysToneWhenAnswered(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()

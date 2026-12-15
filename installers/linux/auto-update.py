@@ -34,6 +34,12 @@ MAX_PACKAGE = 100 * 1024 * 1024
 MAX_METADATA = 2 * 1024 * 1024
 FILENAME = "WhatsSIP.deb"
 BUNDLE = FILENAME + ".sigstore.json"
+# The product is being renamed to RingMeow. A later release replaces the
+# "whatssip" package with "ringmeow" (Conflicts/Replaces), still signed by
+# the same repository. This updater accepts either name, takes service and
+# data paths from the package it installs or restores, and can roll back
+# across the rename.
+PACKAGES = ("whatssip", "ringmeow")
 VERIFIER_ARCH = {"x86_64": "amd64", "aarch64": "arm64"}.get(os.uname().machine)
 TAG = re.compile(r"^v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9]+)?$")
 
@@ -55,6 +61,30 @@ def package_field(package, field):
     return run("dpkg-deb", "--field", str(package), field, capture=True).strip()
 
 
+def installed_package():
+    """Return (name, version) of the one installed WhatsSIP/RingMeow package."""
+    found = []
+    for name in PACKAGES:
+        try:
+            state = run("dpkg-query", "-W", "-f=${db:Status-Abbrev}|${Version}", name, capture=True)
+        except subprocess.CalledProcessError:
+            continue
+        status, _, version = state.partition("|")
+        if status.startswith("ii"):
+            found.append((name, version.strip()))
+    if len(found) != 1:
+        raise RuntimeError("Expected exactly one installed WhatsSIP package.")
+    return found[0]
+
+
+def service_of(name):
+    return f"{name}.service"
+
+
+def managed_paths(name):
+    return MANAGED_PATHS if name == "whatssip" else (Path("/var/lib") / name, Path("/etc") / name)
+
+
 def download_package(release, destination, verifier=None):
     tag = release["tag_name"]
     if release.get("draft") or release.get("prerelease") or not TAG.fullmatch(tag):
@@ -70,7 +100,7 @@ def download_package(release, destination, verifier=None):
     if VERIFIER_ARCH is None:
         raise RuntimeError("The update verifier is unavailable on this architecture.")
     verify_signature(destination, bundle, verifier)
-    if (package_field(destination, "Package") != "whatssip"
+    if (package_field(destination, "Package") not in PACKAGES
             or package_field(destination, "Architecture") != "all"
             or package_field(destination, "Version") != tag.removeprefix("v")):
         raise RuntimeError("The verified Debian package does not match the release.")
@@ -91,10 +121,14 @@ def verify_signature(destination, bundle, verifier=None, offline=False):
                 raise
         else:
             break
-def check_dependencies(package):
+def check_dependencies(package, installed="whatssip"):
+    name = package_field(package, "Package")
+    # Renaming removes the old package in favour of the new one; nothing else
+    # may be installed or removed.
+    allowed = [("Inst", name)] if name == installed else [("Inst", name), ("Remv", installed)]
     plan = run("apt-get", "-s", "--no-download", "--no-remove", "install", str(package), capture=True)
-    changes = [line.split()[1] for line in plan.splitlines() if line.startswith(("Inst ", "Remv "))]
-    if changes != ["whatssip"]:
+    changes = [tuple(line.split()[:2]) for line in plan.splitlines() if line.startswith(("Inst ", "Remv "))]
+    if sorted(changes) != sorted(allowed) or name not in PACKAGES:
         raise RuntimeError("Offline dependencies unavailable or unexpected package changes")
 
 
@@ -132,18 +166,18 @@ def local_update():
                 checked_copy(source, name, package, MAX_PACKAGE)
                 checked_copy(source, bundle.name, bundle, MAX_METADATA)
                 verify_signature(package, bundle, offline=True)
-                if (package_field(package, "Package") != "whatssip"
+                if (package_field(package, "Package") not in PACKAGES
                         or package_field(package, "Architecture") != "all"
                         or not TAG.fullmatch("v" + package_field(package, "Version"))):
                     raise RuntimeError("Incompatible offline update")
-            current = run("dpkg-query", "-W", "-f=${Version}", "whatssip", capture=True).strip()
+            installed, current = installed_package()
             candidate, previous = stage / "candidate.deb", stage / "previous.deb"
-            if (package_field(previous, "Version") != current
+            if (package_field(previous, "Version") != current or package_field(previous, "Package") != installed
                     or run("dpkg", "--print-architecture", capture=True).strip() not in ("amd64", "arm64")):
                 raise RuntimeError("No matching rollback or unsupported host")
             run("dpkg", "--compare-versions", package_field(candidate, "Version"), "gt", current)
-            check_dependencies(candidate)
-            dashboard_ready()
+            check_dependencies(candidate, installed)
+            dashboard_ready(installed)
             with update_call_lock() as idle:
                 if not idle:
                     return True
@@ -155,24 +189,25 @@ def local_update():
     return True
 
 
-def dashboard_ready():
+def dashboard_ready(name="whatssip"):
+    runtime_path = RUNTIME if name == "whatssip" else Path("/run") / name / "connection.json"
     reason = "unexpected response"
     for _ in range(30):
         try:
-            fd = os.open(RUNTIME, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            fd = os.open(runtime_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
             with os.fdopen(fd, "rb") as runtime:
                 info = os.fstat(runtime.fileno())
                 if not stat.S_ISREG(info.st_mode) or info.st_size > 16384:
                     raise ValueError("Unexpected dashboard runtime file.")
                 status = json.loads(runtime.read(16384))
             port = status["webPort"]
-            pid = run("systemctl", "show", "-p", "MainPID", "--value", SERVICE, capture=True).strip()
+            pid = run("systemctl", "show", "-p", "MainPID", "--value", service_of(name), capture=True).strip()
             if (type(port) is not int or (port not in (80, 443) and not 1024 <= port <= 65535)
                     or not pid.isdecimal() or int(pid) != status["pid"] or pid == "0"):
                 raise ValueError("Dashboard runtime is not current.")
             mode = status["adminMode"]
             if mode in ("https", "https-mtls"):
-                tls = Path("/var/lib/whatssip/tls")
+                tls = managed_paths(name)[0] / "tls"
                 cert = tls / "loopback.crt"
                 ctx = ssl.create_default_context(cafile=str(cert if cert.exists() else tls / "server.crt"))
                 ctx.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
@@ -199,40 +234,58 @@ def install_package(package):
 
 
 def rollback():
-    run("systemctl", "stop", SERVICE)
-    for path in MANAGED_PATHS:
+    previous = TRANSACTION / "previous.deb"
+    old = package_field(previous, "Package")
+    new = (TRANSACTION / "candidate-name").read_text().strip() if (TRANSACTION / "candidate-name").exists() else old
+    if old not in PACKAGES or new not in PACKAGES:
+        raise RuntimeError("Invalid WhatsSIP update transaction.")
+    try:
+        run("systemctl", "stop", service_of(new))
+    except subprocess.CalledProcessError:
+        if new == old:
+            raise  # after a failed rename the new service may not exist
+    if new != old:
+        # Undo a rename: the new package conflicts with the old one, so it
+        # must go before the old one can be reinstalled. Removing (not
+        # purging) keeps its data.
+        run("dpkg", "--remove", new, timeout=300)
+    for path in managed_paths(old):
         saved = TRANSACTION / path.parent.name / path.name
         if path.is_symlink():
             raise RuntimeError(f"Refusing to restore through symlink {path}.")
         if path.exists():
             shutil.rmtree(path)
         run("cp", "-a", "--", str(saved), str(path))
-    install_package(TRANSACTION / "previous.deb")
-    run("systemctl", "start", SERVICE)
-    dashboard_ready()
+    install_package(previous)
+    run("systemctl", "start", service_of(old))
+    dashboard_ready(old)
     shutil.rmtree(TRANSACTION)
 
 
 def apply(candidate, previous):
-    for path in MANAGED_PATHS:
+    old, new = package_field(previous, "Package"), package_field(candidate, "Package")
+    if old not in PACKAGES or new not in PACKAGES:
+        raise RuntimeError("Unexpected package name.")
+    for path in managed_paths(old):
         if path.is_symlink() or not path.is_dir():
             raise RuntimeError(f"Invalid WhatsSIP backup directory {path}.")
-    run("systemctl", "stop", SERVICE)
+    run("systemctl", "stop", service_of(old))
     try:
         with tempfile.TemporaryDirectory(prefix="backup-", dir=ROOT) as stage_name:
             stage = Path(stage_name)
-            for path in MANAGED_PATHS:
+            for path in managed_paths(old):
                 (stage / path.parent.name).mkdir(exist_ok=True)
                 run("cp", "-a", "--", str(path), str(stage / path.parent.name))
             shutil.copyfile(previous, stage / "previous.deb")
+            (stage / "candidate-name").write_text(new + "\n")
             os.rename(stage, TRANSACTION)
     except BaseException:
-        run("systemctl", "start", SERVICE)
+        run("systemctl", "start", service_of(old))
         raise
     try:
         install_package(candidate)
-        run("systemctl", "start", SERVICE)
-        dashboard_ready()
+        run("systemctl", "start", service_of(new))
+        dashboard_ready(new)
     except BaseException:
         rollback()
         raise
@@ -344,6 +397,9 @@ def report(message):
 
 
 def main():
+    # Package scripts see this and leave the running update service alone
+    # when dpkg removes or replaces a package on the updater's behalf.
+    os.environ["WHATSSIP_UPDATER"] = "1"
     if os.geteuid() != 0:
         raise RuntimeError("The Debian update service requires administrator privileges.")
     if not ROOT.is_dir() or ROOT.is_symlink():
@@ -420,7 +476,7 @@ def main():
             architecture = run("dpkg", "--print-architecture", capture=True).strip()
             if architecture not in ("amd64", "arm64"):
                 raise RuntimeError("This Debian architecture has no automatic update package.")
-            current = run("dpkg-query", "-W", "-f=${Version}", "whatssip", capture=True).strip()
+            installed, current = installed_package()
             release = json.loads(download(f"{API}/releases/latest", MAX_METADATA))
             tag = release["tag_name"]
             if release.get("draft") or release.get("prerelease") or not TAG.fullmatch(tag):
@@ -439,7 +495,7 @@ def main():
                 candidate = Path(temp) / "candidate.deb"
                 if not download_package(release, candidate):
                     raise RuntimeError("The latest release has no eligible package.")
-                dashboard_ready()
+                dashboard_ready(installed)
                 if manual is None and configured_time() != at:
                     return
                 with update_call_lock() as idle:

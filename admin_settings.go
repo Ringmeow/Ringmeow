@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-const sipRealm = "WhatsSIP"
+const sipRealm = "WhatsSIP" // stored SIP digests depend on it: never rename
 
 type passwordValues struct {
 	GuidePending          bool                         `json:",omitempty"`

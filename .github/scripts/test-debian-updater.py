@@ -72,7 +72,8 @@ class DebianUpdaterTest(unittest.TestCase):
                 patch.object(updater, "take_manual_update", side_effect=consume), \
                 patch.object(updater, "update_call_lock", side_effect=lambda: nullcontext(True)), \
                 patch.object(updater, "configured_time") as schedule, \
-                patch.object(updater, "run", side_effect=["amd64", "1.0.0-1", "amd64", "1.0.0-1"]), \
+                patch.object(updater, "run", side_effect=["amd64", "amd64"]), \
+                patch.object(updater, "installed_package", return_value=("whatssip", "1.0.0-1")), \
                 patch.object(updater, "download", return_value=json.dumps(release)), \
                 patch.object(updater.subprocess, "run", return_value=SimpleNamespace(returncode=1)), \
                 patch.object(updater, "download_package", return_value=True) as verify, \
@@ -162,7 +163,8 @@ class DebianUpdaterTest(unittest.TestCase):
                 patch.object(Path, "stat", root_stat), \
                 patch.object(updater, "update_call_lock", side_effect=lambda: nullcontext(next(gates))), \
                 patch.object(updater, "take_manual_update", side_effect=consume), \
-                patch.object(updater, "run", side_effect=["amd64","1.0.0-1","amd64","1.0.0-1"]), \
+                patch.object(updater, "run", side_effect=["amd64","amd64"]), \
+                patch.object(updater, "installed_package", return_value=("whatssip", "1.0.0-1")), \
                 patch.object(updater, "download", return_value=json.dumps(release)), \
                 patch.object(updater.subprocess, "run", return_value=SimpleNamespace(returncode=1)), \
                 patch.object(updater, "download_package", return_value=True), \
@@ -210,6 +212,8 @@ class DebianUpdaterTest(unittest.TestCase):
             def run(*args, **kwargs):
                 if args[0] == "cp":
                     return subprocess.run(args, check=True).stdout
+                if args[0] == "dpkg-deb":
+                    return "whatssip\n"
                 self.assertEqual(args[0], "systemctl")
 
             def install(package):
@@ -232,9 +236,117 @@ class DebianUpdaterTest(unittest.TestCase):
 
 
     def test_refuse_missing_offline_dependencies(self):
-        with patch.object(updater, "run", return_value="Inst foreign\nInst whatssip\n"):
+        with patch.object(updater, "package_field", return_value="whatssip"), \
+            patch.object(updater, "run", return_value="Inst foreign\nInst whatssip\n"):
             with self.assertRaises(RuntimeError):
                 updater.check_dependencies(Path("/tmp/candidate.deb"))
+
+    def test_dependencies_allow_only_the_rename(self):
+        def plan(text):
+            return patch.object(updater, "run", return_value=text)
+        with patch.object(updater, "package_field", return_value="ringmeow"):
+            with plan("Remv whatssip [0.1.85-1]\nInst ringmeow (0.2.0-1 local)\n"):
+                updater.check_dependencies(Path("/tmp/candidate.deb"), "whatssip")
+            for text in ("Inst ringmeow (0.2.0-1 local)\n",
+                         "Remv whatssip [0.1.85-1]\nRemv openssl [3]\nInst ringmeow (0.2.0-1 local)\n"):
+                with plan(text), self.assertRaises(RuntimeError):
+                    updater.check_dependencies(Path("/tmp/candidate.deb"), "whatssip")
+        with patch.object(updater, "package_field", return_value="foreign"), plan("Inst foreign\nRemv whatssip\n"):
+            with self.assertRaises(RuntimeError):
+                updater.check_dependencies(Path("/tmp/candidate.deb"), "whatssip")
+
+    def test_installed_package_finds_either_name(self):
+        def query(states):
+            def run(*args, **kwargs):
+                if args[-1] in states:
+                    return states[args[-1]]
+                raise subprocess.CalledProcessError(1, args)
+            return patch.object(updater, "run", side_effect=run)
+        with query({"whatssip": "ii |0.1.85-1"}):
+            self.assertEqual(updater.installed_package(), ("whatssip", "0.1.85-1"))
+        with query({"whatssip": "rc |0.1.85-1", "ringmeow": "ii |0.2.0-1"}):
+            self.assertEqual(updater.installed_package(), ("ringmeow", "0.2.0-1"))
+        for states in ({}, {"whatssip": "ii |1", "ringmeow": "ii |2"}):
+            with query(states), self.assertRaises(RuntimeError):
+                updater.installed_package()
+
+    def test_successful_rename_starts_and_checks_the_new_service(self):
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            root = base / "updater"
+            root.mkdir()
+            managed = (base / "lib" / "whatssip", base / "etc" / "whatssip")
+            for path in managed:
+                path.mkdir(parents=True)
+            candidate, previous = base / "candidate.deb", base / "previous.deb"
+            candidate.write_bytes(b"ringmeow")
+            previous.write_bytes(b"whatssip")
+            calls = []
+
+            def run(*args, **kwargs):
+                if args[0] == "cp":
+                    return subprocess.run(args, check=True).stdout
+                if args[0] == "dpkg-deb":
+                    return Path(args[2]).read_text() + "\n"
+                calls.append(args)
+
+            with patch.multiple(updater, ROOT=root, TRANSACTION=root / "pending", MANAGED_PATHS=managed), \
+                patch.object(updater, "run", side_effect=run), \
+                patch.object(updater, "install_package", side_effect=lambda package: calls.append(("install", package.read_text()))), \
+                patch.object(updater, "dashboard_ready") as ready:
+                updater.apply(candidate, previous)
+            self.assertEqual(calls, [("systemctl", "stop", "whatssip.service"), ("install", "ringmeow"), ("systemctl", "start", "ringmeow.service")])
+            ready.assert_called_once_with("ringmeow")
+            self.assertFalse((root / "pending").exists())
+
+    def test_failed_rename_removes_new_package_and_restores_old(self):
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            root = base / "updater"
+            root.mkdir()
+            managed = (base / "lib" / "whatssip", base / "etc" / "whatssip")
+            for path in managed:
+                path.mkdir(parents=True)
+                (path / "fixture").write_text("original")
+            candidate, previous = base / "candidate.deb", base / "previous.deb"
+            candidate.write_bytes(b"ringmeow")
+            previous.write_bytes(b"whatssip")
+            calls = []
+
+            def run(*args, **kwargs):
+                if args[0] == "cp":
+                    return subprocess.run(args, check=True).stdout
+                if args[0] == "dpkg-deb":
+                    return Path(args[2]).read_text() + "\n"
+                calls.append(args)
+                if args == ("systemctl", "stop", "ringmeow.service"):
+                    raise subprocess.CalledProcessError(5, args)  # never started
+
+            def install(package):
+                calls.append(("install", package.read_text()))
+                if package.read_text() == "ringmeow":
+                    for path in managed:
+                        (path / "fixture").write_text("moved")
+                    raise subprocess.CalledProcessError(1, "dpkg")
+
+            with patch.multiple(updater, ROOT=root, TRANSACTION=root / "pending", MANAGED_PATHS=managed), \
+                patch.object(updater, "run", side_effect=run), \
+                patch.object(updater, "install_package", side_effect=install), \
+                patch.object(updater, "dashboard_ready") as ready:
+                with self.assertRaises(subprocess.CalledProcessError):
+                    updater.apply(candidate, previous)
+            self.assertEqual(calls, [
+                ("systemctl", "stop", "whatssip.service"),
+                ("install", "ringmeow"),
+                ("systemctl", "stop", "ringmeow.service"),
+                ("dpkg", "--remove", "ringmeow"),
+                ("install", "whatssip"),
+                ("systemctl", "start", "whatssip.service"),
+            ])
+            ready.assert_called_once_with("whatssip")
+            self.assertFalse((root / "pending").exists())
+            for path in managed:
+                self.assertEqual((path / "fixture").read_text(), "original")
 
     def test_local_upload_never_installs_on_signature_failure(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -127,7 +127,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 
 	restrictNewFiles()
 	if err := activateRestore(state, config); err != nil {
-		return errors.New("could not activate the staged WhatsSIP restore")
+		return errors.New("could not activate the staged RingMeow restore")
 	}
 	db, err := openSessionDB(state, key)
 	if err != nil {
@@ -274,7 +274,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		connection.mode = "https"
 	}
 	if linuxSetup && saved.HTTPDisabled && adminTLS == nil {
-		return errors.New("HTTP access is disabled but a Dashboard TLS certificate is unavailable. Repair the certificate before starting WhatsSIP.")
+		return errors.New("HTTP access is disabled but a Dashboard TLS certificate is unavailable. Repair the certificate before starting RingMeow.")
 	}
 	if linuxSetup && adminTLS != nil {
 		if err := useLANDashboardCertificate(adminTLS, certificates, lanAddress); err != nil {
@@ -300,7 +300,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		return err
 	}
 
-	ua, err := sipgo.NewUA(sipgo.WithUserAgent("WhatsSIP"), sipgo.WithUserAgenTLSConfig(peerTLS))
+	ua, err := sipgo.NewUA(sipgo.WithUserAgent("RingMeow"), sipgo.WithUserAgenTLSConfig(peerTLS))
 	if err != nil {
 		return errors.New("could not initialize SIP")
 	}
@@ -331,7 +331,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		diago.WithMediaConfig(diago.MediaConfig{Codecs: []media.Codec{media.CodecAudioAlaw, media.CodecAudioUlaw}}),
 		diago.WithServerRequestMiddleware(dialogPeers.middleware),
 	)
-	wastore.DeviceProps.Os = proto.String("WhatsSIP")
+	wastore.DeviceProps.Os = proto.String("RingMeow")
 	refreshWhatsAppVersion(ctx)
 	restartRequests := make(chan struct{}, 1)
 	restart := func() {

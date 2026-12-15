@@ -17,7 +17,12 @@ if [ -d /run/systemd/system ]; then
     remove)
       systemctl disable --now whatssip-update.timer
       systemctl disable --now whatssip-power.path
-      systemctl stop whatssip-update.service
+      # Never stop the updater while it is replacing this package with the
+      # renamed one (dpkg passes "remove in-favour ringmeow") or acting on
+      # its own behalf; stopping it would abandon its rollback.
+      if [ "${2:-}" != in-favour ] && [ "${WHATSSIP_UPDATER:-}" != 1 ]; then
+        systemctl stop whatssip-update.service
+      fi
       systemctl disable --now whatssip.service ;;
     upgrade) deb-systemd-invoke stop whatssip.service ;;
   esac

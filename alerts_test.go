@@ -135,12 +135,12 @@ func TestLinkWatchSendsOneAlertPerOutage(t *testing.T) {
 	}
 	watch.check(ctx, settings, offline(11))
 	watch.check(ctx, settings, offline(12))
-	if len(sent) != 1 || sent[0] != "WhatsSIP: Home (+447700900100) is disconnected from WhatsApp" {
+	if len(sent) != 1 || sent[0] != "RingMeow: Home (+447700900100) is disconnected from WhatsApp" {
 		t.Fatalf("expected exactly one disconnect alert after a failed attempt, got %q", sent)
 	}
 	watch.check(ctx, settings, connected)
 	watch.check(ctx, settings, connected)
-	if len(sent) != 2 || sent[1] != "WhatsSIP: Home (+447700900100) is connected again" {
+	if len(sent) != 2 || sent[1] != "RingMeow: Home (+447700900100) is connected again" {
 		t.Fatalf("expected one reconnect message, got %q", sent)
 	}
 	settings.Enabled = false
@@ -174,7 +174,7 @@ func TestLinkWatchRetriesRecoveryAndGivesUp(t *testing.T) {
 	watch.check(ctx, settings, connected)
 	watch.check(ctx, settings, connected)
 	watch.check(ctx, settings, connected)
-	if want := []string{"WhatsSIP: Home is disconnected from WhatsApp", "WhatsSIP: Home is connected again"}; !slices.Equal(sent, want) {
+	if want := []string{"RingMeow: Home is disconnected from WhatsApp", "RingMeow: Home is connected again"}; !slices.Equal(sent, want) {
 		t.Fatalf("after a transient failure: %q, want %q", sent, want)
 	}
 
@@ -188,7 +188,7 @@ func TestLinkWatchRetriesRecoveryAndGivesUp(t *testing.T) {
 	failures = 0
 	watch.check(ctx, settings, offline)
 	// One "disconnected" e-mail for each of the two outages, and no stale "connected again".
-	if want := []string{"WhatsSIP: Home is disconnected from WhatsApp", "WhatsSIP: Home is disconnected from WhatsApp"}; !slices.Equal(sent, want) {
+	if want := []string{"RingMeow: Home is disconnected from WhatsApp", "RingMeow: Home is disconnected from WhatsApp"}; !slices.Equal(sent, want) {
 		t.Fatalf("stale reconnect e-mail: %q, want %q", sent, want)
 	}
 
@@ -211,7 +211,7 @@ func TestLinkWatchRetriesRecoveryAndGivesUp(t *testing.T) {
 	for range alertMailTries {
 		watch.check(ctx, settings, offline)
 	}
-	if want := []string{"WhatsSIP: Home is disconnected from WhatsApp"}; !slices.Equal(sent, want) {
+	if want := []string{"RingMeow: Home is disconnected from WhatsApp"}; !slices.Equal(sent, want) {
 		t.Fatalf("next outage after giving up: %q, want %q", sent, want)
 	}
 }
@@ -344,7 +344,7 @@ func TestAlertEmailIsSentOnlyOverEncryptedConnections(t *testing.T) {
 				return (&net.Dialer{}).DialContext(ctx, network, server.listener.Addr().String())
 			}
 			defer func() { alertDial = previous }()
-			err := sendAlertEmail(t.Context(), settings, "WhatsSIP: test e-mail", "Café line one\nline two")
+			err := sendAlertEmail(t.Context(), settings, "RingMeow: test e-mail", "Café line one\nline two")
 			server.mu.Lock()
 			defer server.mu.Unlock()
 			for _, line := range server.log {
@@ -364,7 +364,7 @@ func TestAlertEmailIsSentOnlyOverEncryptedConnections(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, part := range []string{"From: WhatsSIP <sender@example.com>\r\n", "To: <owner@example.com>\r\n", "Subject: WhatsSIP: test e-mail\r\n", "Caf=C3=A9 line one\r\nline two"} {
+			for _, part := range []string{"From: RingMeow <sender@example.com>\r\n", "To: <owner@example.com>\r\n", "Subject: RingMeow: test e-mail\r\n", "Caf=C3=A9 line one\r\nline two"} {
 				if !strings.Contains(server.message, part) {
 					t.Errorf("message missing %q:\n%s", part, server.message)
 				}

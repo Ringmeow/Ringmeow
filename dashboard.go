@@ -518,7 +518,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		}
 		message := ""
 		if r.URL.Query().Get("setup") == "complete" && !passwords.setupPending() {
-			message = "Admin password created. Sign in to WhatsSIP."
+			message = "Admin password created. Sign in to RingMeow."
 		} else if r.URL.Query().Get("signedout") == "1" {
 			message = "You are signed out."
 		} else if r.URL.Query().Get("mfa") == "disabled" {
@@ -568,7 +568,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			}
 			defer setupMu.Unlock()
 			if setupRestoring {
-				renderLogin(w, r, http.StatusConflict, "WhatsSIP is restarting to restore the backup.")
+				renderLogin(w, r, http.StatusConflict, "RingMeow is restarting to restore the backup.")
 				return
 			}
 			if !passwords.setupPending() || !setupAllowed(r) {
@@ -715,7 +715,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			render(w, r, http.StatusOK, "WhatsApp account unpaired.", false)
 			return
 		}
-		render(w, r, http.StatusAccepted, "WhatsApp unpaired. Sign in again after WhatsSIP restarts.", false)
+		render(w, r, http.StatusAccepted, "WhatsApp unpaired. Sign in again after RingMeow restarts.", false)
 		time.AfterFunc(400*time.Millisecond, account.resetAfterUnpair)
 	})
 	mux.HandleFunc("GET /qr", func(w http.ResponseWriter, r *http.Request) {
@@ -942,7 +942,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			var tested []string
 			status := http.StatusOK
 			if saved.Enabled {
-				if err := sendAlertEmail(r.Context(), saved, "WhatsSIP: test e-mail", "This is a test e-mail from WhatsSIP.\n\nIf a linked WhatsApp account stays disconnected, WhatsSIP sends an alert to this address, and another e-mail when it connects again.\n\nThis message was sent by WhatsSIP."); err != nil {
+				if err := sendAlertEmail(r.Context(), saved, "RingMeow: test e-mail", "This is a test e-mail from RingMeow.\n\nIf a linked WhatsApp account stays disconnected, RingMeow sends an alert to this address, and another e-mail when it connects again.\n\nThis message was sent by RingMeow."); err != nil {
 					status = http.StatusBadGateway
 					tested = append(tested, "The test e-mail could not be sent. "+err.Error())
 				} else {
@@ -1023,7 +1023,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		if r.TLS != nil || httpDisabled {
 			address.Scheme = "https"
 		}
-		message := "WhatsSIP is restarting. Open the dashboard at the address below."
+		message := "RingMeow is restarting. Open the dashboard at the address below."
 		if sip != connection.ports.SIP || transportChanged {
 			message += " Update the port or transport on each SIP device and wait for registration."
 		}
@@ -1047,7 +1047,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 				}
 				defer setupMu.Unlock()
 				if setupRestoring || !setupAllowed(r) || !passwords.setupPending() {
-					show(http.StatusForbidden, "Open Restore from backup on the WhatsSIP Dashboard from the server, a private LAN, or a VPN.")
+					show(http.StatusForbidden, "Open Restore from backup on the RingMeow Dashboard from the server, a private LAN, or a VPN.")
 					return
 				}
 				if !allowLogin(w, r) || (!connection.localAdmin && !passwords.snapshot().matchesAdmin(r.PostForm.Get("setup-code"))) {
@@ -1090,7 +1090,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 				return
 			}
 			if p.restart == nil || r.PostForm.Get("replace") != "yes" {
-				show(400, "Confirm that this backup will replace the current WhatsSIP data.")
+				show(400, "Confirm that this backup will replace the current RingMeow data.")
 				return
 			}
 			data, _ := r.Context().Value(restoreDataKey{}).([]byte)
@@ -1117,7 +1117,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			if setupRestore {
 				setupRestoring = true
 			}
-			message := "The backup is ready. WhatsSIP is restarting to apply it. Sign in with the credentials from the backup."
+			message := "The backup is ready. RingMeow is restarting to apply it. Sign in with the credentials from the backup."
 			if ports.SIP != 0 && ports.SIP != connection.ports.SIP {
 				message += fmt.Sprintf(" The SIP port after restart will be %d.", ports.SIP)
 			}
@@ -1136,7 +1136,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			return
 		}
 		if err := queueLocalUpdate(r, "/var/lib/whatssip-update-settings"); err != nil {
-			render(w, r, http.StatusBadRequest, "Choose one valid WhatsSIP offline archive (.tar) and wait for any pending upload to finish.", false)
+			render(w, r, http.StatusBadRequest, "Choose one valid RingMeow offline archive (.tar) and wait for any pending upload to finish.", false)
 			return
 		}
 		render(w, r, http.StatusAccepted, "Archive queued for signature and version checks. Check the update service journal for results.", false)
@@ -1158,14 +1158,14 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		}
 		message := "Automatic updates are off."
 		if enabled {
-			message = "Automatic updates are on. WhatsSIP will check daily at " + at + " server time."
+			message = "Automatic updates are on. RingMeow will check daily at " + at + " server time."
 		}
 		render(w, r, http.StatusOK, message, false)
 	})
 	mux.HandleFunc("POST /updates/check", func(w http.ResponseWriter, r *http.Request) {
 		message, tag, err := dashboardUpdateStatus(r.Context(), appVersion)
 		if err != nil {
-			render(w, r, http.StatusBadGateway, "Could not check GitHub for a WhatsSIP update. Try again later.", false)
+			render(w, r, http.StatusBadGateway, "Could not check GitHub for a RingMeow update. Try again later.", false)
 			return
 		}
 		renderDashboard(w, r, http.StatusOK, message, false, tag)
@@ -1177,7 +1177,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		}
 		message, latest, err := dashboardUpdateStatus(r.Context(), appVersion)
 		if err != nil {
-			render(w, r, http.StatusBadGateway, "Could not confirm the latest WhatsSIP release. Try again later.", false)
+			render(w, r, http.StatusBadGateway, "Could not confirm the latest RingMeow release. Try again later.", false)
 			return
 		}
 		if latest == "" || r.PostForm.Get("version") != latest {
@@ -1189,7 +1189,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			renderDashboard(w, r, http.StatusInternalServerError, "Could not schedule the update. Try again later.", false, latest)
 			return
 		}
-		render(w, r, http.StatusAccepted, "Hang on to your handset! Update requested. WhatsSIP waits for any active call to finish, verifies the update and then restarts if it installs.", false)
+		render(w, r, http.StatusAccepted, "Hang on to your handset! Update requested. RingMeow waits for any active call to finish, verifies the update and then restarts if it installs.", false)
 	})
 	mux.HandleFunc("POST /restart", func(w http.ResponseWriter, r *http.Request) {
 		if p.restart == nil {
@@ -1200,7 +1200,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			render(w, r, http.StatusBadRequest, "The saved caller list is invalid. Correct it before restarting.", false)
 			return
 		}
-		render(w, r, http.StatusAccepted, "Restarting WhatsSIP. Sign in again when the page returns.", false)
+		render(w, r, http.StatusAccepted, "Restarting RingMeow. Sign in again when the page returns.", false)
 		time.AfterFunc(400*time.Millisecond, p.restart)
 	})
 	mux.HandleFunc("POST /system/power", func(w http.ResponseWriter, r *http.Request) {
@@ -1290,7 +1290,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		if connection.localAdmin {
 			destination.Host = r.Host
 		}
-		render(w, r, 202, "SIP devices saved. WhatsSIP is restarting and will update its managed firewall rules.", false, destination.String())
+		render(w, r, 202, "SIP devices saved. RingMeow is restarting and will update its managed firewall rules.", false, destination.String())
 		time.AfterFunc(400*time.Millisecond, p.restart)
 	})
 	mux.HandleFunc("POST /account-sip", func(w http.ResponseWriter, r *http.Request) {
@@ -1362,7 +1362,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			if r.Method == http.MethodGet && r.URL.Path == "/" {
 				http.Redirect(w, r, "/login", http.StatusSeeOther)
 			} else {
-				http.Error(w, "Sign in to WhatsSIP again.", http.StatusUnauthorized)
+				http.Error(w, "Sign in to RingMeow again.", http.StatusUnauthorized)
 			}
 			return
 		}

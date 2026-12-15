@@ -1,30 +1,30 @@
-# WhatsSIP
+# RingMeow
 
-<img src="admin_assets/whatssip-logo.svg" alt="WhatsSIP logo" width="320">
+<img src="admin_assets/whatssip-logo.svg" alt="RingMeow logo" width="320">
 
-> 🐱📞 **WhatsSIP is becoming Ringmeow!** Say it out loud: *Ring me now*. The new name arrives in an upcoming update; existing installations keep their accounts, phones and settings, and current links keep working. [Read the announcement](https://github.com/WhatsSIP/WhatsSIP/issues/14).
+> 🐱📞 **WhatsSIP is now RingMeow.** Say it out loud: *Ring me now*. Existing installations update as usual and keep their accounts, phones and settings. Some technical names (the `whatssip` package, service and folders, and this GitHub address) change in later updates. [Read the announcement](https://github.com/WhatsSIP/WhatsSIP/issues/14).
 
-WhatsSIP is an open-source, experimental bridge for incoming WhatsApp voice calls. It runs on your own computer and rings a compatible SIP phone, softphone, or PBX when an allowed caller calls your linked WhatsApp account. WhatsSIP waits for the SIP phone to answer before answering the WhatsApp call.
+RingMeow is an open-source, experimental bridge for incoming WhatsApp voice calls. It runs on your own computer and rings a compatible SIP phone, softphone, or PBX when an allowed caller calls your linked WhatsApp account. RingMeow waits for the SIP phone to answer before answering the WhatsApp call.
 
 Use the web Dashboard to link your WhatsApp account, set up your SIP device, and choose which callers can ring through. The project uses an unofficial WhatsApp linked-device integration and is independent of WhatsApp and Meta.
 
-## Support WhatsSIP
+## Support RingMeow
 
-If WhatsSIP is useful to you, a donation helps fund development, installer maintenance, and testing on Debian Linux and Raspberry Pi.
+If RingMeow is useful to you, a donation helps fund development, installer maintenance, and testing on Debian Linux and Raspberry Pi.
 
-[**Donate to support WhatsSIP**](https://monzo.me/johnwaller/40.00?h=rSeSxn&d=WhatsSIP&account_type=personal)
+[**Donate to support RingMeow**](https://monzo.me/johnwaller/40.00?h=rSeSxn&d=RingMeow&account_type=personal)
 
-[Share feedback about WhatsSIP](https://github.com/WhatsSIP/WhatsSIP/discussions/1).
+[Share feedback about RingMeow](https://github.com/WhatsSIP/WhatsSIP/discussions/1).
 
 ## Getting started
 
-Follow the [step-by-step WhatsSIP setup guide](docs/SETUP.md) to install, pair WhatsApp, configure a SIP phone or softphone, and test calls.
+Follow the [step-by-step RingMeow setup guide](docs/SETUP.md) to install, pair WhatsApp, configure a SIP phone or softphone, and test calls.
 
 ## Downloads
 
 Install or upgrade on a Debian PC (`amd64`) or a Raspberry Pi running 64-bit Raspberry Pi OS (`arm64`).
 
-Before installing WhatsSIP, update your operating system (review planned changes first on existing or shared hosts):
+Before installing RingMeow, update your operating system (review planned changes first on existing or shared hosts):
 
 ```sh
 sudo apt update && sudo apt full-upgrade -y
@@ -117,7 +117,7 @@ Administrators can restrict the installer and download subdomains separately. Th
 
 ## System requirements
 
-WhatsSIP runs on 64-bit Debian (`amd64` or `arm64`) with systemd, including 64-bit Raspberry Pi OS. The same installer works on Debian desktop and server installations.
+RingMeow runs on 64-bit Debian (`amd64` or `arm64`) with systemd, including 64-bit Raspberry Pi OS. The same installer works on Debian desktop and server installations.
 
 | Setup | Suggested starting point |
 | --- | --- |
@@ -130,9 +130,9 @@ For a VM that connects to a SIP phone or PBX on your LAN, use bridged networking
 
 ## Debian setup
 
-Use **Software updates → Check for updates** in the Dashboard to compare the installed package with the latest release. On a clean Debian installation, **Install updates automatically** is enabled at 03:00 server local time. Change the time or turn it off from **Software updates**; existing preferences are preserved on upgrades. If a call is ringing or active at the scheduled time, WhatsSIP checks again once the line is idle (within the same day). If the server is off at the scheduled time, the updater waits until the next day. The updater verifies both the new package and the exact installed version's rollback package before changing anything.
+Use **Software updates → Check for updates** in the Dashboard to compare the installed package with the latest release. On a clean Debian installation, **Install updates automatically** is enabled at 03:00 server local time. Change the time or turn it off from **Software updates**; existing preferences are preserved on upgrades. If a call is ringing or active at the scheduled time, RingMeow checks again once the line is idle (within the same day). If the server is off at the scheduled time, the updater waits until the next day. The updater verifies both the new package and the exact installed version's rollback package before changing anything.
 
-Run the setup command in [Downloads](#downloads). The menu lets you install or upgrade, back up, restore, or uninstall WhatsSIP.
+Run the setup command in [Downloads](#downloads). The menu lets you install or upgrade, back up, restore, or uninstall RingMeow.
 
 Quick setup verifies the release attestation before installing and cleans its own staging directory. The quick command leaves no script behind. For the individual commands below, save a copy with `curl -fsSLo install.sh https://install.whatssip.net`. Your saved copy and local packages are kept. Only pass a local file you have independently verified.
 
@@ -150,9 +150,9 @@ On supported Debian packages, interactive setup offers optional Fail2Ban protect
 
 On a headless Linux server, open the Dashboard address printed by setup in your browser. The Debian Dashboard serves HTTPS and HTTP on port 8443 by default. Under **Connection and ports**, choose 80, 443, or another supported port. Custom ports share HTTP and HTTPS. On Debian, choosing 80 or 443 also enables the other standard port when available. The **Allow HTTP access** setting is enabled by default; disable it only while signed in over HTTPS. If the server uses the generated certificate, your browser may ask you to verify and trust it. On a fresh install, create the admin password in your browser from any network that can reach the Dashboard. The first visitor to complete setup sets the password. After setup, sign in with the password you created. Use HTTPS to encrypt browser traffic.
 
-Interactive setup offers to install UFW if it is missing. WhatsSIP saves scoped SIP signalling and RTP audio rules for approved devices even when UFW is inactive. The installer does not enable UFW. Allow SSH and any other required services before you enable it. If UFW is installed, WhatsSIP opens the Dashboard TCP port to reachable networks, including VPNs. The rule is saved even while UFW is inactive and follows the Dashboard port when it changes. To enable UFW after installation, run `sudo ufw enable` from the server console. Uninstall removes WhatsSIP’s UFW rules and its Fail2Ban jail. UFW and Fail2Ban remain installed.
+Interactive setup offers to install UFW if it is missing. RingMeow saves scoped SIP signalling and RTP audio rules for approved devices even when UFW is inactive. The installer does not enable UFW. Allow SSH and any other required services before you enable it. If UFW is installed, RingMeow opens the Dashboard TCP port to reachable networks, including VPNs. The rule is saved even while UFW is inactive and follows the Dashboard port when it changes. To enable UFW after installation, run `sudo ufw enable` from the server console. Uninstall removes RingMeow’s UFW rules and its Fail2Ban jail. UFW and Fail2Ban remain installed.
 
-Full uninstall also purges WhatsSIP’s local settings, data, and dedicated system account. Saved backups, downloaded installers, and system logs remain on the machine.
+Full uninstall also purges RingMeow’s local settings, data, and dedicated system account. Saved backups, downloaded installers, and system logs remain on the machine.
 
 ## Platform status
 
@@ -163,15 +163,15 @@ Full uninstall also purges WhatsSIP’s local settings, data, and dedicated syst
 
 ## Before you pair an account
 
-WhatsSIP is an experimental, independent project. It uses an unofficial WhatsApp linked-device integration and is unaffiliated with WhatsApp or Meta. WhatsApp can suspend or disable accounts for violations of its terms. Unofficial integrations can stop working if WhatsApp changes its service. Review the [applicable WhatsApp terms](https://www.whatsapp.com/legal/terms-of-service-uk/revisions/20250317/) before pairing and pair only an account you own or are authorised to link.
+RingMeow is an experimental, independent project. It uses an unofficial WhatsApp linked-device integration and is unaffiliated with WhatsApp or Meta. WhatsApp can suspend or disable accounts for violations of its terms. Unofficial integrations can stop working if WhatsApp changes its service. Review the [applicable WhatsApp terms](https://www.whatsapp.com/legal/terms-of-service-uk/revisions/20250317/) before pairing and pair only an account you own or are authorised to link.
 
-WhatsSIP forwards call audio and caller ID to the SIP device you configure. Use a trusted device and network, and follow applicable privacy and consent requirements. SIP and audio traffic are unencrypted in UDP mode.
+RingMeow forwards call audio and caller ID to the SIP device you configure. Use a trusted device and network, and follow applicable privacy and consent requirements. SIP and audio traffic are unencrypted in UDP mode.
 
 ## License
 
-© WhatsSIP.net
+© RingMeow.net
 
-WhatsSIP is licensed under [GNU GPL version 3](LICENSE). Its dependencies retain their own licenses. The Personal build includes the GPL-3.0 dependency `github.com/polymorfa/libsignal-protocol-go`.
+RingMeow is licensed under [GNU GPL version 3](LICENSE). Its dependencies retain their own licenses. The Personal build includes the GPL-3.0 dependency `github.com/polymorfa/libsignal-protocol-go`.
 
 ## Features
 
@@ -186,10 +186,10 @@ WhatsSIP is licensed under [GNU GPL version 3](LICENSE). Its dependencies retain
 
 ## Docker Compose development environment
 
-Docker Compose builds WhatsSIP directly from the source checkout using the `Dockerfile`. It does not use `WhatsSIP.deb` or `install.sh`. The Debian automatic updater applies only to native `.deb` installations. To update a Compose installation, rebuild the image from the desired source version and recreate the container.
+Docker Compose builds RingMeow directly from the source checkout using the `Dockerfile`. It does not use `WhatsSIP.deb` or `install.sh`. The Debian automatic updater applies only to native `.deb` installations. To update a Compose installation, rebuild the image from the desired source version and recreate the container.
 
 1. In your local checkout, create `private/state`, `private/config`, `private/secrets`, and `private/tls`. Give UID 10001 access to the files it mounts and write access to `private/state`. Keep secrets and private keys at mode 0600, directories at 0700, and the parent protected. Generate `private/secrets/session-key`, `sip-password`, and `admin-password` independently with `openssl rand -hex 32`. Keep the session key in separate custody from the encrypted backups.
-2. Put the LAN server certificate and key in `private/tls/server.crt` and `server.key`. Include the chosen address or hostname in the SAN and establish trust on the browser and SIP device or PBX for SIP TLS. If the SIP leg needs a new outbound TLS connection, the SIP device or PBX certificate must also be verifiable by WhatsSIP. An optional `private/tls/fritz-ca.crt` supplies a dedicated trust anchor for that connection. Put only the public client-issuing CA certificate in `private/tls/admin-ca.crt`. Issue an admin certificate with the client-auth EKU and import its certificate and private key into the admin browser. Keep the client private key and CA signing key off the WhatsSIP host.
+2. Put the LAN server certificate and key in `private/tls/server.crt` and `server.key`. Include the chosen address or hostname in the SAN and establish trust on the browser and SIP device or PBX for SIP TLS. If the SIP leg needs a new outbound TLS connection, the SIP device or PBX certificate must also be verifiable by RingMeow. An optional `private/tls/fritz-ca.crt` supplies a dedicated trust anchor for that connection. Put only the public client-issuing CA certificate in `private/tls/admin-ca.crt`. Issue an admin certificate with the client-auth EKU and import its certificate and private key into the admin browser. Keep the client private key and CA signing key off the RingMeow host.
 3. Populate `private/config/allowlist.json` with explicit callers, or start with `[]`. Example structure (fixture identities only):
 
    ```json
@@ -201,17 +201,17 @@ Docker Compose builds WhatsSIP directly from the source checkout using the `Dock
 
    A restart applies changes. For LID-only callers, obtain the stable account identifier independently. The current UI deliberately omits a caller discovery view.
 
-4. Before binding a LAN address, configure the host firewall to admit TCP 8443 only from your admin device, TCP 5060 only from the SIP device or PBX, and UDP 17000–17015 only from the SIP device or PBX. In isolated `udp-lab` mode use UDP 5060 instead. Do not add a router port forward. Set `WHATSSIP_BIND` to the WhatsSIP host's reserved LAN IPv4, `WHATSSIP_FRITZ_IP` to the SIP device or PBX's LAN IPv4, and optionally `WHATSSIP_SIP_USER` to the numeric extension. If port 5060 is occupied, set `WHATSSIP_SIP_PORT` to a free port and use that same port in your firewall and SIP registrar settings.
+4. Before binding a LAN address, configure the host firewall to admit TCP 8443 only from your admin device, TCP 5060 only from the SIP device or PBX, and UDP 17000–17015 only from the SIP device or PBX. In isolated `udp-lab` mode use UDP 5060 instead. Do not add a router port forward. Set `WHATSSIP_BIND` to the RingMeow host's reserved LAN IPv4, `WHATSSIP_FRITZ_IP` to the SIP device or PBX's LAN IPv4, and optionally `WHATSSIP_SIP_USER` to the numeric extension. If port 5060 is occupied, set `WHATSSIP_SIP_PORT` to a free port and use that same port in your firewall and SIP registrar settings.
 5. Build with `docker compose build`. Run `./scan.sh whatssip:local` with govulncheck and Trivy installed. Start with `docker compose up -d` only after the firewall and TLS trust are configured. Set up the SIP device or PBX SIP provider account against the LAN bind address and configured user and password, and route it to one spare handset. Verify Digest SHA-256, certificate trust, reverse-direction INVITE delivery and SRTP on the installed PBX firmware. There is no automatic downgrade.
 6. Visit HTTPS port 8443 with the admin client certificate. Select **Pair WhatsApp** and scan the QR code from **Linked devices** in the account you want to link.
 
 ## Dashboard access
 
-By default, the dashboard serves HTTP at `http://<WhatsSIP-host-IP>:8443/`. With a usable server certificate, it also serves HTTPS on the same port at `https://<WhatsSIP-host-IP>:8443/`. Use the IP address of the machine running WhatsSIP and the configured dashboard port if you changed it.
+By default, the dashboard serves HTTP at `http://<RingMeow-host-IP>:8443/`. With a usable server certificate, it also serves HTTPS on the same port at `https://<RingMeow-host-IP>:8443/`. Use the IP address of the machine running RingMeow and the configured dashboard port if you changed it.
 
 For HTTPS, place `server.crt` and `server.key` in the private TLS directory. The certificate must cover the IP or hostname you use, and the browser must trust its issuer. HTTPS does not require a browser client certificate by default.
 
-Administrators can set `WHATSSIP_ADMIN_MODE` in the Compose environment to pin `http`, `https`, `both`, or `https-mtls`. The last mode also requires an admin CA and browser client certificate. All modes use the same dashboard port and password/MFA settings. **Connection and ports** lets you change the web and SIP ports. WhatsSIP saves them and restarts. Update the SIP registrar port on your SIP device and any host firewall rules tied to the previous ports. Initially, `WHATSSIP_WEB_PORT` and `WHATSSIP_SIP_PORT` set the defaults. Keep the dashboard on a trusted LAN or limit access to your VPN. HTTP does not encrypt browser traffic. These settings do not change encrypted storage or SIP transport.
+Administrators can set `WHATSSIP_ADMIN_MODE` in the Compose environment to pin `http`, `https`, `both`, or `https-mtls`. The last mode also requires an admin CA and browser client certificate. All modes use the same dashboard port and password/MFA settings. **Connection and ports** lets you change the web and SIP ports. RingMeow saves them and restarts. Update the SIP registrar port on your SIP device and any host firewall rules tied to the previous ports. Initially, `WHATSSIP_WEB_PORT` and `WHATSSIP_SIP_PORT` set the defaults. Keep the dashboard on a trusted LAN or limit access to your VPN. HTTP does not encrypt browser traffic. These settings do not change encrypted storage or SIP transport.
 
 ## Call forwarding
 
@@ -219,11 +219,11 @@ Administrators can set `WHATSSIP_ADMIN_MODE` in the Compose environment to pin `
 
 ### Install a software update from the Dashboard
 
-Open **Software updates**, select **Check for updates**, then choose **Install update** if a newer release is available. Debian checks the signed package and a rollback copy before installing, then restarts WhatsSIP. The Dashboard shows an **Updating WhatsSIP** page that follows the update and reloads by itself when WhatsSIP is back; sign in again if asked. After an upgrade, a **What's new** note on the overview sums up the changes until you choose **Got it**. The Debian package includes the verifier. Scheduled updates remain optional. For an offline upgrade, download `WhatsSIP-INSTALLED-to-NEW.tar` for your installed version from the latest release's assets and choose **Upgrade from file**. See the [verification and restore guide](docs/SETUP.md#signed-offline-updates).
+Open **Software updates**, select **Check for updates**, then choose **Install update** if a newer release is available. Debian checks the signed package and a rollback copy before installing, then restarts RingMeow. The Dashboard shows an **Updating RingMeow** page that follows the update and reloads by itself when RingMeow is back; sign in again if asked. After an upgrade, a **What's new** note on the overview sums up the changes until you choose **Got it**. The Debian package includes the verifier. Scheduled updates remain optional. For an offline upgrade, download `WhatsSIP-INSTALLED-to-NEW.tar` for your installed version from the latest release's assets and choose **Upgrade from file**. See the [verification and restore guide](docs/SETUP.md#signed-offline-updates).
 
 ## Connect a SIP device
 
-1. In the WhatsSIP dashboard, open **Set up a SIP device** for the registrar address, port, transport, and allowed device address.
+1. In the RingMeow dashboard, open **Set up a SIP device** for the registrar address, port, transport, and allowed device address.
 2. Add a SIP account to your desk phone, softphone, or PBX. Enter the same configured SIP username for the username and authentication name, and use the matching SIP password. The shared credentials are managed under **Passwords**. Dedicated credentials are managed under the linked account’s **SIP settings**.
 3. Select G.711 A-law (PCMA) or G.711 μ-law (PCMU) and match the configured SIP and media modes. New Debian installs default to SIP over UDP with RTP. In **Connection and ports**, choose **TLS (encrypted SIP)** for SIP TLS and SDES-SRTP. Upgrades keep the existing transport until you change it. On Debian, UDP defaults to MD5 Digest for compatibility with softphones such as Zoiper. TLS uses SHA-256 Digest. Administrators can set `WHATSSIP_SIP_LAB_MD5=0` to require SHA-256 Digest on UDP.
 4. For a LAN device, enter its private IP in the dashboard's SIP setup and save the changes. Apply the host firewall rules for that peer if your installation manages them manually.
@@ -231,24 +231,24 @@ Open **Software updates**, select **Check for updates**, then choose **Install u
 
 ## Outgoing WhatsApp calls
 
-Outgoing voice calls are experimental and enabled on new installations. The shared SIP line starts disabled. Upgrades and restores preserve both preferences. In the Dashboard, open **Outgoing WhatsApp calls**, review the setting, and enter your current admin password. Select a dialling country to use full national numbers, including the area code where needed. For example, **United Kingdom** accepts UK numbers such as `07400123456`, and **United States** accepts 10-digit numbers such as `2025550143`. International numbers starting with `+` or `00` work with any selection. Have the approved SIP device register with its WhatsSIP credentials before calling. Configure the SIP phone or PBX to select the WhatsSIP line for that call.
+Outgoing voice calls are experimental and enabled on new installations. The shared SIP line starts disabled. Upgrades and restores preserve both preferences. In the Dashboard, open **Outgoing WhatsApp calls**, review the setting, and enter your current admin password. Select a dialling country to use full national numbers, including the area code where needed. For example, **United Kingdom** accepts UK numbers such as `07400123456`, and **United States** accepts 10-digit numbers such as `2025550143`. International numbers starting with `+` or `00` work with any selection. Have the approved SIP device register with its RingMeow credentials before calling. Configure the SIP phone or PBX to select the RingMeow line for that call.
 
-A shared SIP line can place a call when exactly one linked WhatsApp account uses it. If several linked accounts share the line, configure a dedicated SIP login for the account you want to call from. WhatsSIP uses WhatsApp voice calling for this route. Keep your normal phone service for emergency calls.
+A shared SIP line can place a call when exactly one linked WhatsApp account uses it. If several linked accounts share the line, configure a dedicated SIP login for the account you want to call from. RingMeow uses WhatsApp voice calling for this route. Keep your normal phone service for emergency calls.
 
 ## Disconnect alerts
 
-While a linked WhatsApp account is disconnected, its WhatsApp calls cannot ring your phones. After two minutes, the Dashboard shows a red warning that names the account and says whether WhatsSIP is reconnecting or the link was removed on the phone. A removed link stays in the warning until you pair that number again or remove that account.
+While a linked WhatsApp account is disconnected, its WhatsApp calls cannot ring your phones. After two minutes, the Dashboard shows a red warning that names the account and says whether RingMeow is reconnecting or the link was removed on the phone. A removed link stays in the warning until you pair that number again or remove that account.
 
 Under **Alerts**, you can also choose **Ring my phones**, **E-mail me**, or both. Both are off by default. Choose how long an account must stay disconnected before an alert is sent: 5, 10 (the default), 30 or 60 minutes. Each alert is sent once per disconnection.
 
-- **Ring my phones** rings the SIP phones for that account, showing **WhatsApp offline** as the caller. Choose **Ring for** 15, 30 (the default), 45 or 60 seconds; your phone system may stop sooner, for example if it sends unanswered calls to voicemail. If someone answers, WhatsSIP hangs up after two seconds; no audio is sent. Phones are not rung while Do Not Disturb applies.
-- **E-mail me** sends an e-mail when an account disconnects and another when it connects again. Enter the outgoing mail (SMTP) details from your e-mail provider. Choose **TLS** (usually port 465) or **STARTTLS** (usually port 587). Many providers, such as Gmail and Outlook, need an app password instead of your normal password. The connection is always encrypted and the mail server's certificate is checked; WhatsSIP never sends mail unencrypted. If the mail server is unavailable, WhatsSIP tries again every minute, up to five attempts in all.
+- **Ring my phones** rings the SIP phones for that account, showing **WhatsApp offline** as the caller. Choose **Ring for** 15, 30 (the default), 45 or 60 seconds; your phone system may stop sooner, for example if it sends unanswered calls to voicemail. If someone answers, RingMeow hangs up after two seconds; no audio is sent. Phones are not rung while Do Not Disturb applies.
+- **E-mail me** sends an e-mail when an account disconnects and another when it connects again. Enter the outgoing mail (SMTP) details from your e-mail provider. Choose **TLS** (usually port 465) or **STARTTLS** (usually port 587). Many providers, such as Gmail and Outlook, need an app password instead of your normal password. The connection is always encrypted and the mail server's certificate is checked; RingMeow never sends mail unencrypted. If the mail server is unavailable, RingMeow tries again every minute, up to five attempts in all.
 
 Save with your current admin password. **Save and test** sends a test e-mail and rings the first linked account whose SIP phone is registered, and reports each result separately. The SMTP password is stored in the encrypted settings database, included in encrypted backups, and never shown in the Dashboard.
 
 ## System and machine power
 
-On Debian installations, **System** shows the host name, operating system, architecture, uptime, CPU load, memory, storage, temperature and network details. **Restart WhatsSIP** restarts only WhatsSIP. Under **Machine power**, type `SHUTDOWN` or `RESTART` to shut down or restart the whole machine. Both end all calls; after a shutdown, someone must turn the machine back on in person. Machine power controls are not offered in Docker, other containers or WSL.
+On Debian installations, **System** shows the host name, operating system, architecture, uptime, CPU load, memory, storage, temperature and network details. **Restart RingMeow** restarts only RingMeow. Under **Machine power**, type `SHUTDOWN` or `RESTART` to shut down or restart the whole machine. Both end all calls; after a shutdown, someone must turn the machine back on in person. Machine power controls are not offered in Docker, other containers or WSL.
 
 ## Dashboard backup and restore
 
@@ -256,10 +256,10 @@ Open **Backup and restore** in the Dashboard over either HTTP or HTTPS. The back
 
 The overview reminds you to download a backup if you have never downloaded one from the Dashboard or the last one is more than 90 days old. **Backup and restore** shows the date of the last download.
 
-To restore, choose the backup, enter its passphrase and your current admin password, and confirm replacement. The app checks the backup before scheduling a restart. Sign in with the admin password and MFA from the restored backup. Update any SIP clients and firewall rules if the restored ports differ. WhatsSIP keeps the prior database and caller lists in the protected state directory for rollback. On a different installation, pair again. Dedicated SIP logins stay inactive until you pair the same WhatsApp identity.
+To restore, choose the backup, enter its passphrase and your current admin password, and confirm replacement. The app checks the backup before scheduling a restart. Sign in with the admin password and MFA from the restored backup. Update any SIP clients and firewall rules if the restored ports differ. RingMeow keeps the prior database and caller lists in the protected state directory for rollback. On a different installation, pair again. Dedicated SIP logins stay inactive until you pair the same WhatsApp identity.
 
 ## Testing and technical notes
 
-Live PBX tests confirmed inbound ringing, two-way audio, hangup from either end, and recovery after restarting WhatsSIP. A live group voice test also passed with an allowed caller starting the call. Outgoing WhatsApp voice calls are experimental and require further physical-device validation. Video calls are outside the current scope.
+Live PBX tests confirmed inbound ringing, two-way audio, hangup from either end, and recovery after restarting RingMeow. A live group voice test also passed with an allowed caller starting the call. Outgoing WhatsApp voice calls are experimental and require further physical-device validation. Video calls are outside the current scope.
 
 [Installer test workflows](.github/workflows) · [Historical test and dependency notes](https://github.com/WhatsSIP/WhatsSIP/blob/97add2d71339e47eefe6d9fd18171fd90543a7b5/README.md#upstream-api-and-license-verification)
