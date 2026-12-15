@@ -850,6 +850,10 @@ jobs:
 
           New administrators can follow the setup guide or skip optional steps and reopen it from Help. Existing installations keep their configuration. For an offline update, use the [archive preparation instructions](https://github.com/WhatsSIP/WhatsSIP/blob/main/docs/SETUP.md#recovery-and-updates). Dashboards that still have four upload fields require both original packages and their signatures for the transition.
 
+          ### Disconnect alerts
+
+          The Dashboard now shows a red warning when a linked WhatsApp account has been disconnected for two minutes or more. Under **Alerts**, you can also choose to ring your SIP phones or receive an e-mail when an account stays disconnected. Both are off by default. E-mail alerts always use an encrypted connection; use an app password from your mail provider.
+
           ### Experimental outgoing WhatsApp calls
 
           New installations enable outgoing calls and start with the shared line off. Existing settings are preserved. Review **Outgoing WhatsApp calls** and configure either a dedicated account or the shared line. Register an approved SIP phone or PBX, then dial through the WhatsSIP line. Select your dialling country to dial full national numbers. International numbers starting with `+` or `00` also work. A physical SIP phone to WhatsApp call is still pending validation.
