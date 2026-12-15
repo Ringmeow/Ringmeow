@@ -98,6 +98,7 @@ upgrade_like_online() {
     python3 -I -c '
 import fcntl, importlib.util, os, sys
 from pathlib import Path
+sys.dont_write_bytecode = True  # leave nothing behind in the package folder
 spec = importlib.util.spec_from_file_location("updater", sys.argv[1])
 u = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(u)
@@ -181,7 +182,11 @@ if [[ $old != "$new" ]]; then
   printf '%s 03:00\n' "$(date +%F)" | sudo tee /var/lib/ringmeow-updater/last-check >/dev/null
   sudo systemd-run --wait --pipe -p IPAddressDeny=any -p IPAddressAllow=localhost \
     python3 -I /usr/lib/ringmeow/auto-update.py
-  if dpkg-query -W whatssip 2>/dev/null; then exit 1; fi
+  case "$(dpkg-query -W -f='${db:Status-Status}' whatssip 2>/dev/null || true)" in
+    ''|not-installed) ;;
+    *) exit 1 ;;
+  esac
+  if sudo test -e /usr/lib/whatssip; then exit 1; fi
   for leftover in /var/lib/whatssip-updater /var/lib/whatssip-update-settings /var/lib/whatssip-call.lock /etc/whatssip; do
     if sudo test -e "$leftover" || sudo test -L "$leftover"; then exit 1; fi
   done
