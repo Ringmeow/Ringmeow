@@ -152,13 +152,13 @@ jobs:
               assert b"5) Automatic updates" not in output, output
           menu = (b"1) Install, upgrade or repair", b"2) Back up", b"3) Restore a backup", b"4) Uninstall", b"0) Exit")
           try:
-              wait_prompt(b"WhatsSIP", menu)
+              wait_prompt(b"Ringmeow", menu)
               os.write(master, b"\n")
-              wait_prompt(b"WhatsSIP", menu)
+              wait_prompt(b"Ringmeow", menu)
               os.write(master, b"4\n")
-              wait_prompt(b"Uninstall WhatsSIP", (b"1) Keep settings and uninstall", b"2) Back up settings and uninstall", b"3) Delete everything and uninstall", b"0) Back"))
+              wait_prompt(b"Uninstall Ringmeow", (b"1) Keep settings and uninstall", b"2) Back up settings and uninstall", b"3) Delete everything and uninstall", b"0) Back"))
               os.write(master, b"0\n")
-              wait_prompt(b"WhatsSIP", menu)
+              wait_prompt(b"Ringmeow", menu)
               os.write(master, b"0\n")
               assert process.wait(timeout=10) == 0
           finally:
@@ -264,7 +264,7 @@ jobs:
           done
           if sh install.sh uninstall --purge </dev/null; then exit 1; fi
           sh install.sh uninstall > /tmp/removal.log
-          grep -F 'Your WhatsSIP settings and data have been preserved.' /tmp/removal.log
+          grep -F 'Your Ringmeow settings and data have been preserved.' /tmp/removal.log
           for path in /var/lib/whatssip /var/lib/whatssip-updater /var/lib/whatssip-update-settings /var/lib/whatssip-service-owner /var/lib/whatssip-call.lock /etc/whatssip; do
             if test -e "$path"; then grep -Fx "  $path" /tmp/removal.log; else ! grep -Fx "  $path" /tmp/removal.log || exit 1; fi
           done

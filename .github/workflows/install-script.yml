@@ -28,9 +28,9 @@ jobs:
           sh -n install.sh
           bash -n install.sh
           printf ' 0 \n' | SHELL=/bin/bash script -qec 'bash <(cat install.sh)' /dev/null > quick.txt
-          grep -F "Thank you for using WhatsSIP" quick.txt
+          grep -F "Thank you for using Ringmeow" quick.txt
           printf '0\n' | script -qec 'sh install.sh' /dev/null > menu.txt
-          grep -F 'Welcome to WhatsSIP' menu.txt
+          grep -F 'Welcome to Ringmeow' menu.txt
           grep -F '1) Install, upgrade or repair' menu.txt
           grep -F '0) Exit' menu.txt
       - name: Scan the setup script
