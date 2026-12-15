@@ -79,7 +79,9 @@ if [ "$1" = configure ]; then
     systemctl daemon-reload
     systemctl enable whatssip.service
     systemctl enable --now whatssip-update.timer
-    systemctl enable --now whatssip-power.path
+    systemctl enable whatssip-power.path
+    # Restart so an upgraded watcher follows the new request location.
+    systemctl restart whatssip-power.path
     if ! deb-systemd-invoke restart whatssip.service; then
       systemctl --no-pager --full status whatssip.service >&2 || true
       journalctl --no-pager -u whatssip.service -n 30 >&2 || true
