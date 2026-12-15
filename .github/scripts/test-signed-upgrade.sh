@@ -65,8 +65,8 @@ sudo install -m755 "candidate/usr/lib/whatssip/$arch/gh" "/usr/lib/whatssip/$arc
 stage=/var/lib/whatssip-update-settings/local-update
 sudo install -d -m700 -o whatssip "$stage"
 for ext in deb deb.sigstore.json; do
-  sudo install -o whatssip -m600 "previous/WhatsSIP.$ext" "$stage/previous.$ext"
-  sudo install -o whatssip -m600 "dist/WhatsSIP.$ext" "$stage/candidate.$ext"
+  sudo install -o whatssip -m600 "previous/Ringmeow.$ext" "$stage/previous.$ext"
+  sudo install -o whatssip -m600 "dist/Ringmeow.$ext" "$stage/candidate.$ext"
 done
 sudo systemd-run --wait --pipe -p IPAddressDeny=any -p IPAddressAllow=localhost \
   python3 -I "$PWD/candidate/usr/lib/whatssip/auto-update.py"

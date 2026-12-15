@@ -32,7 +32,7 @@ fetch() {
   # The package is renamed from whatssip to ringmeow; archives may span the rename.
   case "$(dpkg-deb -f "$dir/Ringmeow.deb" Package)" in whatssip | ringmeow) ;; *) exit 1 ;; esac
   test "$(dpkg-deb -f "$dir/Ringmeow.deb" Architecture)" = all
-  for ext in deb deb.sigstore.json; do mv "$dir/WhatsSIP.$ext" "$stage/$name.$ext"; done
+  for ext in deb deb.sigstore.json; do mv "$dir/Ringmeow.$ext" "$stage/$name.$ext"; done
 }
 fetch "$1" previous
 fetch "$2" candidate
