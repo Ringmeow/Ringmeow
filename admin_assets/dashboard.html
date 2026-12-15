@@ -162,6 +162,7 @@
         <button>Save call policy</button>
       </form>
       <h3 class="add">Allow list <span class="detail">· {{len .Callers}} allowed</span></h3>
+      <p class="detail">★ Important callers still ring your phones when Do Not Disturb is on. Mark a caller as Important when you add or edit them. A caller must be on this allow list to be Important, and the block list always takes priority.</p>
       {{if .AllowListWarning}}<p class="notice error" role="alert">The saved allow list could not be read. Forwarding is disabled. Adding a caller starts a fresh list and keeps a copy of the old file.</p>{{end}}
       {{if .Callers}}<ul class="callers">
       {{range .Callers}}
