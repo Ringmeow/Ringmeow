@@ -1,0 +1,36 @@
+name: Offline upgrade archives
+
+# Attaches ready-made "Upgrade from file" archives to an existing release.
+# New releases get them automatically in unix-installers.yml; this is for
+# releases published before that, or to retry a skipped archive.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag, for example v0.1.82-1
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  attach:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: offline-archives-${{ inputs.tag }}
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Attach verified offline upgrade archives
+        run: |
+          set -euo pipefail
+          test "$(gh release view "$TAG" --json isDraft,isPrerelease --jq '"\(.isDraft) \(.isPrerelease)"')" = "false false"
+          .github/scripts/offline-archives.sh "$TAG"

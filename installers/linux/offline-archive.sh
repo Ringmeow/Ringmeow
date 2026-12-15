@@ -12,9 +12,17 @@ trap 'rm -rf -- "$stage"' EXIT
 fetch() {
   local version=$1 name=$2 dir="$stage/$2"
   gh release download "v$version" -R "$repo" -D "$dir" -p WhatsSIP.deb -p WhatsSIP.deb.sigstore.json
-  gh attestation verify "$dir/WhatsSIP.deb" --bundle "$dir/WhatsSIP.deb.sigstore.json" --repo "$repo" \
-    --cert-identity "https://github.com/$repo/.github/workflows/unix-installers.yml@refs/heads/main" \
-    --source-ref refs/heads/main --deny-self-hosted-runners
+  # The same signers the updater accepts: this repository and its earlier name.
+  local signer verified=
+  for signer in "$repo" JohnWallerUK/WhatsSIP; do
+    if gh attestation verify "$dir/WhatsSIP.deb" --bundle "$dir/WhatsSIP.deb.sigstore.json" --repo "$signer" \
+      --cert-identity "https://github.com/$signer/.github/workflows/unix-installers.yml@refs/heads/main" \
+      --source-ref refs/heads/main --deny-self-hosted-runners; then
+      verified=1
+      break
+    fi
+  done
+  test -n "$verified"
   test "$(dpkg-deb -f "$dir/WhatsSIP.deb" Version)" = "$version"
   test "$(dpkg-deb -f "$dir/WhatsSIP.deb" Package)" = whatssip
   test "$(dpkg-deb -f "$dir/WhatsSIP.deb" Architecture)" = all

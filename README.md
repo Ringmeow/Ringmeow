@@ -216,7 +216,7 @@ Administrators can set `WHATSSIP_ADMIN_MODE` in the Compose environment to pin `
 
 ### Install a software update from the Dashboard
 
-Open **Software updates**, select **Check for updates**, then choose **Install update** if a newer release is available. Debian checks the signed package and a rollback copy before installing, then restarts WhatsSIP. The Debian package includes the verifier. Scheduled updates remain optional. For an offline upgrade choose **Upgrade from file**. Select one offline archive for the installed and target versions. See the [verification and restore guide](docs/SETUP.md#signed-offline-updates).
+Open **Software updates**, select **Check for updates**, then choose **Install update** if a newer release is available. Debian checks the signed package and a rollback copy before installing, then restarts WhatsSIP. The Debian package includes the verifier. Scheduled updates remain optional. For an offline upgrade, download `WhatsSIP-INSTALLED-to-NEW.tar` for your installed version from the latest release's assets and choose **Upgrade from file**. See the [verification and restore guide](docs/SETUP.md#signed-offline-updates).
 
 ## Connect a SIP device
 
