@@ -514,3 +514,79 @@ html.christmas { background: #f5f7f2; --accent: #176044; --muted: #53685d; }
   .call-who { flex-basis: calc(100% - 140px); }
   .call-outcome { max-width: 120px; font-size: .72rem; }
 }
+
+/* Ringmeow theme: the navy, teal, cream and sunshine of www.ringmeow.com.
+   Colours, outlines and shadows only. Every control stays where it was. */
+:root {
+  --rm-navy: #0b2f54;
+  --rm-teal: #01b4a5;
+  --rm-teal-dark: #027a82;
+  --rm-teal-tint: #ddf5f2;
+  --rm-sun-tint: #fff1c4;
+  --rm-sky-tint: #e3eefa;
+  color: #14263a;
+  background-color: #fff8e6;
+  background-image: radial-gradient(rgba(11, 47, 84, .07) 1.2px, transparent 1.3px);
+  background-size: 22px 22px;
+  --raised: #e9f6f4;
+  --line: #d5dfe9;
+  --muted: #4b5d70;
+  --accent: #027a82;
+}
+h1, h2, h3, legend { color: var(--rm-navy); }
+.top { background: #fff; border-bottom: 3px solid var(--rm-navy); }
+.dashboard-sidebar { background: #fff; border-right: 2px solid var(--rm-navy); }
+.dashboard-sidebar a { color: var(--rm-navy); font-weight: 600; }
+.dashboard-sidebar a:hover, .dashboard-sidebar a[aria-current] { color: var(--rm-navy); background: var(--rm-teal-tint); box-shadow: inset 4px 0 0 var(--rm-teal); }
+.nav-label { color: var(--rm-teal-dark); }
+button, .button { background: var(--rm-teal-dark); color: #fff; border: 2px solid var(--rm-navy); box-shadow: 3px 3px 0 var(--rm-navy); font-weight: 700; transition: transform .1s, box-shadow .1s, background .15s; }
+button:hover, .button:hover { background: var(--rm-navy); }
+button:active, .button:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--rm-navy); }
+button:disabled { box-shadow: none; opacity: .6; }
+.logout { background: #fff; color: var(--rm-navy); }
+.logout:hover { background: var(--rm-teal-tint); }
+.danger { background: #fff; color: #9f332f; border-color: #9f332f; box-shadow: 3px 3px 0 #9f332f; }
+.danger:hover { background: #fce7e3; }
+input, textarea, select, .dnd-row select { background: #fff; border-color: #aebdcc; }
+input:focus, textarea:focus, select:focus { border-color: var(--rm-teal-dark); }
+input::placeholder { color: #66778a; }
+input[type="radio"], input[type="checkbox"] { accent-color: var(--rm-teal-dark); }
+.status-card, .panel { border: 2px solid var(--rm-navy); box-shadow: 4px 4px 0 var(--rm-navy); }
+.status-grid .status-card:nth-child(1) { background: var(--rm-teal-tint); }
+.status-grid .status-card:nth-child(2) { background: var(--rm-sky-tint); }
+.status-grid .status-card:nth-child(3) { background: var(--rm-sun-tint); }
+#dashboard-overview .status-card h2 span { color: var(--rm-teal-dark); }
+#dashboard-overview .status-link { border-top-color: rgba(11, 47, 84, .18); }
+.overview-avatar, .quick-icon { background: var(--rm-teal-tint); color: var(--rm-navy); }
+.overview-avatar.sip-avatar { background: var(--rm-sky-tint); }
+.overview-quick-grid > a { border-color: #aebdcc; }
+.overview-quick-grid > a:hover { background: var(--rm-teal-tint); border-color: var(--rm-navy); }
+.overview-quick-grid b { color: var(--rm-teal-dark); }
+.setup-guide { border-top: 4px solid var(--rm-teal); }
+.login-layout { background: #fff8e6; }
+.login-side { background: transparent; }
+
+/* December keeps its festive red and gold touches on the Ringmeow colours. */
+html.christmas { background-color: #fff8e6; --accent: #027a82; --muted: #4b5d70; }
+.christmas .top { border-bottom: 3px solid #b83139; }
+.christmas .dashboard-sidebar { background: #fff; }
+.christmas .dashboard-sidebar a[aria-current], .christmas .dashboard-sidebar a:hover { background: var(--rm-teal-tint); color: var(--rm-navy); }
+.christmas .status-grid .status-card:nth-child(1) { background: var(--rm-teal-tint); }
+.christmas .status-grid .status-card:nth-child(2) { background: var(--rm-sky-tint); }
+.christmas .status-grid .status-card:nth-child(3) { background: var(--rm-sun-tint); }
+.christmas button:not(.logout):not(.danger):not(:disabled), .christmas .button:not(.danger):not(.logout) { background: var(--rm-teal-dark); }
+.christmas button:not(.logout):not(.danger):not(:disabled):hover, .christmas .button:not(.danger):not(.logout):hover { background: var(--rm-navy); }
+.christmas .login-side { background: transparent; }
+/* The same playful wiggle as the website when you point at an icon. */
+.brand-image, .quick-icon, .dashboard-sidebar a span { transition: transform .2s; }
+.dashboard-sidebar a span { display: inline-block; }
+.brand:hover .brand-image { transform: rotate(-3deg) scale(1.04); }
+.overview-quick-grid > a:hover .quick-icon { transform: rotate(-8deg) scale(1.1); }
+.dashboard-sidebar a:hover span { transform: rotate(-10deg) scale(1.15); }
+@media (prefers-reduced-motion: reduce) {
+  button, .button, .brand-image, .quick-icon, .dashboard-sidebar a span { transition: none; }
+  button:active, .button:active, .brand:hover .brand-image, .overview-quick-grid > a:hover .quick-icon, .dashboard-sidebar a:hover span { transform: none; }
+}
+@media (max-width: 720px) {
+  .dashboard-sidebar { border-right: 0; border-bottom: 2px solid var(--rm-navy); }
+}
