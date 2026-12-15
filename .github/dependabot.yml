@@ -1,12 +1,22 @@
 version: 2
+# Dependency updates arrive once a month, grouped into one pull request per
+# ecosystem, so they can be reviewed and tested together before a release.
 updates:
   - package-ecosystem: gomod
     directory: /
     schedule:
-      interval: daily
+      interval: monthly
     open-pull-requests-limit: 5
+    groups:
+      go-modules:
+        patterns:
+          - "*"
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: daily
+      interval: monthly
     open-pull-requests-limit: 5
+    groups:
+      github-actions:
+        patterns:
+          - "*"

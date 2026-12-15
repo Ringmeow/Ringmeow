@@ -4,16 +4,16 @@ go 1.27.5
 
 require (
 	github.com/emiago/diago v0.42.2
-	github.com/emiago/sipgo v1.7.2
-	github.com/icholy/digest v1.2.0
-	github.com/mattn/go-sqlite3 v1.14.48
+	github.com/emiago/sipgo v1.7.5
+	github.com/icholy/digest v1.2.1
+	github.com/mattn/go-sqlite3 v1.14.53
 	github.com/nyaruka/phonenumbers/v2 v2.1.0
 	github.com/polymorfa/hypermeow v0.0.0-20260906031440-90f9e4ec2c88
 	github.com/purpshell/meowcaller v0.0.0-20261208073839-59cb69003f2b
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
 	golang.org/x/crypto v0.60.0
-	golang.org/x/text v0.44.0
-	golang.org/x/time v0.14.0
+	golang.org/x/text v0.45.0
+	golang.org/x/time v0.16.0
 	google.golang.org/protobuf v1.36.11
 )
 
