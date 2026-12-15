@@ -336,7 +336,7 @@ while [ "$#" -eq 0 ]; do
   printf 'Bring your WhatsApp calls to your SIP phones.\n\n'
   printf 'This setup assistant will help you install,\nupdate and maintain WhatsSIP.\n\n'
   printf '  1) Install, upgrade or repair\n  2) Back up your settings\n  3) Restore a backup\n  4) Uninstall WhatsSIP\n  5) Run health diagnostics\n  6) Configure operating system updates\n  7) Review network / static IP address\n  8) Check firewall\n  0) Exit\n\n'
-  printf '© WhatsSIP.net\nChoose an option: '
+  printf '© Ringmeow.com\nChoose an option: '
   IFS= read -r choice || { printf '\nInput closed; setup cancelled.\n' >&2; exit 1; }
   choice=$(printf '%s' "$choice" | LC_ALL=C sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
   case "$choice" in
@@ -365,7 +365,7 @@ while [ "$#" -eq 0 ]; do
     4)
       printf '\nUninstall WhatsSIP\n\n'
       printf '  1) Keep settings and uninstall\n  2) Back up settings and uninstall\n  3) Delete everything and uninstall\n  0) Back\n\n'
-      printf '© WhatsSIP.net\nChoose an option: '
+      printf '© Ringmeow.com\nChoose an option: '
       IFS= read -r choice || exit 0
       case "$choice" in
         1) printf 'Keep settings and uninstall WhatsSIP? [y/N] '; IFS= read -r confirm || exit 0; case "$confirm" in y|Y|yes|YES) set -- uninstall ;; esac ;;
