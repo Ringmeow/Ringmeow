@@ -11,8 +11,20 @@ cleanup() {
   fi
 }
 
+# Ringmeow was called WhatsSIP. An installation may still use the old package
+# name ("whatssip") and its folders until it upgrades to the "ringmeow" package.
+current_name() {
+  for name in ringmeow whatssip; do
+    if [ "$(dpkg-query -W -f='${db:Status-Status}' "$name" 2>/dev/null || true)" = installed ]; then
+      printf '%s\n' "$name"
+      return 0
+    fi
+  done
+  printf 'ringmeow\n'
+}
+
 verify_release() {
-  verifier=/usr/lib/whatssip/$architecture/gh
+  verifier=/usr/lib/$(current_name)/$architecture/gh
   if [ ! -x "$verifier" ]; then
     case "$architecture" in
       amd64) digest=1bbab1a7006c882dcfb729ea48dd592958b0a681b38da26692018f941955266d ;;
@@ -36,7 +48,7 @@ verify_release() {
   fi
   test "$(dpkg-deb -f "$package" Version)" = "${tag#v}"
   test "$(dpkg-deb -f "$package" Architecture)" = all
-  test "$(dpkg-deb -f "$package" Package)" = whatssip
+  case "$(dpkg-deb -f "$package" Package)" in ringmeow|whatssip) ;; *) exit 1 ;; esac
 }
 trap cleanup EXIT
 trap 'exit 129' HUP
@@ -133,15 +145,19 @@ configure_os_updates() {
   case "$confirm" in y|Y|yes|YES) ;; *) return 0 ;; esac
   if ! run_as_root sh -c '
     set -eu
-    dest=/etc/apt/apt.conf.d/99whatssip-reboot
-    if [ -e "$dest" ] || [ -L "$dest" ]; then
-      [ -f "$dest" ] && [ ! -L "$dest" ] && grep -qx "// Managed by WhatsSIP Setup" "$dest" || exit 1
-    fi
-    tmp=$(mktemp /etc/apt/apt.conf.d/.whatssip-reboot.XXXXXX)
+    dest=/etc/apt/apt.conf.d/99ringmeow-reboot
+    old=/etc/apt/apt.conf.d/99whatssip-reboot
+    for file in "$dest" "$old"; do
+      if [ -e "$file" ] || [ -L "$file" ]; then
+        [ -f "$file" ] && [ ! -L "$file" ] && grep -qx "// Managed by WhatsSIP Setup" "$file" || exit 1
+      fi
+    done
+    tmp=$(mktemp /etc/apt/apt.conf.d/.ringmeow-reboot.XXXXXX)
     trap "rm -f -- \"$tmp\"" EXIT
     printf "// Managed by WhatsSIP Setup\nUnattended-Upgrade::Automatic-Reboot \"%s\";\nUnattended-Upgrade::Automatic-Reboot-Time \"04:00\";\nUnattended-Upgrade::Automatic-Reboot-WithUsers \"true\";\n" "$1" > "$tmp"
     chmod 0644 "$tmp"
     mv -T -- "$tmp" "$dest"
+    rm -f -- "$old"
   ' sh "$reboot_value"; then
     printf 'Could not save reboot policy.\n' >&2
     return 0
@@ -156,6 +172,7 @@ offer_os_maintenance() {
   # Do not alter existing maintenance policies, even if disabled.
   if dpkg-query -W -f='${db:Status-Status}' unattended-upgrades 2>/dev/null | grep -qx installed ||
      [ -e /etc/apt/apt.conf.d/20auto-upgrades ] ||
+     [ -e /etc/apt/apt.conf.d/52ringmeow-os-maintenance ] ||
      [ -e /etc/apt/apt.conf.d/52whatssip-os-maintenance ] ||
      grep -Eq 'APT::Periodic::|Unattended-Upgrade::' /etc/apt/apt.conf.d/* 2>/dev/null; then
     printf '%s\n' 'Existing APT maintenance configuration detected; leaving it unchanged.'
@@ -180,7 +197,7 @@ offer_os_maintenance() {
     IFS= read -r reboot_choice || reboot_choice=no
     case "$reboot_choice" in y|Y|yes|YES) automatic_reboot=true ;; esac
   fi
-  if ! run_as_root sh -c 'umask 022; set -C; cat > "$1"' sh /etc/apt/apt.conf.d/52whatssip-os-maintenance <<MAINTENANCE
+  if ! run_as_root sh -c 'umask 022; set -C; cat > "$1"' sh /etc/apt/apt.conf.d/52ringmeow-os-maintenance <<MAINTENANCE
 APT::Periodic::Update-Package-Lists "1";
 APT::Periodic::Unattended-Upgrade "1";
 APT::Periodic::AutocleanInterval "7";
@@ -204,17 +221,18 @@ MAINTENANCE
 }
 
 offer_fail2ban() {
-  filter=/etc/fail2ban/filter.d/whatssip-dashboard.conf
-  jail=/etc/fail2ban/jail.d/whatssip-dashboard.local
+  jail_name=$(current_name)-dashboard
+  filter=/etc/fail2ban/filter.d/$jail_name.conf
+  jail=/etc/fail2ban/jail.d/$jail_name.local
   if ! run_as_root test -f "$filter"; then
     printf 'This Ringmeow package does not support the Dashboard Fail2Ban jail.\n'
     return 0
   fi
   if run_as_root test -e "$jail" || run_as_root test -L "$jail"; then
-    if run_as_root fail2ban-client status whatssip-dashboard >/dev/null 2>&1; then
+    if run_as_root fail2ban-client status "$jail_name" >/dev/null 2>&1; then
       printf 'Ringmeow Dashboard Fail2Ban protection is active.\n'
     else
-      printf 'A Ringmeow Fail2Ban jail is already configured. Check it with: sudo fail2ban-client status whatssip-dashboard\n'
+      printf 'A Ringmeow Fail2Ban jail is already configured. Check it with: sudo fail2ban-client status %s\n' "$jail_name"
     fi
     return 0
   fi
@@ -228,9 +246,9 @@ offer_fail2ban() {
     printf 'Fail2Ban dependencies could not be installed. Ringmeow is still installed.\n' >&2
     return 0
   fi
-  if ! run_as_root sh -c 'umask 022; set -C; cat > "$1"' sh "$jail" <<'JAIL'
+  if ! run_as_root sh -c 'umask 022; set -C; cat > "$1"' sh "$jail" <<JAIL
 # Managed by WhatsSIP Setup
-[whatssip-dashboard]
+[$jail_name]
 enabled = true
 backend = systemd
 usedns = no
@@ -246,10 +264,10 @@ JAIL
   if run_as_root fail2ban-client -t &&
     run_as_root systemctl start fail2ban.service &&
     run_as_root fail2ban-client reload &&
-    run_as_root fail2ban-client status whatssip-dashboard >/dev/null 2>&1; then
+    run_as_root fail2ban-client status "$jail_name" >/dev/null 2>&1; then
     printf 'Fail2Ban is active for Ringmeow Dashboard logins.\n'
   else
-    run_as_root fail2ban-client stop whatssip-dashboard >/dev/null 2>&1 || true
+    run_as_root fail2ban-client stop "$jail_name" >/dev/null 2>&1 || true
     run_as_root rm -f -- "$jail"
     printf 'Could not activate the Ringmeow Fail2Ban jail. Its configuration was removed.\n' >&2
   fi
@@ -257,13 +275,14 @@ JAIL
 
 health_diagnostics() {
   printf '\nRingmeow health diagnostics\n'
-  dpkg-query -W -f='${Package} ${Version} ${db:Status-Status}\n' whatssip 2>/dev/null || printf 'Package not installed.\n'
-  for unit in whatssip.service apt-daily.timer apt-daily-upgrade.timer; do
+  name=$(current_name)
+  dpkg-query -W -f='${Package} ${Version} ${db:Status-Status}\n' "$name" 2>/dev/null || printf 'Package not installed.\n'
+  for unit in "$name.service" apt-daily.timer apt-daily-upgrade.timer; do
     printf '%s: ' "$unit"
     systemctl is-active "$unit" || :
   done
   printf '\nPackage integrity (no output means no detected differences):\n'
-  run_as_root dpkg -V whatssip || :
+  run_as_root dpkg -V "$name" || :
   printf '\nDisk space:\n'
   df -h / /var/lib 2>/dev/null || :
   printf 'Modified configuration files are not necessarily errors.\n'
@@ -305,7 +324,7 @@ firewall_review() {
   fi
   printf 'Firewall activation and rule changes must be reviewed from a local console to avoid SSH lockout.\n'
   printf 'No firewall rules have been changed.\n'
-  if run_as_root fail2ban-client status whatssip-dashboard >/dev/null 2>&1; then
+  if run_as_root fail2ban-client status "$(current_name)-dashboard" >/dev/null 2>&1; then
     printf 'Ringmeow Dashboard Fail2Ban protection: Enabled (active).\n'
   else
     offer_fail2ban
@@ -313,7 +332,7 @@ firewall_review() {
 }
 
 backup_file() {
-  default_file="whatssip-$(date +%Y%m%d-%H%M%S).wsbackup"
+  default_file="ringmeow-$(date +%Y%m%d-%H%M%S).wsbackup"
   printf 'Backup file [%s]: ' "$default_file" >&2
   IFS= read -r file || return 1
   printf '%s\n' "${file:-$default_file}"
@@ -397,21 +416,26 @@ backup_restore() {
       [ "$#" -ge 2 ] && [ "$#" -le 4 ] || usage
     fi
     command -v python3 >/dev/null || { printf 'Install Python 3 to use backup and restore.\n' >&2; exit 1; }
-    if [ -z "${WHATSSIP_DASHBOARD_PORT:-}" ]; then
-      dashboard_port=$(run_as_root python3 -c 'import json; print(json.load(open("/run/whatssip/connection.json"))["webPort"])' 2>/dev/null || true)
+    name=$(current_name)
+    # RINGMEOW_DASHBOARD_PORT (or the older WHATSSIP_DASHBOARD_PORT) overrides the port.
+    if [ -z "${RINGMEOW_DASHBOARD_PORT:-}" ] && [ -n "${WHATSSIP_DASHBOARD_PORT:-}" ]; then
+      export RINGMEOW_DASHBOARD_PORT="$WHATSSIP_DASHBOARD_PORT"
+    fi
+    if [ -z "${RINGMEOW_DASHBOARD_PORT:-}" ]; then
+      dashboard_port=$(run_as_root python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["webPort"])' "/run/$name/connection.json" 2>/dev/null || true)
       if [ -n "$dashboard_port" ]; then
-        export WHATSSIP_DASHBOARD_PORT="$dashboard_port"
+        export RINGMEOW_DASHBOARD_PORT="$dashboard_port"
       fi
     fi
-    dashboard_mode=$(run_as_root python3 -c 'import json; print(json.load(open("/run/whatssip/connection.json"))["adminMode"])' 2>/dev/null || true)
+    dashboard_mode=$(run_as_root python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["adminMode"])' "/run/$name/connection.json" 2>/dev/null || true)
     case "$dashboard_mode" in
       https)
-        cert_path=/var/lib/whatssip/tls/loopback.crt
-        run_as_root test -f "$cert_path" || cert_path=/var/lib/whatssip/tls/server.crt
-        WHATSSIP_LOCAL_CERT=$(run_as_root openssl x509 -in "$cert_path" -outform PEM)
-        export WHATSSIP_LOCAL_CERT ;;
+        cert_path=/var/lib/$name/tls/loopback.crt
+        run_as_root test -f "$cert_path" || cert_path=/var/lib/$name/tls/server.crt
+        RINGMEOW_LOCAL_CERT=$(run_as_root openssl x509 -in "$cert_path" -outform PEM)
+        export RINGMEOW_LOCAL_CERT ;;
       https-mtls) echo "Use the Dashboard with your client certificate for backup or restore." >&2; exit 1 ;;
-      *) unset WHATSSIP_LOCAL_CERT ;;
+      *) unset RINGMEOW_LOCAL_CERT ;;
     esac
     python3 -c "$(cat <<'PYTHON'
 import getpass
@@ -470,10 +494,10 @@ action, filename, *sip_options = sys.argv[1:]
 path = Path(filename)
 limit = 64 << 20
 try:
-    port = int(os.environ.get("WHATSSIP_DASHBOARD_PORT", "8443"))
+    port = int(os.environ.get("RINGMEOW_DASHBOARD_PORT", "8443"))
     if not 1 <= port <= 65535:
         raise ValueError("Invalid local Dashboard port.")
-    cert = os.environ.get("WHATSSIP_LOCAL_CERT")
+    cert = os.environ.get("RINGMEOW_LOCAL_CERT")
     scheme = "https" if cert else "http"
     base = f"{scheme}://127.0.0.1:{port}"
     cookies = http.cookiejar.CookieJar()
@@ -618,7 +642,7 @@ case "${1:-}" in
     fi
     package=$(realpath -- "$package")
     case "$(dpkg-deb -f "$package" Package)" in
-      whatssip|whatssip-personal) ;;
+      ringmeow|whatssip|whatssip-personal) ;;
       *)
         printf 'Expected a Ringmeow Debian package.\n' >&2
         exit 1
@@ -653,14 +677,15 @@ case "${1:-}" in
       run_as_root apt-get install -y -- "$package"
     fi
     printf 'Ringmeow %s package installation completed.\n' "$package_version"
-    if run_as_root systemctl is-active --quiet whatssip.service; then
+    name=$(current_name)
+    if run_as_root systemctl is-active --quiet "$name.service"; then
       printf 'Health check: Ringmeow service is running.\n'
     else
-      printf 'Health check: Ringmeow service is not running. Check sudo systemctl status whatssip.\n' >&2
+      printf 'Health check: Ringmeow service is not running. Check sudo systemctl status %s.\n' "$name" >&2
     fi
     if [ -t 0 ]; then offer_fail2ban; offer_os_maintenance; fi
     printf '\n'
-    dashboard=$(run_as_root python3 -c 'import json; p=json.load(open("/run/whatssip/connection.json")); ip=p.get("adminLan"); print("https://%s:%d/" % (ip, p["webPort"]) if ip else "http://127.0.0.1:%d/" % p["webPort"])' 2>/dev/null || true)
+    dashboard=$(run_as_root python3 -c 'import json, sys; p=json.load(open(sys.argv[1])); ip=p.get("adminLan"); print("https://%s:%d/" % (ip, p["webPort"]) if ip else "http://127.0.0.1:%d/" % p["webPort"])' "/run/$name/connection.json" 2>/dev/null || true)
     case "$dashboard" in
       https://*)
         printf 'Open your Ringmeow Dashboard in a browser on a device that can reach this server.\n'
@@ -671,7 +696,7 @@ case "${1:-}" in
         printf '  %s\n' "$dashboard"
         ;;
       *)
-        printf 'Could not read the Dashboard address. Check the service with: sudo systemctl status whatssip\n'
+        printf 'Could not read the Dashboard address. Check the service with: sudo systemctl status %s\n' "$name"
         ;;
     esac
     if [ -t 0 ] && [ -x /usr/sbin/ufw ]; then
@@ -689,9 +714,9 @@ case "${1:-}" in
           ;;
       esac
     fi
-    if run_as_root test -s /var/lib/whatssip/secrets/admin-password; then
+    if run_as_root test -s "/var/lib/$name/secrets/admin-password"; then
       printf 'For a new installation, read the initial admin password on the server with:\n'
-      printf '  sudo cat /var/lib/whatssip/secrets/admin-password\n'
+      printf '  sudo cat /var/lib/%s/secrets/admin-password\n' "$name"
     fi
     ;;
   uninstall)
@@ -710,15 +735,17 @@ case "${1:-}" in
           printf 'Uninstall cancelled.\n'
           exit 1
         fi
-        if [ -L /var/lib/whatssip ]; then
-          printf 'Refusing to purge a symbolic link at /var/lib/whatssip.\n' >&2
-          exit 1
-        fi
+        for data in /var/lib/ringmeow /var/lib/whatssip; do
+          if [ -L "$data" ]; then
+            printf 'Refusing to purge a symbolic link at %s.\n' "$data" >&2
+            exit 1
+          fi
+        done
         operation=purge
         ;;
       *) usage ;;
     esac
-    for package in whatssip whatssip-personal; do
+    for package in ringmeow whatssip whatssip-personal; do
       status=$(dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null || true)
       case "$status:$operation" in
         installed:*|unpacked:*|half-installed:*|half-configured:*|config-files:purge)
@@ -727,13 +754,14 @@ case "${1:-}" in
       esac
     done
     if [ "$operation" = purge ]; then
-      run_as_root rm -rf --one-file-system -- /var/lib/whatssip
+      run_as_root rm -rf --one-file-system -- /var/lib/ringmeow /var/lib/whatssip
       printf 'Ringmeow and its local data were removed.\n'
     else
       printf 'Ringmeow has been uninstalled successfully.\n'
       printf 'Your Ringmeow settings and data have been preserved.\n'
       printf 'Preserved locations:\n'
-      for location in /var/lib/whatssip /var/lib/whatssip-updater /var/lib/whatssip-update-settings /var/lib/whatssip-service-owner /var/lib/whatssip-call.lock /etc/whatssip; do
+      for location in /var/lib/ringmeow /var/lib/ringmeow-updater /var/lib/ringmeow-update-settings /var/lib/ringmeow-service-owner /var/lib/ringmeow-call.lock /etc/ringmeow \
+        /var/lib/whatssip /var/lib/whatssip-updater /var/lib/whatssip-update-settings /var/lib/whatssip-service-owner /var/lib/whatssip-call.lock /etc/whatssip; do
         if run_as_root test -e "$location"; then
           printf '  %s\n' "$location"
         fi
