@@ -833,7 +833,7 @@ jobs:
           cat > release-notes.md <<'NOTES'
           ### Ringmeow 1.0
 
-          This is Ringmeow 1.0, the first full release under the new name. It finishes the move from WhatsSIP: the package, service, folders and firewall rules are now all called Ringmeow, and your installation moves across by itself. Installations on 0.1.87-1 or later update automatically as usual.
+          This is Ringmeow 1.0, the first full release under the new name. It finishes the move from WhatsSIP: the package, service, folders and firewall rules are now all called Ringmeow, and your installation moves across by itself. Installations on 0.1.87-1 or later update automatically as usual, or straight away with **Install update** in the Dashboard. **Upgrade from file** in older versions cannot make this one move; use automatic updates, **Install update** or the setup script instead.
 
           One Debian installer for 64-bit Intel and AMD PCs (`amd64`) and 64-bit Raspberry Pi OS (`arm64`).
 

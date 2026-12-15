@@ -82,6 +82,43 @@ upgrade_from_file() {
   sudo systemd-run --wait --pipe -p IPAddressDeny=any -p IPAddressAllow=localhost \
     python3 -I "/usr/lib/$old/auto-update.py"
 }
+# Updaters before 1.0.0 refuse a renamed package under Upgrade from file
+# (their offline dependency check runs apt with --no-remove). Online updates
+# install it directly, so this runs the installed updater's own online steps
+# after the download: the same signature checks, then apply() with its
+# backup and rollback.
+upgrade_like_online() {
+  local stage status=0
+  stage=$(sudo mktemp -d "/var/lib/$old-updater/test-XXXXXX")
+  for ext in deb deb.sigstore.json; do
+    sudo install -m600 "previous/Ringmeow.$ext" "$stage/previous.$ext"
+    sudo install -m600 "dist/Ringmeow.$ext" "$stage/candidate.$ext"
+  done
+  sudo systemd-run --wait --pipe -p IPAddressDeny=any -p IPAddressAllow=localhost \
+    python3 -I -c '
+import fcntl, importlib.util, os, sys
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("updater", sys.argv[1])
+u = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(u)
+os.environ["WHATSSIP_UPDATER"] = os.environ["RINGMEOW_UPDATER"] = "1"
+stage = Path(sys.argv[2])
+candidate, previous = stage / "candidate.deb", stage / "previous.deb"
+for package in (candidate, previous):
+    u.verify_signature(package, Path(str(package) + ".sigstore.json"), offline=True)
+installed, current = u.installed_package()
+assert (u.package_field(previous, "Package"), u.package_field(previous, "Version")) == (installed, current)
+u.run("dpkg", "--compare-versions", u.package_field(candidate, "Version"), "gt", current)
+u.dashboard_ready(installed)
+with (u.ROOT / "update.lock").open("a") as lock:
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with u.update_call_lock() as idle:
+        assert idle
+        u.apply(candidate, previous)
+' "/usr/lib/$old/auto-update.py" "$stage" || status=$?
+  sudo rm -rf -- "$stage"
+  return "$status"
+}
 expect_previous_restored() {
   test "$(dpkg-query -W -f='${db:Status-Abbrev}|${Version}' "$old")" = "ii |${previous#v}"
   sudo systemctl is-active "$old"
@@ -93,11 +130,18 @@ expect_previous_restored() {
   login check
 }
 
+upgrade=upgrade_from_file
 if [[ $old != "$new" ]]; then
+  upgrade=upgrade_like_online
+  # 0. Upgrade from file refuses the renamed package and changes nothing.
+  if upgrade_from_file; then exit 1; fi
+  expect_previous_restored
+  sudo test ! -e /var/lib/ringmeow
+
   # 1. The move stops part of the way through (a ringmeow group already
   # exists): the update is rolled back and the old names are put back.
   sudo groupadd --system ringmeow
-  if upgrade_from_file; then exit 1; fi
+  if "$upgrade"; then exit 1; fi
   expect_previous_restored
   sudo test ! -e /var/lib/ringmeow-update-settings
   sudo test ! -e /var/lib/ringmeow-call.lock
@@ -108,7 +152,7 @@ if [[ $old != "$new" ]]; then
   sudo install -d /etc/systemd/system/ringmeow.service.d
   printf '[Service]\nExecStartPre=/bin/false\n' | sudo tee /etc/systemd/system/ringmeow.service.d/test-failure.conf >/dev/null
   sudo systemctl daemon-reload
-  if upgrade_from_file; then exit 1; fi
+  if "$upgrade"; then exit 1; fi
   expect_previous_restored
   if id ringmeow 2>/dev/null; then exit 1; fi
   sudo test ! -e /var/lib/ringmeow
@@ -117,7 +161,7 @@ if [[ $old != "$new" ]]; then
 fi
 
 # 3. The upgrade succeeds.
-upgrade_from_file
+"$upgrade"
 test "$(dpkg-query -W -f='${db:Status-Abbrev}|${Version}' ringmeow)" = "ii |$version"
 sudo systemctl is-active ringmeow
 test "$(id -u ringmeow):$(id -g ringmeow)" = "$account"
