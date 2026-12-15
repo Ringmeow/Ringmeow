@@ -560,7 +560,7 @@
         <input type="hidden" name="token" value="{{.FormToken}}">
         <label class="inline-choice"><input type="checkbox" name="automatic-updates" value="yes" {{if .AutomaticUpdates}}checked{{end}}> Install updates automatically</label>
         <label class="update-time">Daily install time<input type="time" name="update-time" value="{{.AutomaticUpdateTime}}" required></label>
-        <p class="detail">Uses the server’s local time. Verified updates wait while a call is ringing or active, then restart WhatsSIP when idle.</p>
+        <p class="detail">Checked once a day using this machine’s clock{{if .ServerTime}} (now {{.ServerTime}}){{end}}. If the machine is off or busy at that time, it checks as soon as it can later the same day. Saving a new time allows another check that day. Verified updates wait while a call is ringing or active, then restart WhatsSIP when idle.</p>
         <button>Save update settings</button>
       </form>
       {{end}}

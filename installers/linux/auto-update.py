@@ -286,7 +286,15 @@ def take_manual_update():
 
 
 def scheduled_today(at, now, last_check):
-    return at == now.strftime("%H:%M") and last_check != now.date().isoformat()
+    """Due from the chosen minute until the end of the day, until a check for
+    that time has finished. A missed minute (machine off, busy or a call in
+    progress) is caught up later the same day. last_check is "DATE TIME" for the
+    check that finished; an older date-only record counts for its whole day.
+    Choosing a different time after a finished check allows one more check."""
+    if at is None or now.strftime("%H:%M") < at:
+        return False
+    date, _, checked_at = last_check.partition(" ")
+    return date != now.date().isoformat() or (checked_at != "" and checked_at != at)
 
 
 @contextmanager
@@ -312,28 +320,15 @@ def update_call_lock():
 
 
 def due_automatic(at, now):
-    """Keep a due check pending for the rest of the same day while calls are active."""
     last = ROOT / "last-check"
-    deferred = ROOT / "automatic-deferred.json"
-    date = now.date().isoformat()
+    # Older versions kept a deferral file; the catch-up rule replaces it.
+    (ROOT / "automatic-deferred.json").unlink(missing_ok=True)
     last_check = last.read_text().strip() if last.exists() else ""
-    expected = {"date": date, "time": at}
-    if at is None:
-        deferred.unlink(missing_ok=True)
-        return False
-    if scheduled_today(at, now, last_check):
-        deferred.write_text(json.dumps(expected))
-        return True
-    if deferred.exists():
-        saved = json.loads(deferred.read_text())
-        if saved == expected and last_check != date:
-            return True
-        deferred.unlink()
-    return False
+    return scheduled_today(at, now, last_check)
 
 
-def finish_automatic(now):
-    (ROOT / "last-check").write_text(now.date().isoformat() + "\n")
+def finish_automatic(now, at):
+    (ROOT / "last-check").write_text(f"{now.date().isoformat()} {at}\n")
     (ROOT / "automatic-deferred.json").unlink(missing_ok=True)
 
 
@@ -411,7 +406,7 @@ def main():
             if manual is not None:
                 manual_pending.unlink(missing_ok=True)
             else:
-                finish_automatic(now)
+                finish_automatic(now, at)
 
         retry = ROOT / "retry.json"
         failures = 0
@@ -435,6 +430,7 @@ def main():
                 raise RuntimeError("The requested release is no longer the latest stable version. Check for updates again.")
             published = tag.removeprefix("v")
             if subprocess.run(("dpkg", "--compare-versions", published, "le", current), check=False).returncode == 0:
+                report(f"Checked {now.strftime('%Y-%m-%d %H:%M %Z')}: WhatsSIP {current} is up to date.")
                 finished()
                 return
             with tempfile.TemporaryDirectory(prefix="download-", dir=ROOT) as temp:
@@ -445,7 +441,6 @@ def main():
                     raise RuntimeError("The latest release has no eligible package.")
                 dashboard_ready()
                 if manual is None and configured_time() != at:
-                    (ROOT / "automatic-deferred.json").unlink(missing_ok=True)
                     return
                 with update_call_lock() as idle:
                     if not idle:

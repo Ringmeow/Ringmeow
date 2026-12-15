@@ -131,6 +131,7 @@ type dashboardView struct {
 	Accounts              []accountStatus
 	CanAddAccount         bool
 	CanScheduleUpdates    bool
+	ServerTime            string
 	System                systemInfo
 	CanPower              bool
 	UpdateResult          string
@@ -319,6 +320,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			}
 			view.AvailableUpdate = updateTag
 			view.AutomaticUpdates, view.AutomaticUpdateTime = savedUpdateSchedule()
+			view.ServerTime = time.Now().Format("15:04 MST")
 		}
 		view.CanBackup = connection.backup != nil
 		view.BackupOverTLS = r.TLS != nil

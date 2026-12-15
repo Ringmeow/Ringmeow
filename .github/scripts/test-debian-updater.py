@@ -24,11 +24,15 @@ class DebianUpdaterTest(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 updater.find_rollback(Path("previous.deb"),"2.0.0-1")
 
-    def test_schedule_runs_only_in_the_chosen_minute_once_daily(self):
+    def test_schedule_catches_up_once_daily_and_after_a_new_time(self):
         now = datetime(2026, 12, 8, 3, 15)
-        self.assertTrue(updater.scheduled_today("03:15", now, "2026-12-07"))
-        self.assertFalse(updater.scheduled_today("03:15", now, "2026-12-08"))
-        self.assertFalse(updater.scheduled_today("03:14", now, ""))
+        self.assertTrue(updater.scheduled_today("03:15", now, "2026-12-07 03:15"))
+        self.assertTrue(updater.scheduled_today("03:15", now, ""))
+        self.assertTrue(updater.scheduled_today("03:00", now, "2026-12-07"))  # missed minute caught up
+        self.assertFalse(updater.scheduled_today("03:15", now, "2026-12-08 03:15"))
+        self.assertFalse(updater.scheduled_today("03:15", now, "2026-12-08"))  # older record: whole day
+        self.assertTrue(updater.scheduled_today("03:15", now, "2026-12-08 01:00"))  # time changed after a check
+        self.assertFalse(updater.scheduled_today("03:16", now, ""))  # not yet due
         self.assertFalse(updater.scheduled_today(None, now, ""))
 
     def test_manual_request_is_consumed_and_requires_a_release_tag(self):
@@ -84,19 +88,22 @@ class DebianUpdaterTest(unittest.TestCase):
                 rollback.assert_called_once()
                 apply.assert_called_once()
 
-    def test_due_automatic_retries_after_call_and_preserves_opt_out(self):
+    def test_due_automatic_retries_until_finished_and_preserves_opt_out(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             with patch.object(updater, "ROOT", root):
                 now = datetime(2026, 12, 10, 3, 0)
+                self.assertFalse(updater.due_automatic("03:00", now.replace(hour=2, minute=59)))
                 self.assertTrue(updater.due_automatic("03:00", now))
                 self.assertTrue(updater.due_automatic("03:00", now.replace(minute=18)))
                 self.assertFalse(updater.due_automatic(None, now.replace(minute=19)))
-                self.assertFalse(updater.due_automatic("03:00", now.replace(minute=20)))
-                self.assertTrue(updater.due_automatic("03:00", now))
-                updater.finish_automatic(now)
+                self.assertTrue(updater.due_automatic("03:00", now.replace(hour=23, minute=59)))
+                updater.finish_automatic(now, "03:00")
+                self.assertEqual((root / "last-check").read_text(), "2026-12-10 03:00\n")
                 self.assertFalse(updater.due_automatic("03:00", now))
                 self.assertFalse(updater.due_automatic("03:00", now.replace(minute=21)))
+                self.assertTrue(updater.due_automatic("03:30", now.replace(minute=30)))
+                self.assertTrue(updater.due_automatic("03:00", now.replace(day=11)))
 
     def test_call_lock_excludes_updater_and_new_calls(self):
         with tempfile.TemporaryDirectory() as temp:
