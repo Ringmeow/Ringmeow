@@ -903,6 +903,10 @@ jobs:
 
           New installations enable outgoing calls and start with the shared line off. Existing settings are preserved. Review **Outgoing WhatsApp calls** and configure either a dedicated account or the shared line. Register an approved SIP phone or PBX, then dial through the Ringmeow line. Select your dialling country to dial full national numbers. International numbers starting with `+` or `00` also work. A physical SIP phone to WhatsApp call is still pending validation.
 
+          ### A fresh new look
+
+          The Dashboard and sign-in page now match the Ringmeow website, www.ringmeow.com: navy, teal and sunshine colours on a cream background, comic-style outlines on cards and buttons, and the logo and icons wiggle when you point at them. Everything is still in the same place. Devices set to reduce motion keep the icons still. In December the festive red and gold touches stay.
+
           ### A friendlier sign-in page
 
           The sign-in page has a new picture: a girl shouts **Ringmeeeooow?!** into her mobile while Granny answers her rotary telephone, and the startled cat wonders: *Meow?* The Christmas version gets the same treatment. The About page now credits our Chief Ringing Officer, **Misty the Cat** 🐾. The project has a new website at https://www.ringmeow.com, and the setup guide and links now use the ringmeow.com addresses.
