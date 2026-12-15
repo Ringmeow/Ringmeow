@@ -62,6 +62,8 @@ jobs:
           name: linux-native-${{ matrix.arch }}
           path: dist/*.deb
           if-no-files-found: error
+          # Releases keep their own copies; build files are only needed during the run.
+          retention-days: 3
 
   linux-package:
     needs: linux-native
@@ -84,6 +86,8 @@ jobs:
           name: linux-package
           path: dist/
           if-no-files-found: error
+          # Releases keep their own copies; build files are only needed during the run.
+          retention-days: 3
 
   linux:
     needs: linux-package
@@ -787,6 +791,8 @@ jobs:
           name: signed-package
           path: dist/Ringmeow.deb*
           if-no-files-found: error
+          # Releases keep their own copies; build files are only needed during the run.
+          retention-days: 3
 
   signed-upgrade:
     needs: attest
