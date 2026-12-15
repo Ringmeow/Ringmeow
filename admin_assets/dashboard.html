@@ -74,7 +74,7 @@
     <div id="link-warning" class="link-warning" role="alert" {{if not (linkWarning .Accounts)}}hidden{{end}}>
       <strong>WhatsApp is disconnected</strong>
       <p>WhatsApp calls to these numbers cannot ring your phones until they connect again:</p>
-      <ul id="link-warning-list">{{range .Accounts}}{{if .LinkWarning}}<li>{{if .FriendlyName}}{{.FriendlyName}}{{else}}WhatsApp account {{.Number}}{{end}}{{if .Name}} ({{.Name}}){{else if .RemovedName}} ({{.RemovedName}}){{end}}: disconnected since {{.OfflineSince}}. {{if .LinkRemoved}}The link was removed on the phone. Pair it again.{{else}}WhatsSIP keeps trying to reconnect.{{end}}</li>{{end}}{{end}}</ul>
+      <ul id="link-warning-list">{{range .Accounts}}{{if .LinkWarning}}<li>{{if .FriendlyName}}{{.FriendlyName}}{{else}}WhatsApp account {{.Number}}{{end}}{{if .Name}} ({{.Name}}){{else if .RemovedName}} ({{.RemovedName}}){{end}}: disconnected since {{.OfflineSince}}. {{if .LinkRemoved}}The link was removed on the phone. Pair it again.{{else}}WhatsSIP keeps trying to reconnect.{{end}}{{if and .LinkRemoved (not .PairingActive) (eq .WhatsApp "Disconnected")}} <form class="pair-again" action="/pair" method="post"><input type="hidden" name="token" value="{{$.FormToken}}"><input type="hidden" name="id" value="{{.ID}}"><button>Pair again</button></form>{{end}}</li>{{end}}{{end}}</ul>
       <a href="#pairing">Check WhatsApp accounts <span aria-hidden="true">›</span></a>
     </div>
     <div id="dashboard-overview" data-dashboard-view="overview" data-title="WhatsSIP dashboard" data-description="Everything you need to manage your WhatsApp calls.">
@@ -95,14 +95,14 @@
       {{end}}
       <div class="status-grid" aria-live="polite">
         <section class="status-card"><h2>WhatsApp <span aria-hidden="true">◉</span></h2><p id="wa-status" class="state" data-state="{{.Status.WhatsApp}}">{{.Status.WhatsApp}}</p><span id="overview-linked-count">{{linkedAccountCount .Accounts}}{{if eq (linkedAccountCount .Accounts) 1}} linked account{{else}} linked accounts{{end}}</span><a class="status-link" href="#pairing">Manage accounts <span aria-hidden="true">›</span></a></section>
-        <section class="status-card"><h2>SIP phones <span aria-hidden="true">☎</span></h2><p id="sip-status" class="state" data-state="{{.Status.SIP}}">{{.Status.SIP}}</p><span id="registered-sip-users"{{if not .Status.RegisteredSIPUsers}} hidden{{end}}>{{.Status.RegisteredSIPUsers}}</span>{{if .SIPMode}}<div>{{.SIPMode}}</div>{{end}}{{if .SIPAddress}}<a class="status-link" href="#sip-setup">Manage SIP devices <span aria-hidden="true">›</span></a>{{end}}</section>
+        <section class="status-card"><h2>SIP phones <span aria-hidden="true">☎</span></h2><p id="sip-status" class="state" data-state="{{.Status.SIP}}">{{.Status.SIP}}</p><span id="registered-sip-users" data-device-count="{{len .SIPDeviceStatuses}}"{{if not (sipDeviceSummary .SIPDeviceStatuses .Status.RegisteredSIPUsers)}} hidden{{end}}>{{sipDeviceSummary .SIPDeviceStatuses .Status.RegisteredSIPUsers}}</span>{{if .SIPMode}}<div>{{.SIPMode}}{{if .SIPNetworkAddress}} · Network setup required{{end}}</div>{{end}}{{if .SIPAddress}}<a class="status-link" href="#sip-setup">Manage SIP devices <span aria-hidden="true">›</span></a>{{end}}</section>
         <section class="status-card"><h2>Call forwarding <span aria-hidden="true">↗</span></h2><p class="count">{{if or .AllowListWarning .BlockWarning}}Needs attention{{else if .AllowAll}}Allow all{{else}}Allow list only{{end}}</p><span>{{if or .AllowListWarning .BlockWarning}}Caller list needs attention{{else if .AllowAll}}{{len .Blocked}} blocked{{else}}{{len .Callers}} allowed{{end}}</span><a class="status-link" href="#callers">Manage call forwarding <span aria-hidden="true">›</span></a></section>
       </div>
       <div class="overview-columns">
         <section class="panel overview-panel"><div class="section-head"><div><h2>Accounts and devices</h2><p>See what's ready to receive calls.</p></div><a class="button logout" href="#pairing">Manage</a></div>
           {{range .Accounts}}<div class="overview-row" data-overview-account="{{.Number}}"{{if .Hidden}} hidden{{end}}><span class="overview-avatar" aria-hidden="true">☎</span><div class="overview-row-details"><strong class="overview-account-title">{{if .FriendlyName}}{{.FriendlyName}}{{else}}WhatsApp account {{.Number}}{{end}}</strong><p class="detail overview-account-name">{{.Name}}</p></div><span class="overview-badge overview-account-state" data-state="{{.WhatsApp}}">{{.WhatsApp}}</span></div>{{else}}<p class="detail">No linked WhatsApp accounts.</p>{{end}}
-          {{range .SIPDeviceStatuses}}<div class="overview-row" data-overview-sip-device="{{.IP}}"><span class="overview-avatar sip-avatar" aria-hidden="true">☎</span><div class="overview-row-details"><strong>{{if .Name}}{{.Name}}{{else}}{{.IP}}{{end}}</strong><p class="detail">{{if .Name}}{{.IP}} · {{end}}<span data-overview-sip-extensions>{{range $i, $e := .Extensions}}{{if $i}}, {{end}}{{$e.User}}{{else}}No extension assigned{{end}}</span></p></div><span class="overview-badge" data-overview-sip-device-state data-state="{{.State}}">{{.State}}</span></div>{{end}}
-          <div class="overview-row"><span class="overview-avatar sip-avatar" aria-hidden="true">▣</span><div class="overview-row-details"><strong>SIP registration</strong>{{if .SIPAddress}}<p class="detail">SIP server {{if .SIPNetworkAddress}}{{.SIPNetworkAddress}}{{else}}{{.SIPAddress}}{{end}} · {{.SIPMode}}{{if .SIPNetworkAddress}} · Network setup required{{end}}</p>{{end}}</div><span id="overview-sip-state" class="overview-badge" data-state="{{.Status.SIP}}">{{.Status.SIP}}</span></div>
+          {{range .SIPDeviceStatuses}}<div class="overview-row" data-overview-sip-device="{{.IP}}"><span class="overview-avatar sip-avatar" aria-hidden="true">☎</span><div class="overview-row-details"><strong>{{if .Name}}{{.Name}}{{else}}{{.IP}}{{end}}</strong><p class="detail">{{if .Name}}{{.IP}} · {{end}}<span data-overview-sip-extensions>{{range $i, $e := .Extensions}}{{if $i}}, {{end}}{{$e.User}}{{else}}No extension assigned{{end}}</span></p></div><span class="overview-badge" data-overview-sip-device-state data-state="{{.State}}" title="{{.State}}">{{badgeText .State}}</span></div>{{end}}
+          {{if not .SIPDeviceStatuses}}<div class="overview-row"><span class="overview-avatar sip-avatar" aria-hidden="true">☎</span><div class="overview-row-details"><strong>No SIP devices configured</strong>{{if .SIPAddress}}<p class="detail">SIP server {{if .SIPNetworkAddress}}{{.SIPNetworkAddress}}{{else}}{{.SIPAddress}}{{end}} · <a href="#sip-setup">Set up a SIP phone</a></p>{{end}}</div></div>{{end}}
         </section>
         <section class="panel overview-panel"><div class="section-head"><div><h2>Call forwarding</h2><p>Choose who can ring your phones.</p></div><a class="button logout" href="#callers">Manage</a></div>
           <div class="overview-row"><div class="overview-row-details"><strong>{{if or .AllowListWarning .BlockWarning}}Call forwarding needs attention{{else if .AllowAll}}Allow all except blocked callers{{else}}Allow list only{{end}}</strong><p class="detail">{{if or .AllowListWarning .BlockWarning}}Correct the saved caller lists to resume forwarding.{{else if .AllowAll}}Anyone can ring unless blocked.{{else}}Only approved callers can ring your SIP phones.{{end}}</p></div><span class="overview-badge gold">{{if .AllowAll}}{{len .Blocked}} blocked{{else}}{{len .Callers}} allowed{{end}}</span></div>
@@ -271,21 +271,10 @@
               <input type="hidden" name="id" value="{{.ID}}">
               <button class="logout">Cancel pairing</button>
             </form>
-            {{if $.CanAddAccount}}<form action="/account-recovery" method="post" {{if not .CanRemove}}hidden{{end}}>
-              <input type="hidden" name="token" value="{{$.FormToken}}">
-              <input type="hidden" name="id" value="{{.ID}}">
-              <button name="action" value="fix" {{if not .CanFix}}hidden{{end}}>Fix</button>
-              <button name="action" value="remove" class="danger">Remove</button>
-            </form>{{end}}
-            {{if $.CanRestart}}<form class="unpair-form" action="/unpair" method="post" {{if ne .WhatsApp "Connected"}}hidden{{end}}>
-              <input type="hidden" name="token" value="{{$.FormToken}}">
-              <input type="hidden" name="id" value="{{.ID}}">
-              <button class="danger" {{if .PairingActive}}disabled{{end}}>Unpair WhatsApp</button>
-            </form>{{end}}
           </div>
         </div>
         <details class="account-name-settings" data-name-account="{{.ID}}" {{if not .CanSetSIP}}hidden{{end}}>
-          <summary>Friendly name</summary>
+          <summary class="rename-button"><span aria-hidden="true">✎</span> Rename</summary>
           <form action="/account-name" method="post">
             <input type="hidden" name="token" value="{{$.FormToken}}"><input type="hidden" name="id" value="{{.ID}}">
             <label>Account name<input name="name" value="{{.FriendlyName}}" maxlength="60" placeholder="e.g. Home"></label>
@@ -369,6 +358,19 @@
         </details>{{end}}
         <p class="pair-status detail" aria-live="polite">{{.Pairing}}</p>
         <div class="qr-box" {{if not .QR}}hidden{{end}}><p class="detail">Open WhatsApp on your phone. On Android tap ⋮ (three dots). On iPhone tap Settings. Choose Linked devices → Link a device, scan this QR code and wait for Connected.</p><img {{if .QR}}src="/qr?id={{.ID}}&amp;v={{.QRVersion}}"{{end}} width="240" height="240" alt="WhatsApp linked-device pairing QR code"></div>
+        <div class="account-danger pair-actions">
+          {{if $.CanAddAccount}}<form action="/account-recovery" method="post" {{if not .CanRemove}}hidden{{end}}>
+            <input type="hidden" name="token" value="{{$.FormToken}}">
+            <input type="hidden" name="id" value="{{.ID}}">
+            <button name="action" value="fix" {{if not .CanFix}}hidden{{end}}>Fix</button>
+            <button name="action" value="remove" class="danger">Remove</button>
+          </form>{{end}}
+          {{if $.CanRestart}}<form class="unpair-form" action="/unpair" method="post" {{if ne .WhatsApp "Connected"}}hidden{{end}}>
+            <input type="hidden" name="token" value="{{$.FormToken}}">
+            <input type="hidden" name="id" value="{{.ID}}">
+            <button class="danger" {{if .PairingActive}}disabled{{end}}>Unpair WhatsApp</button>
+          </form>{{end}}
+        </div>
       </article>
       {{end}}
     </section>
@@ -420,7 +422,7 @@
           <div class="overview-row-details"><strong>{{if .Name}}{{.Name}}{{else}}{{.IP}}{{end}}</strong><p class="detail">{{if .Name}}{{.IP}} · {{end}}{{if .Primary}}Primary SIP device{{else}}Additional SIP device{{end}}</p>
             <ul class="sip-device-extensions" data-sip-extensions>{{range .Extensions}}<li><span>Extension {{.User}}</span> · <span class="extension-state" data-state="{{.State}}">{{.State}}</span></li>{{else}}<li>No extension assigned. Assign one in WhatsApp accounts.</li>{{end}}</ul>
             <details class="account-name-settings device-name-settings">
-              <summary>Friendly name</summary>
+              <summary class="rename-button"><span aria-hidden="true">✎</span> Rename</summary>
               <form action="/sip-device-name" method="post">
                 <input type="hidden" name="token" value="{{$.FormToken}}"><input type="hidden" name="device" value="{{.IP}}">
                 <label>Device name<input name="name" value="{{.Name}}" maxlength="60" placeholder="e.g. Kitchen phone"></label>
@@ -428,7 +430,7 @@
               </form>
             </details>
           </div>
-          <span class="overview-badge" data-sip-device-state data-state="{{.State}}">{{.State}}</span>
+          <span class="overview-badge" data-sip-device-state data-state="{{.State}}" title="{{.State}}">{{badgeText .State}}</span>
         </div>{{end}}
       </div>
       {{else}}<p class="detail">No SIP devices have been configured yet.</p>{{end}}
@@ -511,7 +513,7 @@
         <p class="detail">While a linked WhatsApp account is disconnected, its WhatsApp calls cannot ring your phones. The Dashboard always shows a warning. You can also choose one or both of these alerts. Each is sent once per disconnection, after the time you choose below.</p>
         <label class="inline-choice"><input type="checkbox" name="alert-ring" value="yes" {{if .Alerts.Ring}}checked{{end}}> Ring my phones</label>
         <p class="detail">Rings the SIP phones for that account for the time you choose, showing <strong>WhatsApp offline</strong> as the caller. If you answer, it hangs up. Nothing rings while Do Not Disturb is on. Your phone system may stop sooner, for example if it sends unanswered calls to voicemail.</p>
-        <div class="fields">
+        <div class="fields" data-alert-reveal="alert-ring">
           <label>Ring for
             <select name="alert-ring-seconds">
               {{range .AlertRingLengths}}<option value="{{.}}" {{if eq . $.Alerts.RingLength}}selected{{end}}>{{.}} seconds</option>{{end}}
@@ -520,7 +522,7 @@
         </div>
         <label class="inline-choice"><input type="checkbox" name="alerts" value="yes" {{if .Alerts.Enabled}}checked{{end}}> E-mail me</label>
         <p class="detail">Sends an e-mail when an account disconnects and another when it connects again. Enter the outgoing mail (SMTP) details from your e-mail provider. Many providers, such as Gmail and Outlook, need an app password instead of your normal password. The connection to the mail server is always encrypted.</p>
-        <div class="fields">
+        <div class="fields" data-alert-reveal="alerts">
           <label>Send alerts to<input type="email" name="alert-to" value="{{.Alerts.To}}" maxlength="254" autocomplete="email"></label>
           <label>Send from<input type="email" name="alert-from" value="{{.Alerts.From}}" maxlength="254"></label>
           <label>SMTP server<input name="alert-host" value="{{.Alerts.Host}}" maxlength="253" placeholder="smtp.example.com" autocapitalize="none" spellcheck="false"></label>
@@ -533,6 +535,8 @@
           </label>
           <label>SMTP username<input name="alert-username" value="{{.Alerts.Username}}" maxlength="256" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
           <label>SMTP password<input type="password" name="alert-password" maxlength="256" autocomplete="new-password"{{if .AlertPasswordSaved}} placeholder="Saved. Leave blank to keep it."{{end}}></label>
+        </div>
+        <div class="fields">
           <label>Send an alert after
             <select name="alert-minutes">
               {{range .AlertDelays}}<option value="{{.}}" {{if eq . $.Alerts.Minutes}}selected{{end}}>{{.}} minutes disconnected</option>{{end}}

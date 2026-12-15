@@ -72,7 +72,7 @@ func TestDashboardShowsLinkWarning(t *testing.T) {
 	for _, part := range []string{
 		`id="link-warning" class="link-warning" role="alert" >`,
 		`<li>Home (&#43;447700900100): disconnected since 08:00. WhatsSIP keeps trying to reconnect.</li>`,
-		`<li>WhatsApp account 2 (&#43;447700900101): disconnected since 07:30. The link was removed on the phone. Pair it again.</li>`,
+		`<li>WhatsApp account 2 (&#43;447700900101): disconnected since 07:30. The link was removed on the phone. Pair it again. <form class="pair-again" action="/pair" method="post">`,
 		`<a href="#pairing">Check WhatsApp accounts`,
 	} {
 		if !strings.Contains(html, part) {

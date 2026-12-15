@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"net/netip"
 	"sort"
 )
@@ -70,4 +71,37 @@ func (p *adminPasswords) sipDeviceStatuses(shared *registrar) []sipDeviceStatus 
 		sort.Slice(rows[i].Extensions, func(a, b int) bool { return rows[i].Extensions[a].User < rows[i].Extensions[b].User })
 	}
 	return rows
+}
+
+// badgeText shortens a state for the small Dashboard badges. The full
+// wording stays in the badge's data-state and title, and dashboard.js
+// keeps the same mapping.
+func badgeText(state string) string {
+	switch state {
+	case "Waiting for registration":
+		return "Waiting"
+	case "No SIP extension assigned":
+		return "Not assigned"
+	}
+	return state
+}
+
+// sipDeviceSummary is the line under the SIP phones card: how many
+// configured devices have registered, or the registered users when no
+// device list is available.
+func sipDeviceSummary(devices []sipDeviceStatus, registeredUsers string) string {
+	if len(devices) == 0 {
+		return registeredUsers
+	}
+	registered := 0
+	for _, device := range devices {
+		if device.State == "Registered" {
+			registered++
+		}
+	}
+	noun := "devices"
+	if len(devices) == 1 {
+		noun = "device"
+	}
+	return fmt.Sprintf("%d of %d %s registered", registered, len(devices), noun)
 }

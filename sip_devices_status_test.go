@@ -101,7 +101,9 @@ func TestOverviewShowsSIPDeviceNames(t *testing.T) {
 	for _, part := range []string{
 		`data-overview-sip-device="192.168.50.10"><span class="overview-avatar sip-avatar" aria-hidden="true">☎</span><div class="overview-row-details"><strong>Office PBX</strong><p class="detail">192.168.50.10 · <span data-overview-sip-extensions>6001</span>`,
 		`<strong>Kitchen phone</strong><p class="detail">192.168.50.20 · <span data-overview-sip-extensions>6002</span>`,
-		`data-overview-sip-device-state data-state="Registered">Registered</span>`,
+		`data-overview-sip-device-state data-state="Registered" title="Registered">Registered</span>`,
+		`data-sip-device-state data-state="Waiting for registration" title="Waiting for registration">Waiting</span>`,
+		`<span id="registered-sip-users" data-device-count="2">1 of 2 devices registered</span>`,
 		`<span class="account-sip-device">· Kitchen phone</span>`,
 		`<span class="account-sip-device">· Office PBX</span>`,
 	} {

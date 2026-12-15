@@ -34,6 +34,8 @@ var dashboardTemplate = template.Must(template.New("dashboard.html").Funcs(seaso
 	"callerKey":          callerKey,
 	"linkedAccountCount": linkedAccountCount,
 	"linkWarning":        linkWarning,
+	"badgeText":          badgeText,
+	"sipDeviceSummary":   sipDeviceSummary,
 	"accountCallerLists": accountCallerLists,
 	"displayWebAddress":  func(address string) string { return strings.TrimSuffix(address, "/") },
 }).ParseFS(dashboardFiles, "admin_assets/dashboard.html"))

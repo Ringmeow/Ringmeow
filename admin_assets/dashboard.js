@@ -11,7 +11,6 @@ const whatsapp = document.getElementById("wa-status");
 const sip = document.getElementById("sip-status");
 const sipUsers = document.getElementById("registered-sip-users");
 const overviewAccounts = new Map(Array.from(document.querySelectorAll("[data-overview-account]"), (row) => [Number(row.dataset.overviewAccount), row]));
-const overviewSIP = document.getElementById("overview-sip-state");
 const overviewDND = document.getElementById("overview-dnd-state");
 const linkedCount = document.getElementById("overview-linked-count");
 const linkWarning = document.getElementById("link-warning");
@@ -25,8 +24,13 @@ const accounts = new Map(Array.from(document.querySelectorAll("[data-account]"),
   row,
 ]));
 
+// Badges show a short form; keep this in step with badgeText in Go.
+const badgeText = {"Waiting for registration": "Waiting", "No SIP extension assigned": "Not assigned"};
+
 function showState(element, value) {
-  element.textContent = value;
+  const badge = element.classList.contains("overview-badge");
+  element.textContent = badge && badgeText[value] ? badgeText[value] : value;
+  if (badge) element.title = value;
   element.dataset.state = value;
 }
 
@@ -43,7 +47,6 @@ async function refreshStatus() {
       if (walkthrough) document.getElementById("sip-offline").hidden = true;
       showState(whatsapp, status.WhatsApp);
       showState(sip, status.SIP);
-      if (overviewSIP) showState(overviewSIP, status.SIP);
       if (sharedLineStatus && sharedLineToggle && typeof status.SharedLineEnabled === "boolean") {
         sharedLineStatus.textContent = status.SharedLineEnabled ? "Enabled" : "Disabled";
         sharedLineToggle.value = status.SharedLineEnabled ? "no" : "yes";
@@ -53,8 +56,10 @@ async function refreshStatus() {
       if (overviewDND) showState(overviewDND, status.DNDOverview);
       if (linkedCount) linkedCount.textContent = status.LinkedAccounts + (status.LinkedAccounts === 1 ? " linked account" : " linked accounts");
       if (sipUsers) {
-        sipUsers.textContent = status.RegisteredSIPUsers;
-        sipUsers.hidden = !status.RegisteredSIPUsers;
+        const devices = status.SIPDevices || [];
+        const registered = devices.filter(device => device.State === "Registered").length;
+        sipUsers.textContent = devices.length ? registered + " of " + devices.length + (devices.length === 1 ? " device" : " devices") + " registered" : status.RegisteredSIPUsers;
+        sipUsers.hidden = !sipUsers.textContent;
       }
       for (const device of status.SIPDevices || []) {
         const overviewRow = overviewDeviceRows.get(device.IP);
@@ -87,6 +92,24 @@ async function refreshStatus() {
           const number = account.Name || account.RemovedName;
           item.textContent = title + (number ? " (" + number + ")" : "") + ": disconnected since " + account.OfflineSince + ". " +
             (account.LinkRemoved ? "The link was removed on the phone. Pair it again." : "WhatsSIP keeps trying to reconnect.");
+          const token = document.querySelector('input[name="token"]');
+          if (account.LinkRemoved && !account.PairingActive && account.WhatsApp === "Disconnected" && token) {
+            const form = document.createElement("form");
+            form.className = "pair-again";
+            form.action = "/pair";
+            form.method = "post";
+            for (const [name, value] of [["token", token.value], ["id", account.ID]]) {
+              const input = document.createElement("input");
+              input.type = "hidden";
+              input.name = name;
+              input.value = value;
+              form.append(input);
+            }
+            const button = document.createElement("button");
+            button.textContent = "Pair again";
+            form.append(button);
+            item.append(" ", form);
+          }
           return item;
         }));
         linkWarning.hidden = offline.length === 0;
@@ -523,3 +546,13 @@ function setupDND(form) {
 
 for (const form of document.querySelectorAll('form[action="/dnd"]')) setupDND(form);
 
+
+// Alerts: show the ring and e-mail settings only while their box is ticked.
+// Without this script every field stays visible.
+for (const fields of document.querySelectorAll("[data-alert-reveal]")) {
+  const box = fields.closest("form").querySelector('input[name="' + fields.dataset.alertReveal + '"]');
+  if (!box) continue;
+  const update = () => { fields.hidden = !box.checked; };
+  box.addEventListener("change", update);
+  update();
+}
