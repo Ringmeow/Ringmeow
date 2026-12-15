@@ -19,6 +19,7 @@ const linkWarningList = document.getElementById("link-warning-list");
 const sharedLineStatus = document.getElementById("shared-line-status");
 const sharedLineToggle = document.getElementById("shared-line-toggle");
 const sipDeviceRows = new Map(Array.from(document.querySelectorAll("[data-sip-device]"), row => [row.dataset.sipDevice,row]));
+const overviewDeviceRows = new Map(Array.from(document.querySelectorAll("[data-overview-sip-device]"), row => [row.dataset.overviewSipDevice,row]));
 const accounts = new Map(Array.from(document.querySelectorAll("[data-account]"), (row) => [
   Number(row.dataset.account),
   row,
@@ -56,6 +57,12 @@ async function refreshStatus() {
         sipUsers.hidden = !status.RegisteredSIPUsers;
       }
       for (const device of status.SIPDevices || []) {
+        const overviewRow = overviewDeviceRows.get(device.IP);
+        if (overviewRow) {
+          showState(overviewRow.querySelector("[data-overview-sip-device-state]"), device.State);
+          const users = (device.Extensions || []).map(extension => extension.User);
+          overviewRow.querySelector("[data-overview-sip-extensions]").textContent = users.length ? users.join(", ") : "No extension assigned";
+        }
         const row = sipDeviceRows.get(device.IP);
         if (!row) continue;
         showState(row.querySelector("[data-sip-device-state]"), device.State);

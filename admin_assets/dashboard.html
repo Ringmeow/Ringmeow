@@ -101,6 +101,7 @@
       <div class="overview-columns">
         <section class="panel overview-panel"><div class="section-head"><div><h2>Accounts and devices</h2><p>See what's ready to receive calls.</p></div><a class="button logout" href="#pairing">Manage</a></div>
           {{range .Accounts}}<div class="overview-row" data-overview-account="{{.Number}}"{{if .Hidden}} hidden{{end}}><span class="overview-avatar" aria-hidden="true">☎</span><div class="overview-row-details"><strong class="overview-account-title">{{if .FriendlyName}}{{.FriendlyName}}{{else}}WhatsApp account {{.Number}}{{end}}</strong><p class="detail overview-account-name">{{.Name}}</p></div><span class="overview-badge overview-account-state" data-state="{{.WhatsApp}}">{{.WhatsApp}}</span></div>{{else}}<p class="detail">No linked WhatsApp accounts.</p>{{end}}
+          {{range .SIPDeviceStatuses}}<div class="overview-row" data-overview-sip-device="{{.IP}}"><span class="overview-avatar sip-avatar" aria-hidden="true">☎</span><div class="overview-row-details"><strong>{{if .Name}}{{.Name}}{{else}}{{.IP}}{{end}}</strong><p class="detail">{{if .Name}}{{.IP}} · {{end}}<span data-overview-sip-extensions>{{range $i, $e := .Extensions}}{{if $i}}, {{end}}{{$e.User}}{{else}}No extension assigned{{end}}</span></p></div><span class="overview-badge" data-overview-sip-device-state data-state="{{.State}}">{{.State}}</span></div>{{end}}
           <div class="overview-row"><span class="overview-avatar sip-avatar" aria-hidden="true">▣</span><div class="overview-row-details"><strong>SIP registration</strong>{{if .SIPAddress}}<p class="detail">SIP server {{if .SIPNetworkAddress}}{{.SIPNetworkAddress}}{{else}}{{.SIPAddress}}{{end}} · {{.SIPMode}}{{if .SIPNetworkAddress}} · Network setup required{{end}}</p>{{end}}</div><span id="overview-sip-state" class="overview-badge" data-state="{{.Status.SIP}}">{{.Status.SIP}}</span></div>
         </section>
         <section class="panel overview-panel"><div class="section-head"><div><h2>Call forwarding</h2><p>Choose who can ring your phones.</p></div><a class="button logout" href="#callers">Manage</a></div>
@@ -292,7 +293,7 @@
           </form>
         </details>
         {{if $.CanAddAccount}}<details class="account-sip" {{if not .CanSetSIP}}hidden{{end}}>
-          <summary>SIP settings <span class="account-sip-status">{{if .SIPUser}}{{.SIPUser}} · {{.SIP}}{{else}}Shared line{{if eq .SIP "Disabled"}} · Disabled{{end}}{{end}}</span></summary>
+          <summary>SIP settings <span class="account-sip-status">{{if .SIPUser}}{{.SIPUser}} · {{.SIP}}{{else}}Shared line{{if eq .SIP "Disabled"}} · Disabled{{end}}{{end}}</span>{{if .AccountSIPPeer}}{{with index $.SIPDeviceNames .AccountSIPPeer}} <span class="account-sip-device">· {{.}}</span>{{end}}{{else}}{{with index $.SIPDeviceNames $.SIPPeer}} <span class="account-sip-device">· {{.}}</span>{{end}}{{end}}</summary>
           <form action="/account-sip" method="post">
             <input type="hidden" name="token" value="{{$.FormToken}}">
             <input type="hidden" name="id" value="{{.ID}}">

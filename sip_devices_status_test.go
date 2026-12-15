@@ -78,3 +78,35 @@ func TestSIPDeviceNames(t *testing.T) {
 		t.Error("device key validation")
 	}
 }
+
+// The Dashboard overview lists each SIP device by its friendly name, with its
+// extensions and live state, and account SIP settings name their device.
+func TestOverviewShowsSIPDeviceNames(t *testing.T) {
+	primary := netip.MustParseAddr("192.168.50.10")
+	extra := netip.MustParseAddr("192.168.50.20")
+	shared := &registrar{peer: primary, user: "6001", approvedPeers: []netip.Addr{extra}, bindingExpiry: time.Now().Add(time.Hour)}
+	names := map[string]string{"192.168.50.10": "Office PBX", "192.168.50.20": "Kitchen phone"}
+	p := &adminPasswords{values: passwordValues{SIPDeviceNames: names}, routes: map[string]*registrar{"one": {peer: extra, user: "6002"}}}
+	rows := p.sipDeviceStatuses(shared)
+	var buf bytes.Buffer
+	view := dashboardView{Version: "test", DNDOverview: "Off", SIPAddress: "192.168.50.5:5060", SIPDeviceStatuses: rows, SIPPeer: primary.String(), AdditionalSIPPeers: []netip.Addr{extra}, SIPDeviceNames: names, CanAddAccount: true,
+		Accounts: []accountStatus{
+			{ID: "a", Number: 1, liveStatus: liveStatus{CanSetSIP: true, SIPUser: "6002", SIP: "Waiting for registration", AccountSIPPeer: "192.168.50.20"}},
+			{ID: "b", Number: 2, liveStatus: liveStatus{CanSetSIP: true}},
+		}}
+	if err := dashboardTemplate.Execute(&buf, view); err != nil {
+		t.Fatal(err)
+	}
+	html := buf.String()
+	for _, part := range []string{
+		`data-overview-sip-device="192.168.50.10"><span class="overview-avatar sip-avatar" aria-hidden="true">☎</span><div class="overview-row-details"><strong>Office PBX</strong><p class="detail">192.168.50.10 · <span data-overview-sip-extensions>6001</span>`,
+		`<strong>Kitchen phone</strong><p class="detail">192.168.50.20 · <span data-overview-sip-extensions>6002</span>`,
+		`data-overview-sip-device-state data-state="Registered">Registered</span>`,
+		`<span class="account-sip-device">· Kitchen phone</span>`,
+		`<span class="account-sip-device">· Office PBX</span>`,
+	} {
+		if !strings.Contains(html, part) {
+			t.Errorf("missing %q", part)
+		}
+	}
+}
