@@ -7,6 +7,8 @@ ConditionPathExists=|/var/lib/ringmeow-update-settings/manual-update.json
 ConditionPathExists=|/var/lib/ringmeow-update-settings/local-update
 ConditionPathExists=|/var/lib/ringmeow-updater/pending
 ConditionPathExists=|/var/lib/ringmeow-updater/manual-deferred.json
+# Finish the move from the old whatssip package once.
+ConditionPathExists=|/var/lib/whatssip-updater
 
 [Service]
 Type=oneshot

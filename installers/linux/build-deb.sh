@@ -19,26 +19,26 @@ export CGO_CFLAGS="-I$SQLCIPHER_PREFIX/include"
 export CGO_LDFLAGS="-L$SQLCIPHER_PREFIX/lib -Wl,-rpath,\$ORIGIN"
 export LD_LIBRARY_PATH="$SQLCIPHER_PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
-install -d "$stage/DEBIAN" "$stage/usr/lib/whatssip" "$stage/lib/systemd/system" \
-  "$stage/etc/whatssip" "$stage/usr/share/doc/whatssip/licenses"
+install -d "$stage/DEBIAN" "$stage/usr/lib/ringmeow" "$stage/lib/systemd/system" \
+  "$stage/etc/ringmeow" "$stage/usr/share/doc/ringmeow/licenses"
 cd "$project"
-go build -buildvcs=false -tags libsqlite3 -mod=readonly -trimpath -ldflags="-s -w -X=main.appVersion=$version" -o "$stage/usr/lib/whatssip/whatssip" .
+go build -buildvcs=false -tags libsqlite3 -mod=readonly -trimpath -ldflags="-s -w -X=main.appVersion=$version" -o "$stage/usr/lib/ringmeow/ringmeow" .
 # The service account must be able to run packages built under umask 077.
-chmod 0755 "$stage/usr/lib/whatssip/whatssip"
-install -m 0644 "$SQLCIPHER_PREFIX/lib/libsqlite3.so.0" "$stage/usr/lib/whatssip/libsqlite3.so.0"
-ln -s libsqlite3.so.0 "$stage/usr/lib/whatssip/libsqlite3.so"
-install -m 0755 installers/linux/open-dashboard installers/linux/firewall.py installers/linux/auto-update.py installers/linux/power-action "$stage/usr/lib/whatssip/"
-install -m 0644 installers/linux/whatssip.service installers/linux/whatssip-update.service installers/linux/whatssip-update.timer installers/linux/whatssip-power.path installers/linux/whatssip-power.service "$stage/lib/systemd/system/"
-install -m 0644 installers/linux/whatssip.conf "$stage/etc/whatssip/"
-install -Dm0644 installers/linux/whatssip-dashboard.conf "$stage/etc/fail2ban/filter.d/whatssip-dashboard.conf"
-install -Dm0644 installers/linux/whatssip.desktop "$stage/usr/share/applications/whatssip.desktop"
-install -Dm0644 installers/linux/whatssip.metainfo.xml "$stage/usr/share/metainfo/whatssip.metainfo.xml"
-install -Dm0644 admin_assets/whatssip-icon.svg "$stage/usr/share/icons/hicolor/scalable/apps/whatssip.svg"
+chmod 0755 "$stage/usr/lib/ringmeow/ringmeow"
+install -m 0644 "$SQLCIPHER_PREFIX/lib/libsqlite3.so.0" "$stage/usr/lib/ringmeow/libsqlite3.so.0"
+ln -s libsqlite3.so.0 "$stage/usr/lib/ringmeow/libsqlite3.so"
+install -m 0755 installers/linux/open-dashboard installers/linux/firewall.py installers/linux/auto-update.py installers/linux/power-action "$stage/usr/lib/ringmeow/"
+install -m 0644 installers/linux/ringmeow.service installers/linux/ringmeow-update.service installers/linux/ringmeow-update.timer installers/linux/ringmeow-power.path installers/linux/ringmeow-power.service "$stage/lib/systemd/system/"
+install -m 0644 installers/linux/ringmeow.conf "$stage/etc/ringmeow/"
+install -Dm0644 installers/linux/ringmeow-dashboard.conf "$stage/etc/fail2ban/filter.d/ringmeow-dashboard.conf"
+install -Dm0644 installers/linux/ringmeow.desktop "$stage/usr/share/applications/ringmeow.desktop"
+install -Dm0644 installers/linux/ringmeow.metainfo.xml "$stage/usr/share/metainfo/ringmeow.metainfo.xml"
+install -Dm0644 admin_assets/ringmeow-icon.svg "$stage/usr/share/icons/hicolor/scalable/apps/ringmeow.svg"
 install -m 0755 installers/linux/postinst installers/linux/prerm installers/linux/postrm "$stage/DEBIAN/"
-printf '/etc/whatssip/whatssip.conf\n' > "$stage/DEBIAN/conffiles"
+printf '/etc/ringmeow/ringmeow.conf\n' > "$stage/DEBIAN/conffiles"
 
-notices="$stage/usr/share/doc/whatssip/licenses"
-install -m 0644 LICENSE "$notices/whatssip-gpl-3.0"
+notices="$stage/usr/share/doc/ringmeow/licenses"
+install -m 0644 LICENSE "$notices/ringmeow-gpl-3.0"
 # Verify the pinned upstream archive before packaging the binary and licence.
 gh_version=2.107.0
 case "$arch" in
@@ -52,11 +52,11 @@ curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 --max-time 90 \
   "https://github.com/cli/cli/releases/download/v$gh_version/$gh_directory.tar.gz" -o "$gh_archive"
 printf '%s  %s\n' "$gh_sha256" "$gh_archive" | sha256sum -c -
 tar -xzf "$gh_archive" -C "$stage" "$gh_directory/bin/gh" "$gh_directory/LICENSE"
-install -Dm0755 "$stage/$gh_directory/bin/gh" "$stage/usr/lib/whatssip/$arch/gh"
-"$stage/usr/lib/whatssip/$arch/gh" attestation trusted-root > "$stage/usr/lib/whatssip/trusted-root.jsonl"
-test -s "$stage/usr/lib/whatssip/trusted-root.jsonl"
-chmod 0644 "$stage/usr/lib/whatssip/trusted-root.jsonl"
-install -m0644 admin_assets/whatssip-logo.svg "$stage/usr/lib/whatssip/logo.svg"
+install -Dm0755 "$stage/$gh_directory/bin/gh" "$stage/usr/lib/ringmeow/$arch/gh"
+"$stage/usr/lib/ringmeow/$arch/gh" attestation trusted-root > "$stage/usr/lib/ringmeow/trusted-root.jsonl"
+test -s "$stage/usr/lib/ringmeow/trusted-root.jsonl"
+chmod 0644 "$stage/usr/lib/ringmeow/trusted-root.jsonl"
+install -m0644 admin_assets/ringmeow-logo.svg "$stage/usr/lib/ringmeow/logo.svg"
 install -m 0644 "$stage/$gh_directory/LICENSE" "$notices/github-cli-mit"
 rm -rf -- "$gh_archive" "${stage:?}/${gh_directory:?}"
 
@@ -76,12 +76,12 @@ awk 'NF && !seen[$1]++ { print $1, $2 }' "$stage/modules" > "$notices/linked-mod
 rm "$stage/modules"
 
 cat > "$stage/DEBIAN/control" <<CONTROL
-Package: whatssip
-Conflicts: whatssip-personal
-Replaces: whatssip-personal
+Package: ringmeow
+Conflicts: whatssip, whatssip-personal
+Replaces: whatssip, whatssip-personal
 Version: $version
 Architecture: $arch
-Maintainer: WhatsSIP maintainers
+Maintainer: Ringmeow maintainers
 Depends: adduser, ca-certificates, curl, init-system-helpers, libssl3 | libssl3t64, openssl, python3
 Suggests: ufw
 Section: net
@@ -90,4 +90,4 @@ Description: Ringmeow (formerly WhatsSIP)
  Runs a local dashboard and bridges incoming WhatsApp voice calls to SIP devices.
 CONTROL
 mkdir -p "$output"
-dpkg-deb --root-owner-group --build "$stage" "$output/whatssip_${version}_${arch}.deb"
+dpkg-deb --root-owner-group --build "$stage" "$output/ringmeow_${version}_${arch}.deb"

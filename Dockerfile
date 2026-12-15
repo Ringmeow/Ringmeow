@@ -16,15 +16,15 @@ COPY *.go VERSION ./
 COPY admin_assets ./admin_assets
 ENV CGO_ENABLED=1 CGO_CFLAGS="-I/opt/sqlcipher/include" CGO_LDFLAGS="-L/opt/sqlcipher/lib" LD_LIBRARY_PATH="/opt/sqlcipher/lib"
 RUN go test -tags libsqlite3 -mod=readonly ./... \
-    && go build -tags libsqlite3 -mod=readonly -trimpath -ldflags="-s -w -X=main.appVersion=$(cat VERSION)" -o /out/whatssip . \
+    && go build -tags libsqlite3 -mod=readonly -trimpath -ldflags="-s -w -X=main.appVersion=$(cat VERSION)" -o /out/ringmeow . \
     && cp -L /opt/sqlcipher/lib/libsqlite3.so.0 /out/libsqlite3.so
 
 FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libssl3 zlib1g \
     && rm -rf /var/lib/apt/lists/* \
-    && install -d -o 10001 -g 10001 -m 0700 /var/lib/whatssip /opt/whatssip/lib
-COPY --from=build /out/libsqlite3.so /opt/whatssip/lib/
-COPY --from=build /out/whatssip /usr/local/bin/whatssip
-ENV LD_LIBRARY_PATH="/opt/whatssip/lib"
+    && install -d -o 10001 -g 10001 -m 0700 /var/lib/ringmeow /opt/ringmeow/lib
+COPY --from=build /out/libsqlite3.so /opt/ringmeow/lib/
+COPY --from=build /out/ringmeow /usr/local/bin/ringmeow
+ENV LD_LIBRARY_PATH="/opt/ringmeow/lib"
 USER 10001:10001
-ENTRYPOINT ["/usr/local/bin/whatssip"]
+ENTRYPOINT ["/usr/local/bin/ringmeow"]

@@ -1,16 +1,21 @@
 #!/bin/sh
 set -eu
 
+# The updater sets this while it installs, replaces or rolls back a package.
+updater=no
+if [ "${RINGMEOW_UPDATER:-}" = 1 ] || [ "${WHATSSIP_UPDATER:-}" = 1 ]; then
+  updater=yes
+fi
+
 if [ "$1" = remove ]; then
-  rm -f -- /run/whatssip-admin-setup
-  jail=/etc/fail2ban/jail.d/whatssip-dashboard.local
-  # When the renamed ringmeow package replaces this one (dpkg passes
-  # "remove in-favour ringmeow"), keep the jail so ringmeow can move it across.
-  if [ "${2:-}" = in-favour ]; then
+  rm -f -- /run/ringmeow-admin-setup
+  jail=/etc/fail2ban/jail.d/ringmeow-dashboard.local
+  # During a rollback the postrm script moves the jail back to its old name.
+  if [ "$updater" = yes ] || [ "${2:-}" = in-favour ]; then
     :
   elif [ -f "$jail" ] && grep -qx '# Managed by WhatsSIP Setup' "$jail"; then
     if command -v fail2ban-client >/dev/null 2>&1; then
-      fail2ban-client stop whatssip-dashboard >/dev/null 2>&1 || true
+      fail2ban-client stop ringmeow-dashboard >/dev/null 2>&1 || true
     fi
     rm -f -- "$jail"
   fi
@@ -19,15 +24,14 @@ fi
 if [ -d /run/systemd/system ]; then
   case "$1" in
     remove)
-      systemctl disable --now whatssip-update.timer
-      systemctl disable --now whatssip-power.path
-      # Never stop the updater while it is replacing this package with the
-      # renamed one (dpkg passes "remove in-favour ringmeow") or acting on
-      # its own behalf; stopping it would abandon its rollback.
-      if [ "${2:-}" != in-favour ] && [ "${WHATSSIP_UPDATER:-}" != 1 ]; then
-        systemctl stop whatssip-update.service
+      systemctl disable --now ringmeow-update.timer
+      systemctl disable --now ringmeow-power.path
+      # Never stop the updater while it acts on its own behalf (replacing
+      # or rolling back this package); stopping it would abandon its rollback.
+      if [ "${2:-}" != in-favour ] && [ "$updater" != yes ]; then
+        systemctl stop ringmeow-update.service
       fi
-      systemctl disable --now whatssip.service ;;
-    upgrade) deb-systemd-invoke stop whatssip.service ;;
+      systemctl disable --now ringmeow.service ;;
+    upgrade) deb-systemd-invoke stop ringmeow.service ;;
   esac
 fi

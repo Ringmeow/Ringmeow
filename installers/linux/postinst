@@ -1,24 +1,118 @@
 #!/bin/sh
 set -eu
 
+# Ringmeow was called WhatsSIP. Move an installation of the old "whatssip"
+# package across to the new names. Every step checks what is already done,
+# so running this again after an interruption finishes the job. The account
+# keeps its user and group numbers, so every file keeps its owner. The
+# updater that installed this package kept a copy of /var/lib/whatssip and
+# /etc/whatssip, and the postrm script moves everything back if it rolls back.
+migrate_from_whatssip() {
+  old_data=/var/lib/whatssip
+  data=/var/lib/ringmeow
+  if [ -L "$old_data" ] || [ -L "$data" ]; then
+    printf '%s\n' 'Refusing to move Ringmeow data through a symbolic link.' >&2
+    exit 1
+  fi
+  # Nothing to do unless the old data folder is still there. It moves last,
+  # so an interrupted move is finished by running this again.
+  [ -d "$old_data" ] || return 0
+  if [ -e "$data" ]; then
+    printf 'Both %s and %s exist. Move one of them aside, then install Ringmeow again.\n' "$old_data" "$data" >&2
+    exit 1
+  fi
+
+  # Settings: keep every value, under its new RINGMEOW_ name.
+  old_conf=/etc/whatssip/whatssip.conf
+  if [ -f "$old_conf" ] && [ ! -L "$old_conf" ]; then
+    temporary=$(mktemp /etc/ringmeow/.ringmeow.conf.XXXXXX)
+    sed 's/^WHATSSIP_/RINGMEOW_/' "$old_conf" > "$temporary"
+    chmod 0644 "$temporary"
+    mv -T -- "$temporary" /etc/ringmeow/ringmeow.conf
+  fi
+  if [ -f /etc/whatssip/automatic-updates ] && [ ! -L /etc/whatssip/automatic-updates ]; then
+    mv -T -- /etc/whatssip/automatic-updates /etc/ringmeow/automatic-updates
+  fi
+
+  # Update settings. The old name stays as a link until the new updater
+  # has finished with the old one.
+  old_settings=/var/lib/whatssip-update-settings
+  settings=/var/lib/ringmeow-update-settings
+  if [ -d "$old_settings" ] && [ ! -L "$old_settings" ] && [ ! -e "$settings" ] && [ ! -L "$settings" ]; then
+    mv -T -- "$old_settings" "$settings"
+  fi
+  if [ ! -e "$old_settings" ] && [ ! -L "$old_settings" ] && [ -d "$settings" ] && [ ! -L "$settings" ]; then
+    ln -s ringmeow-update-settings "$old_settings"
+  fi
+
+  # The call lock: one file under both names, so a call in progress and the
+  # running updater, whichever name they use, still exclude each other.
+  old_lock=/var/lib/whatssip-call.lock
+  if [ -f "$old_lock" ] && [ ! -L "$old_lock" ] && [ ! -e /var/lib/ringmeow-call.lock ] && [ ! -L /var/lib/ringmeow-call.lock ]; then
+    ln -- "$old_lock" /var/lib/ringmeow-call.lock
+  fi
+
+  # The Dashboard sign-in jail, if Setup added one.
+  old_jail=/etc/fail2ban/jail.d/whatssip-dashboard.local
+  jail=/etc/fail2ban/jail.d/ringmeow-dashboard.local
+  if [ -f "$old_jail" ] && [ ! -L "$old_jail" ] && grep -qx '# Managed by WhatsSIP Setup' "$old_jail" &&
+     [ ! -e "$jail" ] && [ ! -L "$jail" ]; then
+    temporary=$(mktemp /etc/fail2ban/jail.d/.ringmeow-dashboard.XXXXXX)
+    sed 's/^\[whatssip-dashboard\]$/[ringmeow-dashboard]/' "$old_jail" > "$temporary"
+    chmod 0644 "$temporary"
+    mv -T -- "$temporary" "$jail"
+    rm -f -- "$old_jail"
+    if command -v fail2ban-client >/dev/null 2>&1 && [ -d /run/systemd/system ] &&
+       systemctl is-active --quiet fail2ban.service; then
+      fail2ban-client reload >/dev/null 2>&1 ||
+        printf '%s\n' 'Fail2Ban could not reload. Check it with: sudo fail2ban-client status ringmeow-dashboard' >&2
+    fi
+  fi
+
+  # The service account and its private group keep their numbers.
+  if getent -s files passwd whatssip >/dev/null; then
+    if getent passwd ringmeow >/dev/null || getent group ringmeow >/dev/null; then
+      printf '%s\n' 'Both whatssip and ringmeow accounts exist. Remove the unused one, then install Ringmeow again.' >&2
+      exit 1
+    fi
+    owner_record=no
+    if [ -f /var/lib/whatssip-service-owner ] && [ ! -L /var/lib/whatssip-service-owner ] &&
+       [ "$(cat /var/lib/whatssip-service-owner)" = "$(getent -s files passwd whatssip)" ]; then
+      owner_record=yes
+    fi
+    usermod -l ringmeow -d "$data" whatssip
+    if getent -s files group whatssip >/dev/null; then
+      groupmod -n ringmeow whatssip
+    fi
+    if [ "$owner_record" = yes ]; then
+      getent -s files passwd ringmeow > /var/lib/ringmeow-service-owner
+      rm -f -- /var/lib/whatssip-service-owner
+    fi
+  fi
+
+  mv -T -- "$old_data" "$data"
+  printf '%s\n' 'Moved the WhatsSIP installation across to the Ringmeow names.'
+}
+
 if [ "$1" = configure ]; then
   umask 077
-  data=/var/lib/whatssip
-  if ! getent passwd whatssip >/dev/null; then
+  migrate_from_whatssip
+  data=/var/lib/ringmeow
+  if ! getent passwd ringmeow >/dev/null; then
     install -d -m 0700 "$data"
-    adduser --system --group --home "$data" --no-create-home whatssip
-    getent -s files passwd whatssip > /var/lib/whatssip-service-owner
+    adduser --system --group --home "$data" --no-create-home ringmeow
+    getent -s files passwd ringmeow > /var/lib/ringmeow-service-owner
   fi
-  install -d -o whatssip -g whatssip -m 0700 "$data" "$data/state" "$data/config" "$data/secrets" "$data/tls"
-  update_settings=/var/lib/whatssip-update-settings
-  install -d -o whatssip -g whatssip -m 0700 "$update_settings"
+  install -d -o ringmeow -g ringmeow -m 0700 "$data" "$data/state" "$data/config" "$data/secrets" "$data/tls"
+  update_settings=/var/lib/ringmeow-update-settings
+  install -d -o ringmeow -g ringmeow -m 0700 "$update_settings"
   # Machine power requests moved to the runtime folder; never act on an old one.
   rm -f -- "$update_settings/power-request"
   # A root-owned persistent lock survives service restarts and is readable by
   # the unprivileged process. Never replace its inode during an upgrade.
-  call_lock=/var/lib/whatssip-call.lock
+  call_lock=/var/lib/ringmeow-call.lock
   if [ -L "$call_lock" ] || { [ -e "$call_lock" ] && [ ! -f "$call_lock" ]; }; then
-    printf '%s\n' 'Invalid WhatsSIP call/update lock.' >&2
+    printf '%s\n' 'Invalid Ringmeow call/update lock.' >&2
     exit 1
   fi
   if [ ! -e "$call_lock" ]; then
@@ -28,8 +122,8 @@ if [ "$1" = configure ]; then
   if [ -z "${2:-}" ] && [ ! -e "$data/secrets/session-key" ] && [ ! -s "$data/state/session.db" ]; then
     fresh_install=yes
   fi
-  if [ -f /etc/whatssip/automatic-updates ] || [ "$fresh_install" = yes ]; then
-    runuser -u whatssip -- sh -c '
+  if [ -f /etc/ringmeow/automatic-updates ] || [ "$fresh_install" = yes ]; then
+    runuser -u ringmeow -- sh -c '
       set -eu
       umask 077
       [ ! -e "$1" ] || exit 0
@@ -38,21 +132,21 @@ if [ "$1" = configure ]; then
       printf "\"03:00\"\n" > "$temp"
       mv -T -- "$temp" "$1"
     ' sh "$update_settings/schedule.json"
-    rm -f -- /etc/whatssip/automatic-updates
+    rm -f -- /etc/ringmeow/automatic-updates
     if [ "$fresh_install" = yes ]; then
       printf '%s\n' 'Verified automatic updates are enabled at 03:00 server local time. Change this under Software updates in the Dashboard.'
     fi
   fi
   if [ ! -s "$data/state/session.db" ]; then
     if [ -z "${2:-}" ]; then
-      sed -i 's/^WHATSSIP_SIP_MODE=tls$/WHATSSIP_SIP_MODE=udp/' /etc/whatssip/whatssip.conf
+      sed -i 's/^RINGMEOW_SIP_MODE=tls$/RINGMEOW_SIP_MODE=udp/' /etc/ringmeow/ringmeow.conf
     fi
     name=session-key
     target="$data/secrets/$name"
     if [ ! -s "$target" ] && [ ! -L "$target" ]; then
       temporary=$(mktemp "$data/secrets/.$name.XXXXXX")
       openssl rand -hex 32 > "$temporary"
-      chown whatssip:whatssip "$temporary"
+      chown ringmeow:ringmeow "$temporary"
       sync "$temporary"
       mv -T "$temporary" "$target"
     fi
@@ -67,9 +161,9 @@ if [ "$1" = configure ]; then
         exit 1
       }
     rm "$certificate_dir/openssl.log"
-    chown whatssip:whatssip "$certificate_dir/server.key" "$certificate_dir/server.crt"
+    chown ringmeow:ringmeow "$certificate_dir/server.key" "$certificate_dir/server.crt"
     sha256sum "$certificate_dir/server.crt" | cut -d' ' -f1 > "$certificate_dir/generated.sha256"
-    chown whatssip:whatssip "$certificate_dir/generated.sha256"
+    chown ringmeow:ringmeow "$certificate_dir/generated.sha256"
     mv "$certificate_dir/generated.sha256" "$data/tls/"
     mv "$certificate_dir/server.key" "$certificate_dir/server.crt" "$data/tls/"
     rmdir "$certificate_dir"
@@ -77,14 +171,14 @@ if [ "$1" = configure ]; then
   fi
   if [ -d /run/systemd/system ]; then
     systemctl daemon-reload
-    systemctl enable whatssip.service
-    systemctl enable --now whatssip-update.timer
-    systemctl enable whatssip-power.path
+    systemctl enable ringmeow.service
+    systemctl enable --now ringmeow-update.timer
+    systemctl enable ringmeow-power.path
     # Restart so an upgraded watcher follows the new request location.
-    systemctl restart whatssip-power.path
-    if ! deb-systemd-invoke restart whatssip.service; then
-      systemctl --no-pager --full status whatssip.service >&2 || true
-      journalctl --no-pager -u whatssip.service -n 30 >&2 || true
+    systemctl restart ringmeow-power.path
+    if ! deb-systemd-invoke restart ringmeow.service; then
+      systemctl --no-pager --full status ringmeow.service >&2 || true
+      journalctl --no-pager -u ringmeow.service -n 30 >&2 || true
       exit 1
     fi
   fi

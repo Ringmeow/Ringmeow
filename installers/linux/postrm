@@ -1,31 +1,94 @@
 #!/bin/sh
 set -eu
 
+# When an update that replaced the old "whatssip" package is rolled back, the
+# updater removes this package and reinstalls the old one. Put the names back
+# first, so the old package finds its account, settings and lock. The updater
+# then restores /var/lib/whatssip and /etc/whatssip from its own copy.
+move_back_to_whatssip() {
+  data=/var/lib/ringmeow
+  old_data=/var/lib/whatssip
+  if getent -s files passwd ringmeow >/dev/null && ! getent passwd whatssip >/dev/null &&
+     ! getent group whatssip >/dev/null; then
+    owner_record=no
+    if [ -f /var/lib/ringmeow-service-owner ] && [ ! -L /var/lib/ringmeow-service-owner ] &&
+       [ "$(cat /var/lib/ringmeow-service-owner)" = "$(getent -s files passwd ringmeow)" ]; then
+      owner_record=yes
+    fi
+    usermod -l whatssip -d "$old_data" ringmeow
+    if getent -s files group ringmeow >/dev/null; then
+      groupmod -n whatssip ringmeow
+    fi
+    if [ "$owner_record" = yes ]; then
+      getent -s files passwd whatssip > /var/lib/whatssip-service-owner
+      rm -f -- /var/lib/ringmeow-service-owner
+    fi
+  fi
+  if [ -d "$data" ] && [ ! -L "$data" ] && [ ! -e "$old_data" ] && [ ! -L "$old_data" ]; then
+    mv -T -- "$data" "$old_data"
+  fi
+
+  settings=/var/lib/ringmeow-update-settings
+  old_settings=/var/lib/whatssip-update-settings
+  if [ -L "$old_settings" ]; then
+    rm -f -- "$old_settings"
+  fi
+  if [ -d "$settings" ] && [ ! -L "$settings" ] && [ ! -e "$old_settings" ]; then
+    mv -T -- "$settings" "$old_settings"
+  fi
+
+  lock=/var/lib/ringmeow-call.lock
+  if [ -f "$lock" ] && [ ! -L "$lock" ]; then
+    if [ ! -e /var/lib/whatssip-call.lock ] && [ ! -L /var/lib/whatssip-call.lock ]; then
+      ln -- "$lock" /var/lib/whatssip-call.lock
+    fi
+    rm -f -- "$lock"
+  fi
+
+  jail=/etc/fail2ban/jail.d/ringmeow-dashboard.local
+  old_jail=/etc/fail2ban/jail.d/whatssip-dashboard.local
+  if [ -f "$jail" ] && [ ! -L "$jail" ] && grep -qx '# Managed by WhatsSIP Setup' "$jail" &&
+     [ ! -e "$old_jail" ] && [ ! -L "$old_jail" ]; then
+    temporary=$(mktemp /etc/fail2ban/jail.d/.whatssip-dashboard.XXXXXX)
+    sed 's/^\[ringmeow-dashboard\]$/[whatssip-dashboard]/' "$jail" > "$temporary"
+    chmod 0644 "$temporary"
+    mv -T -- "$temporary" "$old_jail"
+    rm -f -- "$jail"
+  fi
+}
+
+if [ "$1" = remove ]; then
+  if { [ "${RINGMEOW_UPDATER:-}" = 1 ] || [ "${WHATSSIP_UPDATER:-}" = 1 ]; } &&
+     [ -n "$(dpkg-query -W -f='${Version}' whatssip 2>/dev/null || true)" ]; then
+    move_back_to_whatssip
+  fi
+  exit 0
+fi
 [ "$1" = purge ] || exit 0
 
-data=/var/lib/whatssip
+data=/var/lib/ringmeow
 if [ -L "$data" ]; then
   printf 'Refusing to purge a symbolic link at %s.\n' "$data" >&2
   exit 1
 fi
 rm -rf --one-file-system -- "$data"
-rm -rf --one-file-system -- /var/lib/whatssip-updater /var/lib/whatssip-update-settings
-rm -f -- /etc/whatssip/automatic-updates /run/whatssip-ufw.lock /run/whatssip-admin-setup /var/lib/whatssip-call.lock
+rm -rf --one-file-system -- /var/lib/ringmeow-updater /var/lib/ringmeow-update-settings
+rm -f -- /etc/ringmeow/automatic-updates /run/ringmeow-ufw.lock /run/ringmeow-admin-setup /var/lib/ringmeow-call.lock
 
 # Only remove a local service identity with the package's expected home and private group.
-account=$(getent -s files passwd whatssip || true)
-owner=/var/lib/whatssip-service-owner
+account=$(getent -s files passwd ringmeow || true)
+owner=/var/lib/ringmeow-service-owner
 if [ -n "$account" ] && [ -f "$owner" ] && [ ! -L "$owner" ] &&
    [ "$(stat -c %u "$owner")" = 0 ] && [ "$(cat "$owner")" = "$account" ]; then
   IFS=: read -r _name _password uid gid _gecos home shell <<ACCOUNT
 $account
 ACCOUNT
-  group=$(getent -s files group whatssip || true)
+  group=$(getent -s files group ringmeow || true)
   if [ "$home" = "$data" ] && [ "$shell" = /usr/sbin/nologin ] &&
-    [ "$uid" -ge 100 ] && [ "$uid" -lt 1000 ] && [ "$group" = "whatssip:x:$gid:" ]; then
-    deluser --system whatssip
-    if getent -s files group whatssip >/dev/null; then
-      delgroup --system --only-if-empty whatssip
+    [ "$uid" -ge 100 ] && [ "$uid" -lt 1000 ] && [ "$group" = "ringmeow:x:$gid:" ]; then
+    deluser --system ringmeow
+    if getent -s files group ringmeow >/dev/null; then
+      delgroup --system --only-if-empty ringmeow
     fi
   fi
 fi

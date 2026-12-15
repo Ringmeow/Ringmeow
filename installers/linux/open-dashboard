@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 try:
-    url = json.loads(Path("/run/whatssip/dashboard").read_text())
+    url = json.loads(Path("/run/ringmeow/dashboard").read_text())
 except FileNotFoundError:
     url = "http://127.0.0.1:8443/"
 match = re.fullmatch(r"https?://127\.0\.0\.1:([0-9]{1,5})/", url)

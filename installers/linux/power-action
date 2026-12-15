@@ -1,15 +1,15 @@
 #!/usr/bin/python3
-"""Shut down or restart the machine when the WhatsSIP Dashboard asks to.
+"""Shut down or restart the machine when the Ringmeow Dashboard asks to.
 
-Runs as root from whatssip-power.service. The request is written by the
-unprivileged WhatsSIP service into its runtime folder, which systemd empties
+Runs as root from ringmeow-power.service. The request is written by the
+unprivileged Ringmeow service into its runtime folder, which systemd empties
 when the service stops and which disappears at every boot, so a request can
 never wait for a later start. Even so, the request is trusted only when all of
 these hold, checked on one handle opened without following links:
 
 * this host is one where the Dashboard offers the controls (systemd, not a
   container or WSL);
-* it is a regular file with a single link, owned by the WhatsSIP service user
+* it is a regular file with a single link, owned by the Ringmeow service user
   and writable by nobody else;
 * it was written in the last minute;
 * it holds exactly "shutdown\\n" or "reboot\\n".
@@ -23,16 +23,16 @@ import subprocess
 import sys
 import time
 
-RUNTIME = "/run/whatssip"
+RUNTIME = "/run/ringmeow"
 REQUEST = RUNTIME + "/power-request"
-SERVICE_USER = "whatssip"
+SERVICE_USER = "ringmeow"
 MAX_AGE = 60  # seconds
 ACTIONS = {b"shutdown\n": "poweroff", b"reboot\n": "reboot"}
 WORDS = {"poweroff": "shutdown", "reboot": "restart"}
 
 
 def log(message):
-    subprocess.run(["logger", "-t", "whatssip", message], check=False)
+    subprocess.run(["logger", "-t", "ringmeow", message], check=False)
 
 
 def host_allows():
@@ -64,7 +64,7 @@ def take_request(path=REQUEST, folder=RUNTIME, owner=None, now=None):
             owner = pwd.getpwnam(SERVICE_USER).pw_uid
         except KeyError:
             remove(path)
-            return None, "the WhatsSIP service user does not exist"
+            return None, "the Ringmeow service user does not exist"
     try:
         parent = os.lstat(folder)
     except FileNotFoundError:

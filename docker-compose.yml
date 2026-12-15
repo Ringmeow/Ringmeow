@@ -1,7 +1,8 @@
+# Settings may use the RINGMEOW_ names, or the WHATSSIP_ names used before the rename.
 services:
-  whatssip:
+  ringmeow:
     build: .
-    image: whatssip:local
+    image: ringmeow:local
     network_mode: host
     user: "10001:10001"
     read_only: true
@@ -12,18 +13,18 @@ services:
     pids_limit: 128
     init: true
     environment:
-      WHATSSIP_ADMIN_MODE: ${WHATSSIP_ADMIN_MODE:-}
-      WHATSSIP_BIND: ${WHATSSIP_BIND:-127.0.0.1}
-      WHATSSIP_FRITZ_IP: ${WHATSSIP_FRITZ_IP:-127.0.0.1}
-      WHATSSIP_ADDITIONAL_SIP_PEERS: ${WHATSSIP_ADDITIONAL_SIP_PEERS:-}
-      WHATSSIP_SIP_USER: ${WHATSSIP_SIP_USER:-6001}
-      WHATSSIP_WEB_PORT: ${WHATSSIP_WEB_PORT:-8443}
-      WHATSSIP_SIP_PORT: ${WHATSSIP_SIP_PORT:-5060}
-      WHATSSIP_SIP_DIAGNOSTICS: ${WHATSSIP_SIP_DIAGNOSTICS:-0}
-      WHATSSIP_SIP_LAB_MD5: ${WHATSSIP_SIP_LAB_MD5:-0}
-      WHATSSIP_SIP_MODE: ${WHATSSIP_SIP_MODE:-tls}
+      RINGMEOW_ADMIN_MODE: ${RINGMEOW_ADMIN_MODE:-${WHATSSIP_ADMIN_MODE:-}}
+      RINGMEOW_BIND: ${RINGMEOW_BIND:-${WHATSSIP_BIND:-127.0.0.1}}
+      RINGMEOW_FRITZ_IP: ${RINGMEOW_FRITZ_IP:-${WHATSSIP_FRITZ_IP:-127.0.0.1}}
+      RINGMEOW_ADDITIONAL_SIP_PEERS: ${RINGMEOW_ADDITIONAL_SIP_PEERS:-${WHATSSIP_ADDITIONAL_SIP_PEERS:-}}
+      RINGMEOW_SIP_USER: ${RINGMEOW_SIP_USER:-${WHATSSIP_SIP_USER:-6001}}
+      RINGMEOW_WEB_PORT: ${RINGMEOW_WEB_PORT:-${WHATSSIP_WEB_PORT:-8443}}
+      RINGMEOW_SIP_PORT: ${RINGMEOW_SIP_PORT:-${WHATSSIP_SIP_PORT:-5060}}
+      RINGMEOW_SIP_DIAGNOSTICS: ${RINGMEOW_SIP_DIAGNOSTICS:-${WHATSSIP_SIP_DIAGNOSTICS:-0}}
+      RINGMEOW_SIP_LAB_MD5: ${RINGMEOW_SIP_LAB_MD5:-${WHATSSIP_SIP_LAB_MD5:-0}}
+      RINGMEOW_SIP_MODE: ${RINGMEOW_SIP_MODE:-${WHATSSIP_SIP_MODE:-tls}}
     volumes:
-      - ${WHATSSIP_PRIVATE_DIR:-./private}/state:/var/lib/whatssip
-      - ${WHATSSIP_PRIVATE_DIR:-./private}/secrets:/run/secrets:ro
-      - ${WHATSSIP_PRIVATE_DIR:-./private}/tls:/run/tls:ro
-      - ${WHATSSIP_PRIVATE_DIR:-./private}/config:/run/config
+      - ${RINGMEOW_PRIVATE_DIR:-${WHATSSIP_PRIVATE_DIR:-./private}}/state:/var/lib/ringmeow
+      - ${RINGMEOW_PRIVATE_DIR:-${WHATSSIP_PRIVATE_DIR:-./private}}/secrets:/run/secrets:ro
+      - ${RINGMEOW_PRIVATE_DIR:-${WHATSSIP_PRIVATE_DIR:-./private}}/tls:/run/tls:ro
+      - ${RINGMEOW_PRIVATE_DIR:-${WHATSSIP_PRIVATE_DIR:-./private}}/config:/run/config

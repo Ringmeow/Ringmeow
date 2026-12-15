@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Update the Debian package using only attested WhatsSIP releases."""
+"""Update the Debian package using only attested Ringmeow releases."""
 
 import fcntl
 import http.client
@@ -25,23 +25,24 @@ RELEASE_SIGNERS = (REPO, "WhatsSIP/WhatsSIP", "JohnWallerUK/WhatsSIP")
 WORKFLOW_PATH = ".github/workflows/unix-installers.yml"
 SOURCE_REF = "refs/heads/main"
 API = f"https://api.github.com/repos/{REPO}"
-ROOT = Path("/var/lib/whatssip-updater")
-SCHEDULE = Path("/var/lib/whatssip-update-settings/schedule.json")
-MANUAL_UPDATE = Path("/var/lib/whatssip-update-settings/manual-update.json")
+ROOT = Path("/var/lib/ringmeow-updater")
+SCHEDULE = Path("/var/lib/ringmeow-update-settings/schedule.json")
+MANUAL_UPDATE = Path("/var/lib/ringmeow-update-settings/manual-update.json")
 TRANSACTION = ROOT / "pending"
-SERVICE = "whatssip.service"
-RUNTIME = Path("/run/whatssip/connection.json")
-CALL_LOCK = Path("/var/lib/whatssip-call.lock")
-MANAGED_PATHS = (Path("/var/lib/whatssip"), Path("/etc/whatssip"))
+CALL_LOCK = Path("/var/lib/ringmeow-call.lock")
+# The updater of the old "whatssip" package kept its state here, and may be
+# the one that installed this package. See finish_rename().
+LEGACY_ROOT = Path("/var/lib/whatssip-updater")
+LEGACY_SETTINGS = Path("/var/lib/whatssip-update-settings")
+LEGACY_CALL_LOCK = Path("/var/lib/whatssip-call.lock")
 MAX_PACKAGE = 100 * 1024 * 1024
 MAX_METADATA = 2 * 1024 * 1024
 FILENAME = "Ringmeow.deb"
 BUNDLE = FILENAME + ".sigstore.json"
-# The product is being renamed to Ringmeow. A later release replaces the
-# "whatssip" package with "ringmeow" (Conflicts/Replaces), still signed by
-# the same repository. This updater accepts either name, takes service and
-# data paths from the package it installs or restores, and can roll back
-# across the rename.
+# Ringmeow was called WhatsSIP. The "ringmeow" package replaces "whatssip"
+# (Conflicts/Replaces), signed by the same repository. This updater accepts
+# either name, takes service and data paths from the package it installs or
+# restores, and can roll back across the rename.
 PACKAGES = ("whatssip", "ringmeow")
 VERIFIER_ARCH = {"x86_64": "amd64", "aarch64": "arm64"}.get(os.uname().machine)
 TAG = re.compile(r"^v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9]+)?$")
@@ -65,7 +66,7 @@ def package_field(package, field):
 
 
 def installed_package():
-    """Return (name, version) of the one installed WhatsSIP/Ringmeow package."""
+    """Return (name, version) of the one installed Ringmeow (or WhatsSIP) package."""
     found = []
     for name in PACKAGES:
         try:
@@ -76,7 +77,7 @@ def installed_package():
         if status.startswith("ii"):
             found.append((name, version.strip()))
     if len(found) != 1:
-        raise RuntimeError("Expected exactly one installed WhatsSIP package.")
+        raise RuntimeError("Expected exactly one installed Ringmeow package.")
     return found[0]
 
 
@@ -85,7 +86,18 @@ def service_of(name):
 
 
 def managed_paths(name):
-    return MANAGED_PATHS if name == "whatssip" else (Path("/var/lib") / name, Path("/etc") / name)
+    return (Path("/var/lib") / name, Path("/etc") / name)
+
+
+def service_uid():
+    """The service account owns the Dashboard's update requests. It is renamed
+    from whatssip to ringmeow, keeping its number."""
+    for name in ("ringmeow", "whatssip"):
+        try:
+            return pwd.getpwnam(name).pw_uid
+        except KeyError:
+            continue
+    raise KeyError("The Ringmeow service account does not exist.")
 
 
 def download_package(release, destination, verifier=None):
@@ -111,8 +123,8 @@ def download_package(release, destination, verifier=None):
 
 
 def verify_signature(destination, bundle, verifier=None, offline=False):
-    verifier = verifier or f"/usr/lib/whatssip/{VERIFIER_ARCH}/gh"
-    options = ["--custom-trusted-root", "/usr/lib/whatssip/trusted-root.jsonl"] if offline else []
+    verifier = verifier or f"/usr/lib/ringmeow/{VERIFIER_ARCH}/gh"
+    options = ["--custom-trusted-root", "/usr/lib/ringmeow/trusted-root.jsonl"] if offline else []
     for signer in RELEASE_SIGNERS:
         try:
             run(verifier, "attestation", "verify", str(destination), "--repo", signer,
@@ -124,7 +136,7 @@ def verify_signature(destination, bundle, verifier=None, offline=False):
                 raise
         else:
             break
-def check_dependencies(package, installed="whatssip"):
+def check_dependencies(package, installed="ringmeow"):
     name = package_field(package, "Package")
     # Renaming removes the old package in favour of the new one; nothing else
     # may be installed or removed.
@@ -139,7 +151,7 @@ def checked_copy(directory, name, target, limit):
     fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
     with os.fdopen(fd, "rb") as source:
         info = os.fstat(fd)
-        if (not stat.S_ISREG(info.st_mode) or info.st_uid != pwd.getpwnam("whatssip").pw_uid
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != service_uid()
                 or not 0 < info.st_size <= limit):
             raise ValueError("Invalid local update input")
         data = source.read(limit + 1)
@@ -192,8 +204,8 @@ def local_update():
     return True
 
 
-def dashboard_ready(name="whatssip"):
-    runtime_path = RUNTIME if name == "whatssip" else Path("/run") / name / "connection.json"
+def dashboard_ready(name="ringmeow"):
+    runtime_path = Path("/run") / name / "connection.json"
     reason = "unexpected response"
     for _ in range(30):
         try:
@@ -236,12 +248,12 @@ def install_package(package):
     run("dpkg", "--force-confold", "--install", str(package), timeout=300)
 
 
-def rollback():
-    previous = TRANSACTION / "previous.deb"
+def rollback(transaction=TRANSACTION):
+    previous = transaction / "previous.deb"
     old = package_field(previous, "Package")
-    new = (TRANSACTION / "candidate-name").read_text().strip() if (TRANSACTION / "candidate-name").exists() else old
+    new = (transaction / "candidate-name").read_text().strip() if (transaction / "candidate-name").exists() else old
     if old not in PACKAGES or new not in PACKAGES:
-        raise RuntimeError("Invalid WhatsSIP update transaction.")
+        raise RuntimeError("Invalid Ringmeow update transaction.")
     try:
         run("systemctl", "stop", service_of(new))
     except subprocess.CalledProcessError:
@@ -253,7 +265,7 @@ def rollback():
         # purging) keeps its data.
         run("dpkg", "--remove", new, timeout=300)
     for path in managed_paths(old):
-        saved = TRANSACTION / path.parent.name / path.name
+        saved = transaction / path.parent.name / path.name
         if path.is_symlink():
             raise RuntimeError(f"Refusing to restore through symlink {path}.")
         if path.exists():
@@ -262,7 +274,7 @@ def rollback():
     install_package(previous)
     run("systemctl", "start", service_of(old))
     dashboard_ready(old)
-    shutil.rmtree(TRANSACTION)
+    shutil.rmtree(transaction)
 
 
 def apply(candidate, previous):
@@ -271,7 +283,7 @@ def apply(candidate, previous):
         raise RuntimeError("Unexpected package name.")
     for path in managed_paths(old):
         if path.is_symlink() or not path.is_dir():
-            raise RuntimeError(f"Invalid WhatsSIP backup directory {path}.")
+            raise RuntimeError(f"Invalid Ringmeow backup directory {path}.")
     run("systemctl", "stop", service_of(old))
     try:
         with tempfile.TemporaryDirectory(prefix="backup-", dir=ROOT) as stage_name:
@@ -311,10 +323,10 @@ def read_update_setting(path, size):
         return None
     with os.fdopen(fd, "rb") as file:
         info = os.fstat(file.fileno())
-        owner = pwd.getpwnam("whatssip").pw_uid
+        owner = service_uid()
         if (not stat.S_ISREG(info.st_mode) or info.st_uid != owner
                 or stat.S_IMODE(info.st_mode) != 0o600 or not 0 < info.st_size <= size):
-            raise ValueError("Invalid WhatsSIP update settings file.")
+            raise ValueError("Invalid Ringmeow update settings file.")
         return json.loads(file.read(size))
 
 
@@ -337,7 +349,7 @@ def take_manual_update():
     finally:
         request.unlink(missing_ok=True)
     if not isinstance(tag, str) or not TAG.fullmatch(tag):
-        raise ValueError("Invalid requested WhatsSIP release.")
+        raise ValueError("Invalid requested Ringmeow release.")
     return tag
 
 
@@ -361,7 +373,7 @@ def update_call_lock():
     try:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
-            raise ValueError("Invalid WhatsSIP call/update lock.")
+            raise ValueError("Invalid Ringmeow call/update lock.")
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
@@ -388,13 +400,67 @@ def finish_automatic(now, at):
     (ROOT / "automatic-deferred.json").unlink(missing_ok=True)
 
 
+def purge_old_package():
+    """Remove what dpkg kept of the replaced "whatssip" package: its
+    configuration file and its record. Its purge script deletes
+    /var/lib/whatssip, so never run it while that folder exists."""
+    try:
+        state = run("dpkg-query", "-W", "-f=${db:Status-Abbrev}", "whatssip", capture=True)
+    except subprocess.CalledProcessError:
+        return
+    old_data = Path("/var/lib/whatssip")
+    if state.startswith("rc") and not old_data.exists() and not old_data.is_symlink():
+        run("dpkg", "--purge", "whatssip", timeout=300)
+
+
+def finish_rename():
+    """Finish the move from the old "whatssip" package. Its updater may be the
+    one that installed this package, and may still be running: it waits for
+    the Ringmeow Dashboard, then deletes its transaction. Once it has
+    finished, roll back a transaction it left unfinished (as it would have
+    done itself), or tidy away what it left behind. Returns False when this
+    run must stop here."""
+    if not LEGACY_ROOT.exists() and not LEGACY_ROOT.is_symlink():
+        return True
+    info = os.lstat(LEGACY_ROOT)
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or stat.S_IMODE(info.st_mode) & 0o077:
+        raise RuntimeError("The previous updater directory must be private and owned by root.")
+    with (LEGACY_ROOT / "update.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print("The previous updater is still finishing. Trying again later.")
+            return False
+        pending = LEGACY_ROOT / "pending"
+        if pending.exists():
+            with update_call_lock() as idle:
+                if not idle:
+                    print("Ringmeow update recovery deferred while a call is active.")
+                    return False
+                rollback(pending)
+            report("An unfinished update was rolled back.")
+            return False
+        last = LEGACY_ROOT / "last-check"
+        if last.is_file() and not last.is_symlink() and not (ROOT / "last-check").exists():
+            shutil.copyfile(last, ROOT / "last-check")
+        if LEGACY_SETTINGS.is_symlink():
+            LEGACY_SETTINGS.unlink()
+        if LEGACY_CALL_LOCK.is_file() and not LEGACY_CALL_LOCK.is_symlink():
+            LEGACY_CALL_LOCK.unlink()
+        purge_old_package()
+        if LEGACY_ROOT.exists():
+            shutil.rmtree(LEGACY_ROOT)
+    print("Finished moving from WhatsSIP to Ringmeow.")
+    return True
+
+
 def report(message):
     # Never follow a service-owned path when writing status as root.
     try:
         with tempfile.NamedTemporaryFile(dir="/run", delete=False, mode="w") as f:
             f.write(message)
             os.fchmod(f.fileno(), 0o644)
-        os.replace(f.name, "/run/whatssip-update-result")
+        os.replace(f.name, "/run/ringmeow-update-result")
     except OSError as error:
         print("Could not report update status:", error)
 
@@ -402,7 +468,8 @@ def report(message):
 def main():
     # Package scripts see this and leave the running update service alone
     # when dpkg removes or replaces a package on the updater's behalf.
-    os.environ["WHATSSIP_UPDATER"] = "1"
+    os.environ["RINGMEOW_UPDATER"] = "1"
+    os.environ["WHATSSIP_UPDATER"] = "1"  # read by the old package's scripts
     if os.geteuid() != 0:
         raise RuntimeError("The Debian update service requires administrator privileges.")
     if not ROOT.is_dir() or ROOT.is_symlink():
@@ -412,10 +479,12 @@ def main():
         raise RuntimeError("The updater directory must be private and owned by root.")
     with (ROOT / "update.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if not finish_rename():
+            return
         if TRANSACTION.exists():
             with update_call_lock() as idle:
                 if not idle:
-                    print("WhatsSIP update recovery deferred while a call is active.")
+                    print("Ringmeow update recovery deferred while a call is active.")
                     return
                 rollback()
 
@@ -424,7 +493,7 @@ def main():
                 return
         except Exception:
             upload = SCHEDULE.parent / "local-update"
-            report("Local upgrade failed. See the WhatsSIP update service journal.")
+            report("Local upgrade failed. See the Ringmeow update service journal.")
             if upload.is_dir() and not upload.is_symlink():
                 shutil.rmtree(upload)
             raise
@@ -444,7 +513,7 @@ def main():
         # closes that race without interrupting the call.
         with update_call_lock() as idle:
             if not idle:
-                print("WhatsSIP update deferred while a call is active.")
+                print("Ringmeow update deferred while a call is active.")
                 return
 
         manual = None
@@ -456,7 +525,7 @@ def main():
                 manual = json.loads(manual_pending.read_text())
                 if not isinstance(manual, str) or not TAG.fullmatch(manual):
                     manual_pending.unlink()
-                    raise ValueError("Invalid deferred WhatsSIP release.")
+                    raise ValueError("Invalid deferred Ringmeow release.")
             else:
                 return
 
@@ -483,13 +552,13 @@ def main():
             release = json.loads(download(f"{API}/releases/latest", MAX_METADATA))
             tag = release["tag_name"]
             if release.get("draft") or release.get("prerelease") or not TAG.fullmatch(tag):
-                raise RuntimeError("No stable WhatsSIP release is available.")
+                raise RuntimeError("No stable Ringmeow release is available.")
             if manual is not None and manual != tag:
                 manual_pending.unlink(missing_ok=True)
                 raise RuntimeError("The requested release is no longer the latest stable version. Check for updates again.")
             published = tag.removeprefix("v")
             if subprocess.run(("dpkg", "--compare-versions", published, "le", current), check=False).returncode == 0:
-                report(f"Checked {now.strftime('%Y-%m-%d %H:%M %Z')}: WhatsSIP {current} is up to date.")
+                report(f"Checked {now.strftime('%Y-%m-%d %H:%M %Z')}: Ringmeow {current} is up to date.")
                 finished()
                 return
             with tempfile.TemporaryDirectory(prefix="download-", dir=ROOT) as temp:
@@ -503,13 +572,13 @@ def main():
                     return
                 with update_call_lock() as idle:
                     if not idle:
-                        print("WhatsSIP update deferred because a call started during verification.")
+                        print("Ringmeow update deferred because a call started during verification.")
                         return
                     apply(candidate, previous)
                 report("Verified online upgrade installed.")
                 finished()
         except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError):
-            report("Update failed. Check the WhatsSIP update service journal before retrying.")
+            report("Update failed. Check the Ringmeow update service journal before retrying.")
             failures += 1
             if failures >= 4:
                 finished()
@@ -525,4 +594,4 @@ if __name__ == "__main__":
     try:
         main()
     except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError) as error:
-        raise SystemExit(f"WhatsSIP update stopped: {error}") from None
+        raise SystemExit(f"Ringmeow update stopped: {error}") from None
