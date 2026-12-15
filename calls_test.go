@@ -75,6 +75,9 @@ func TestWhatsNewNote(t *testing.T) {
 	if note := whatsNew("0.1.84-1"); !strings.Contains(note, "short tone") {
 		t.Fatalf("0.1.84 note: %q", note)
 	}
+	if note := whatsNew("0.1.87-1"); !strings.Contains(note, "github.com/Ringmeow/Ringmeow") {
+		t.Fatalf("0.1.87 note: %q", note)
+	}
 	if note := whatsNew("0.1.86-1"); !strings.Contains(note, "new logo") {
 		t.Fatalf("0.1.86 note: %q", note)
 	}
@@ -101,7 +104,7 @@ func TestOverviewShowsCallsBackupAndWhatsNew(t *testing.T) {
 	html := buf.String()
 	for _, part := range []string{
 		`<h2 id="whats-new-title">What's new in version 0.1.84-1</h2>`,
-		`<form action="/whats-new" method="post"><input type="hidden" name="token" value="tok"><a href="https://github.com/WhatsSIP/WhatsSIP/releases/tag/v0.1.84-1"`,
+		`<form action="/whats-new" method="post"><input type="hidden" name="token" value="tok"><a href="https://github.com/Ringmeow/Ringmeow/releases/tag/v0.1.84-1"`,
 		`You have not downloaded a backup yet.`,
 		`<a href="#backup">Back up now`,
 		`<form action="/calls/clear" method="post" id="clear-calls"><input type="hidden" name="token" value="tok">`,

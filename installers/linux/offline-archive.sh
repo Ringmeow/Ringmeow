@@ -6,15 +6,15 @@ if [[ $# != 2 || ! $1 =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9]+$ || ! $2 =~ ^[0-9]+\.[0-
   exit 2
 fi
 dpkg --compare-versions "$2" gt "$1"
-repo=WhatsSIP/WhatsSIP
+repo=Ringmeow/Ringmeow
 stage=$(mktemp -d)
 trap 'rm -rf -- "$stage"' EXIT
 fetch() {
   local version=$1 name=$2 dir="$stage/$2"
   gh release download "v$version" -R "$repo" -D "$dir" -p WhatsSIP.deb -p WhatsSIP.deb.sigstore.json
-  # The same signers the updater accepts: this repository and its earlier name.
+  # The same signers the updater accepts: this repository and its earlier names.
   local signer verified=
-  for signer in "$repo" JohnWallerUK/WhatsSIP; do
+  for signer in "$repo" WhatsSIP/WhatsSIP JohnWallerUK/WhatsSIP; do
     if gh attestation verify "$dir/WhatsSIP.deb" --bundle "$dir/WhatsSIP.deb.sigstore.json" --repo "$signer" \
       --cert-identity "https://github.com/$signer/.github/workflows/unix-installers.yml@refs/heads/main" \
       --source-ref refs/heads/main --deny-self-hosted-runners; then

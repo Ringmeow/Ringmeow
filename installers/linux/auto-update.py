@@ -17,8 +17,11 @@ from datetime import datetime
 from contextlib import contextmanager
 from pathlib import Path
 
-REPO = "WhatsSIP/WhatsSIP"
-RELEASE_SIGNERS = (REPO, "JohnWallerUK/WhatsSIP")
+REPO = "Ringmeow/Ringmeow"
+# New releases are signed by REPO. The older names stay trusted only for
+# packages released before the move (for example the rollback copy kept by
+# Upgrade from file); downloads always come from REPO.
+RELEASE_SIGNERS = (REPO, "WhatsSIP/WhatsSIP", "JohnWallerUK/WhatsSIP")
 WORKFLOW_PATH = ".github/workflows/unix-installers.yml"
 SOURCE_REF = "refs/heads/main"
 API = f"https://api.github.com/repos/{REPO}"

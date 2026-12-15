@@ -3,19 +3,30 @@
 set -euo pipefail
 [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]
 if dpkg-query -W whatssip 2>/dev/null; then exit 1; fi
-repo=WhatsSIP/WhatsSIP
+repo=Ringmeow/Ringmeow
 arch=$(dpkg --print-architecture)
 version=$(dpkg-deb -f dist/WhatsSIP.deb Version)
 previous=$(gh release view -R "$repo" --json tagName --jq .tagName)
 [[ $previous =~ ^v[0-9]+\.[0-9]+\.[0-9]+-[0-9]+$ ]]
 dpkg --compare-versions "$version" gt "${previous#v}"
 gh release download "$previous" -R "$repo" -p 'WhatsSIP.deb*' -D previous
+verify() {
+  local signer
+  for signer in "$@"; do
+    if gh attestation verify "$dir/WhatsSIP.deb" --repo "$signer" --bundle "$dir/WhatsSIP.deb.sigstore.json" \
+      --cert-identity "https://github.com/$signer/.github/workflows/unix-installers.yml@refs/heads/main" \
+      --source-ref refs/heads/main --deny-self-hosted-runners; then
+      return 0
+    fi
+  done
+  return 1
+}
 for dir in previous dist; do
   (cd "$dir" && echo "$(cat WhatsSIP.deb.sha256)  WhatsSIP.deb" | sha256sum -c -)
-  gh attestation verify "$dir/WhatsSIP.deb" --repo "$repo" --bundle "$dir/WhatsSIP.deb.sigstore.json" \
-    --cert-identity "https://github.com/$repo/.github/workflows/unix-installers.yml@refs/heads/main" \
-    --source-ref refs/heads/main --deny-self-hosted-runners
 done
+# The previous release may predate the move to Ringmeow/Ringmeow; the candidate is always signed here.
+dir=previous verify "$repo" WhatsSIP/WhatsSIP JohnWallerUK/WhatsSIP
+dir=dist verify "$repo"
 unset GH_TOKEN GITHUB_TOKEN
 dpkg-deb -x dist/WhatsSIP.deb candidate
 sudo dpkg -i previous/WhatsSIP.deb

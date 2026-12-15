@@ -93,7 +93,7 @@
       <section class="notice whats-new" role="status" aria-labelledby="whats-new-title">
         <h2 id="whats-new-title">What's new in version {{.Version}}</h2>
         <p>{{.WhatsNew}}</p>
-        <form action="/whats-new" method="post"><input type="hidden" name="token" value="{{.FormToken}}"><a href="https://github.com/WhatsSIP/WhatsSIP/releases/tag/v{{.Version}}" target="_blank" rel="noopener noreferrer">Release notes ↗</a><button>Got it</button></form>
+        <form action="/whats-new" method="post"><input type="hidden" name="token" value="{{.FormToken}}"><a href="https://github.com/Ringmeow/Ringmeow/releases/tag/v{{.Version}}" target="_blank" rel="noopener noreferrer">Release notes ↗</a><button>Got it</button></form>
       </section>
       {{end}}
       {{$health := healthItems .}}
@@ -145,7 +145,7 @@
         {{if .MoreCalls}}<details class="more-calls"><summary>Show {{len .MoreCalls}} more</summary><ul class="call-list">{{range .MoreCalls}}{{template "call-row" .}}{{end}}</ul></details>{{end}}
         {{else}}<p class="detail">No calls yet. WhatsApp calls will appear here.</p>{{end}}
       </section>
-      <section class="panel overview-panel overview-quick"><div class="section-head"><div><h2>What would you like to do?</h2><p class="detail">Go straight to the settings you need.</p></div><a class="setup-guide-link" href="https://github.com/WhatsSIP/WhatsSIP/blob/main/docs/SETUP.md#6-configure-a-desk-phone-or-softphone" target="_blank" rel="noopener noreferrer">SIP device setup guide ↗</a></div><div class="overview-quick-grid">
+      <section class="panel overview-panel overview-quick"><div class="section-head"><div><h2>What would you like to do?</h2><p class="detail">Go straight to the settings you need.</p></div><a class="setup-guide-link" href="https://github.com/Ringmeow/Ringmeow/blob/main/docs/SETUP.md#6-configure-a-desk-phone-or-softphone" target="_blank" rel="noopener noreferrer">SIP device setup guide ↗</a></div><div class="overview-quick-grid">
         <a href="#add-caller"><span aria-hidden="true" class="quick-icon">＋</span><span><strong>Add a caller</strong><small>Allow someone to ring</small></span><b aria-hidden="true">›</b></a>
         <a href="#pairing"><span aria-hidden="true" class="quick-icon">◉</span><span><strong>Link WhatsApp</strong><small>Manage your accounts</small></span><b aria-hidden="true">›</b></a>
         {{if .SIPAddress}}<a href="#sip-setup"><span aria-hidden="true" class="quick-icon">☎</span><span><strong>Set up a phone</strong><small>Desk phone, FRITZ!Box, PBX or app</small></span><b aria-hidden="true">›</b></a>{{end}}
@@ -157,7 +157,7 @@
     {{if .CanScheduleUpdates}}
     <section class="panel settings-view" id="help" data-dashboard-view="help" data-title="Help" data-description="Return to setup or read device instructions.">
       <button type="button" id="guide-reopen">Open setup guide</button>
-      <p><a href="https://github.com/WhatsSIP/WhatsSIP/blob/main/docs/SETUP.md" target="_blank" rel="noopener noreferrer">Installation and SIP device guide ↗</a></p>
+      <p><a href="https://github.com/Ringmeow/Ringmeow/blob/main/docs/SETUP.md" target="_blank" rel="noopener noreferrer">Installation and SIP device guide ↗</a></p>
     </section>
     {{end}}
     <section class="panel settings-view" id="system" data-dashboard-view="system" data-title="System" data-description="Service information and maintenance.">
@@ -438,7 +438,7 @@
         </dl>
         {{end}}
         <p>Use <strong>Show SIP password</strong> when creating a login. Existing passwords cannot be retrieved. If you replace one, update the phone too.</p>
-        <p>{{if eq .SIPTransport "udp"}}Use UDP with ordinary RTP on a trusted network. Disable SRTP on this account.{{else}}Use TLS with SRTP and trust the server certificate on the phone.{{end}} <a href="https://github.com/WhatsSIP/WhatsSIP/blob/main/docs/SETUP.md#6-configure-a-desk-phone-or-softphone" target="_blank" rel="noopener noreferrer">Yealink, FRITZ!Box, Zoiper and other device instructions ↗</a></p>
+        <p>{{if eq .SIPTransport "udp"}}Use UDP with ordinary RTP on a trusted network. Disable SRTP on this account.{{else}}Use TLS with SRTP and trust the server certificate on the phone.{{end}} <a href="https://github.com/Ringmeow/Ringmeow/blob/main/docs/SETUP.md#6-configure-a-desk-phone-or-softphone" target="_blank" rel="noopener noreferrer">Yealink, FRITZ!Box, Zoiper and other device instructions ↗</a></p>
         <h2>4. Check registration</h2>
         <p>Save the account on your phone. Look for <strong>Online</strong> next to your phone below. If it stays offline, check the phone’s IP address, username, password and transport. Then press <strong>Ring my phones</strong> to check it rings. You can skip this step and return under Phones.</p>
         <p id="sip-offline" role="alert" hidden>Live status unavailable. Reconnecting…</p>
@@ -501,12 +501,12 @@
           <li>Add a SIP account and enter the username, SIP password and <strong>Server:Port</strong> from Phone settings.</li>
           <li>Choose the transport shown in Phone settings and save. Keep the app open while testing.</li>
         </ol></details>
-        <p class="detail"><a href="https://github.com/WhatsSIP/WhatsSIP/blob/main/docs/SETUP.md#6-configure-a-desk-phone-or-softphone" target="_blank" rel="noopener noreferrer">Full guide for more devices ↗</a></p>
+        <p class="detail"><a href="https://github.com/Ringmeow/Ringmeow/blob/main/docs/SETUP.md#6-configure-a-desk-phone-or-softphone" target="_blank" rel="noopener noreferrer">Full guide for more devices ↗</a></p>
       </details>
       {{if not .ManagedSIPDevices}}<p class="detail">SIP device IPs are managed by your host or Docker configuration. The list above reflects the currently approved addresses.</p>{{end}}
       <h2 class="add">Set up a SIP device</h2>
 
-      <p class="detail"><a href="https://github.com/WhatsSIP/WhatsSIP/blob/main/docs/SETUP.md#6-configure-a-desk-phone-or-softphone" target="_blank" rel="noopener noreferrer">Open the SIP device setup guide ↗ (Yealink, FRITZ!Box, Zoiper and more)</a></p>
+      <p class="detail"><a href="https://github.com/Ringmeow/Ringmeow/blob/main/docs/SETUP.md#6-configure-a-desk-phone-or-softphone" target="_blank" rel="noopener noreferrer">Open the SIP device setup guide ↗ (Yealink, FRITZ!Box, Zoiper and more)</a></p>
       {{if .ManagedSIPDevices}}
         {{if .SIPLocalOnly}}<p class="detail">SIP currently accepts registrations on this server only. To connect a phone or PBX over the network, enter the device’s IP address below and save. Use the loopback address for a softphone running on this server.</p>
         {{else}}<p class="detail">This installation accepts SIP registrations from {{.SIPPeer}}. To use a device at another address, enter its IP below. Ringmeow updates the listening address and firewall rules.</p>{{end}}
@@ -682,7 +682,7 @@
       {{if .CanScheduleUpdates}}
       {{if .UpdateResult}}<p role="status">{{.UpdateResult}}</p>{{end}}
       <details><summary>Upgrade from file</summary>
-        <p>Download the file named <strong>WhatsSIP-{{.Version}}-to-…tar</strong> from the <a href="https://github.com/WhatsSIP/WhatsSIP/releases/latest" target="_blank" rel="noopener noreferrer">latest release ↗</a> and select it here. It contains both signed releases so Ringmeow can roll back if the upgrade fails. Updates wait for active calls to finish.</p>
+        <p>Download the file named <strong>WhatsSIP-{{.Version}}-to-…tar</strong> from the <a href="https://github.com/Ringmeow/Ringmeow/releases/latest" target="_blank" rel="noopener noreferrer">latest release ↗</a> and select it here. It contains both signed releases so Ringmeow can roll back if the upgrade fails. Updates wait for active calls to finish.</p>
         <form class="add" action="/updates/local" method="post" enctype="multipart/form-data">
           <input type="hidden" name="token" value="{{.FormToken}}">
           <label>Offline upgrade archive<input type="file" name="archive" accept=".tar" required></label>

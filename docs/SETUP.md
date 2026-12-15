@@ -201,7 +201,7 @@ Each disconnection sends at most one ring and one e-mail, plus a second e-mail w
 
 **System** shows the machine's details, such as uptime, memory, storage and temperature. On Debian installations, **Machine power** can restart or shut down the whole machine: type `RESTART` or `SHUTDOWN` to confirm. This ends all calls. After a shutdown, the machine must be turned on again in person.
 
-[Return to the Ringmeow README](../README.md) · [Report an issue](https://github.com/WhatsSIP/WhatsSIP/issues)
+[Return to the Ringmeow README](../README.md) · [Report an issue](https://github.com/Ringmeow/Ringmeow/issues)
 
 ### Docker installations (advanced)
 
@@ -211,7 +211,7 @@ This feature requires the matching host-side helper (`installers/docker/firewall
 
 ## Signed offline updates
 
-Each release includes ready-made upgrade files for the most recent earlier versions. On the [latest release](https://github.com/WhatsSIP/WhatsSIP/releases/latest), open **Assets** and download `WhatsSIP-INSTALLED-to-NEW.tar`, where INSTALLED is the version shown under **Software updates** or **About** (for example `WhatsSIP-0.1.81-1-to-0.1.82-1.tar`). Transfer the .tar file to your Dashboard computer.
+Each release includes ready-made upgrade files for the most recent earlier versions. On the [latest release](https://github.com/Ringmeow/Ringmeow/releases/latest), open **Assets** and download `WhatsSIP-INSTALLED-to-NEW.tar`, where INSTALLED is the version shown under **Software updates** or **About** (for example `WhatsSIP-0.1.81-1-to-0.1.82-1.tar`). Transfer the .tar file to your Dashboard computer.
 
 If there is no file for your installed version, use **Check for updates** while the server is online, or make the file yourself: on a connected Debian machine with GitHub CLI, GNU tar and dpkg, run `bash installers/linux/offline-archive.sh INSTALLED_VERSION NEW_VERSION` from the Ringmeow source, using exact versions including the Debian revision, without a leading v. The helper downloads and verifies both signed public releases and creates the archive.
 

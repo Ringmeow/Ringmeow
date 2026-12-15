@@ -2,7 +2,7 @@
 
 <img src="admin_assets/whatssip-logo.svg" alt="Ringmeow logo" width="320">
 
-> 🐱📞 **WhatsSIP is now Ringmeow.** Say it out loud: *Ring me now*. Existing installations update as usual and keep their accounts, phones and settings. Some technical names (the `whatssip` package, service and folders, and this GitHub address) change in later updates. [Read the announcement](https://github.com/WhatsSIP/WhatsSIP/issues/14).
+> 🐱📞 **WhatsSIP is now Ringmeow.** Say it out loud: *Ring me now*. Existing installations update as usual and keep their accounts, phones and settings. Some technical names (the `whatssip` package, service and folders, and this GitHub address) change in later updates. [Read the announcement](https://github.com/Ringmeow/Ringmeow/issues/14).
 
 Ringmeow is an open-source, experimental bridge for incoming WhatsApp voice calls. It runs on your own computer and rings a compatible SIP phone, softphone, or PBX when an allowed caller calls your linked WhatsApp account. Ringmeow waits for the SIP phone to answer before answering the WhatsApp call.
 
@@ -14,7 +14,7 @@ If Ringmeow is useful to you, a donation helps fund development, installer maint
 
 [**Donate to support Ringmeow**](https://monzo.me/johnwaller/40.00?h=rSeSxn&d=Ringmeow&account_type=personal)
 
-[Share feedback about Ringmeow](https://github.com/WhatsSIP/WhatsSIP/discussions/1).
+[Share feedback about Ringmeow](https://github.com/Ringmeow/Ringmeow/discussions/1).
 
 ## Getting started
 
@@ -44,7 +44,7 @@ Then run the installer:
 bash <(curl -fsSL https://install.whatssip.net)
 ```
 
-[Download WhatsSIP.deb](https://github.com/WhatsSIP/WhatsSIP/releases/latest/download/WhatsSIP.deb) for Debian on 64-bit Intel and AMD PCs (amd64) and 64-bit Raspberry Pi OS (arm64).
+[Download WhatsSIP.deb](https://github.com/Ringmeow/Ringmeow/releases/latest/download/WhatsSIP.deb) for Debian on 64-bit Intel and AMD PCs (amd64) and 64-bit Raspberry Pi OS (arm64).
 
 ```sh
 sudo apt install ./WhatsSIP.deb
@@ -262,4 +262,4 @@ To restore, choose the backup, enter its passphrase and your current admin passw
 
 Live PBX tests confirmed inbound ringing, two-way audio, hangup from either end, and recovery after restarting Ringmeow. A live group voice test also passed with an allowed caller starting the call. Outgoing WhatsApp voice calls are experimental and require further physical-device validation. Video calls are outside the current scope.
 
-[Installer test workflows](.github/workflows) · [Historical test and dependency notes](https://github.com/WhatsSIP/WhatsSIP/blob/97add2d71339e47eefe6d9fd18171fd90543a7b5/README.md#upstream-api-and-license-verification)
+[Installer test workflows](.github/workflows) · [Historical test and dependency notes](https://github.com/Ringmeow/Ringmeow/blob/97add2d71339e47eefe6d9fd18171fd90543a7b5/README.md#upstream-api-and-license-verification)

@@ -27,8 +27,8 @@ verify_release() {
     chmod 0700 "$verifier"
   fi
   if verification_output=$(GH_PROMPT_DISABLED=1 "$verifier" attestation verify "$package" --bundle "$download_dir/bundle.json" \
-    --repo WhatsSIP/WhatsSIP --source-ref refs/heads/main --deny-self-hosted-runners \
-    --cert-identity https://github.com/WhatsSIP/WhatsSIP/.github/workflows/unix-installers.yml@refs/heads/main 2>&1); then
+    --repo Ringmeow/Ringmeow --source-ref refs/heads/main --deny-self-hosted-runners \
+    --cert-identity https://github.com/Ringmeow/Ringmeow/.github/workflows/unix-installers.yml@refs/heads/main 2>&1); then
     printf 'Checking package authenticity... PASSED\n'
   else
     printf 'Checking package authenticity... FAILED\n%s\n' "$verification_output" >&2
@@ -588,10 +588,10 @@ case "${1:-}" in
       command -v curl >/dev/null || { printf 'Install curl or provide a local Debian package.\n' >&2; exit 1; }
       download_dir=$(mktemp -d)
       package="$download_dir/WhatsSIP.deb"
-      releases=https://github.com/WhatsSIP/WhatsSIP/releases
+      releases=https://github.com/Ringmeow/Ringmeow/releases
       latest=$(curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o /dev/null -w '%{url_effective}' "$releases/latest")
       case "$latest" in
-        https://github.com/WhatsSIP/WhatsSIP/releases/tag/*)
+        https://github.com/Ringmeow/Ringmeow/releases/tag/*)
           releases=${latest%/tag/*}
           tag=${latest#"$releases/tag/"}
           ;;

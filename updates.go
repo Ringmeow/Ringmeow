@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-const latestReleaseURL = "https://api.github.com/repos/WhatsSIP/WhatsSIP/releases/latest"
+const latestReleaseURL = "https://api.github.com/repos/Ringmeow/Ringmeow/releases/latest"
 
 var releaseVersion = regexp.MustCompile(`^v?([0-9]+)\.([0-9]+)\.([0-9]+)(?:-([0-9]+))?$`)
 

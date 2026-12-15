@@ -179,7 +179,7 @@ jobs:
           #!/bin/sh
           set -eu
           case "$*" in
-            */releases/latest) printf %s https://github.com/WhatsSIP/WhatsSIP/releases/tag/vtest ;;
+            */releases/latest) printf %s https://github.com/Ringmeow/Ringmeow/releases/tag/vtest ;;
             *"/$WHATSSIP_TEST_ASSET.sha256?setup="*)
               sha256sum "$WHATSSIP_TEST_PACKAGE" | cut -d ' ' -f 1 ;;
             *"/$WHATSSIP_TEST_ASSET?setup="*)
@@ -829,7 +829,7 @@ jobs:
           cat > release-notes.md <<'NOTES'
           One Debian installer for 64-bit Intel and AMD PCs (`amd64`) and 64-bit Raspberry Pi OS (`arm64`).
 
-          [Step-by-step WhatsSIP setup guide](https://github.com/WhatsSIP/WhatsSIP/blob/main/docs/SETUP.md) for installation, pairing, SIP phones, FRITZ!Box, softphones and PBXs.
+          [Step-by-step WhatsSIP setup guide](https://github.com/Ringmeow/Ringmeow/blob/main/docs/SETUP.md) for installation, pairing, SIP phones, FRITZ!Box, softphones and PBXs.
 
           ### Install or upgrade using the setup script
 
@@ -857,7 +857,7 @@ jobs:
 
           ### Guided setup and offline updates
 
-          New administrators can follow the setup guide or skip optional steps and reopen it from Help. Existing installations keep their configuration. For an offline update, download the file named `WhatsSIP-INSTALLED-to-NEW.tar` for your installed version from this release's assets, then choose **Software updates → Upgrade from file** in the Dashboard. See the [offline update guide](https://github.com/WhatsSIP/WhatsSIP/blob/main/docs/SETUP.md#signed-offline-updates).
+          New administrators can follow the setup guide or skip optional steps and reopen it from Help. Existing installations keep their configuration. For an offline update, download the file named `WhatsSIP-INSTALLED-to-NEW.tar` for your installed version from this release's assets, then choose **Software updates → Upgrade from file** in the Dashboard. See the [offline update guide](https://github.com/Ringmeow/Ringmeow/blob/main/docs/SETUP.md#signed-offline-updates).
 
           ### Disconnect alerts
 
@@ -869,7 +869,11 @@ jobs:
 
           ### WhatsSIP is now Ringmeow
 
-          WhatsSIP has a new name: **Ringmeow**. Say it out loud: *Ring me now*. The Dashboard, sign-in page, e-mails, test calls and the name your phones see now say Ringmeow. Nothing else changes: your WhatsApp accounts, phones, settings, passwords and backups carry on as before, and the Dashboard address stays the same. Behind the scenes, the updater is ready for the later move to the new package name, which will also arrive as a normal signed update. [Read the announcement](https://github.com/WhatsSIP/WhatsSIP/issues/14).
+          WhatsSIP has a new name: **Ringmeow**. Say it out loud: *Ring me now*. The Dashboard, sign-in page, e-mails, test calls and the name your phones see now say Ringmeow. Nothing else changes: your WhatsApp accounts, phones, settings, passwords and backups carry on as before, and the Dashboard address stays the same. Behind the scenes, the updater is ready for the later move to the new package name, which will also arrive as a normal signed update. [Read the announcement](https://github.com/Ringmeow/Ringmeow/issues/14).
+
+          ### Ringmeow has moved on GitHub
+
+          The project now lives at https://github.com/Ringmeow/Ringmeow, and releases are signed there. Old links redirect automatically. **If you run 0.1.86-1 or earlier, install this update once by hand**, because older versions only accept updates signed at the old address: download `WhatsSIP.deb` from this release and run `sudo apt install ./WhatsSIP.deb`, or run the setup script and choose **Install, upgrade or repair**. Your accounts, phones and settings are kept. After that, updates arrive automatically again. The copyright now reads Ringmeow.com.
 
           ### The new Ringmeow logo
 
@@ -915,7 +919,7 @@ jobs:
           4. In Debian run `bash <(curl -fsSL https://install.whatssip.net)` and choose Install.
           5. Open [the Dashboard](https://localhost:8443) on the same computer. Verify the local certificate and complete setup or restore a backup.
 
-          Keep Debian open and Windows security enabled. LAN SIP registration and audio, firewall enforcement, unattended startup and recovery remain unverified. See the [README WSL section](https://github.com/WhatsSIP/WhatsSIP/blob/main/README.md#windows-and-windows-server-using-wsl-2-experimental--still-in-testing) and [setup guide](https://github.com/WhatsSIP/WhatsSIP/blob/main/docs/SETUP.md).
+          Keep Debian open and Windows security enabled. LAN SIP registration and audio, firewall enforcement, unattended startup and recovery remain unverified. See the [README WSL section](https://github.com/Ringmeow/Ringmeow/blob/main/README.md#windows-and-windows-server-using-wsl-2-experimental--still-in-testing) and [setup guide](https://github.com/Ringmeow/Ringmeow/blob/main/docs/SETUP.md).
           NOTES
           test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$GITHUB_SHA"
           gh release create "$tag" --draft --target "$GITHUB_SHA" --title "WhatsSIP ${tag#v}" \
