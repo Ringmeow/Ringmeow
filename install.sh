@@ -732,13 +732,12 @@ case "${1:-}" in
     else
       printf 'WhatsSIP has been uninstalled successfully.\n'
       printf 'Your WhatsSIP settings and data have been preserved.\n'
-      printf 'Preserved locations (where present):\n'
-      printf '  /var/lib/whatssip\n'
-      printf '  /var/lib/whatssip-updater\n'
-      printf '  /var/lib/whatssip-update-settings\n'
-      printf '  /var/lib/whatssip-service-owner\n'
-      printf '  /var/lib/whatssip-call.lock\n'
-      printf '  /etc/whatssip/ (WhatsSIP configuration files)\n'
+      printf 'Preserved locations:\n'
+      for location in /var/lib/whatssip /var/lib/whatssip-updater /var/lib/whatssip-update-settings /var/lib/whatssip-service-owner /var/lib/whatssip-call.lock /etc/whatssip; do
+        if run_as_root test -e "$location"; then
+          printf '  %s\n' "$location"
+        fi
+      done
       printf '\nReinstall WhatsSIP to restore your previous setup.\n'
     fi
     ;;
