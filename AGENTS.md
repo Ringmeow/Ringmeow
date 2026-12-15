@@ -1,6 +1,6 @@
 # Development instructions
 
-- Maintain one universal WhatsSIP.deb for amd64 and arm64 Debian and 64-bit Raspberry Pi OS. Do not revive discontinued native platforms.
+- Maintain one universal Ringmeow.deb for amd64 and arm64 Debian and 64-bit Raspberry Pi OS. Do not revive discontinued native platforms.
 - Preserve credentials, MFA, linked sessions, ports and firewall configuration on upgrades. Never expose secrets or private signing keys.
 - Verify signed packages, compatibility, rollback and offline dependency availability before installation. Do not install arbitrary uploaded packages as root.
 - Test installation, upgrade, removal, backup/restore, firewall and security on both architectures. Distinguish CI tests from physical hardware tests. Do not claim tests passed without evidence.

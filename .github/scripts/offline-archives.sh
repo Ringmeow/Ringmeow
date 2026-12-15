@@ -26,7 +26,7 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 made=0
 for previous in "${earlier[@]}"; do
-  name="WhatsSIP-$previous-to-$version.tar"
+  name="Ringmeow-$previous-to-$version.tar"
   if grep -qxF "$name" <<<"$existing"; then
     echo "$name is already attached"
     continue
@@ -42,7 +42,7 @@ for previous in "${earlier[@]}"; do
   made=$((made + 1))
 done
 echo "Attached $made offline upgrade archives to $tag"
-if (( ${#earlier[@]} > 0 )) && ! gh release view "$tag" --json assets --jq '.assets[].name' | grep -q '^WhatsSIP-.*-to-'"$version"'\.tar$'; then
+if (( ${#earlier[@]} > 0 )) && ! gh release view "$tag" --json assets --jq '.assets[].name' | grep -q '^Ringmeow-.*-to-'"$version"'\.tar$'; then
   echo "No offline upgrade archive could be attached to $tag" >&2
   exit 1
 fi

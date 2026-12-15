@@ -682,7 +682,7 @@
       {{if .CanScheduleUpdates}}
       {{if .UpdateResult}}<p role="status">{{.UpdateResult}}</p>{{end}}
       <details><summary>Upgrade from file</summary>
-        <p>Download the file named <strong>WhatsSIP-{{.Version}}-to-…tar</strong> from the <a href="https://github.com/Ringmeow/Ringmeow/releases/latest" target="_blank" rel="noopener noreferrer">latest release ↗</a> and select it here. It contains both signed releases so Ringmeow can roll back if the upgrade fails. Updates wait for active calls to finish.</p>
+        <p>Download the file named <strong>Ringmeow-{{.Version}}-to-…tar</strong> from the <a href="https://github.com/Ringmeow/Ringmeow/releases/latest" target="_blank" rel="noopener noreferrer">latest release ↗</a> and select it here. It contains both signed releases so Ringmeow can roll back if the upgrade fails. Updates wait for active calls to finish.</p>
         <form class="add" action="/updates/local" method="post" enctype="multipart/form-data">
           <input type="hidden" name="token" value="{{.FormToken}}">
           <label>Offline upgrade archive<input type="file" name="archive" accept=".tar" required></label>

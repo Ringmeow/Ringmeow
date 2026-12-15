@@ -44,10 +44,10 @@ Then run the installer:
 bash <(curl -fsSL https://install.whatssip.net)
 ```
 
-[Download WhatsSIP.deb](https://github.com/Ringmeow/Ringmeow/releases/latest/download/WhatsSIP.deb) for Debian on 64-bit Intel and AMD PCs (amd64) and 64-bit Raspberry Pi OS (arm64).
+[Download Ringmeow.deb](https://github.com/Ringmeow/Ringmeow/releases/latest/download/Ringmeow.deb) for Debian on 64-bit Intel and AMD PCs (amd64) and 64-bit Raspberry Pi OS (arm64).
 
 ```sh
-sudo apt install ./WhatsSIP.deb
+sudo apt install ./Ringmeow.deb
 ```
 
 [Release notes, downloads and checksums](https://download.whatssip.net)
@@ -138,7 +138,7 @@ Quick setup verifies the release attestation before installing and cleans its ow
 
 | Task | Command |
 | --- | --- |
-| Install a local package | `sh ./install.sh install ./WhatsSIP.deb` |
+| Install a local package | `sh ./install.sh install ./Ringmeow.deb` |
 | Back up | `sh ./install.sh backup whatssip.wsbackup` |
 | Restore | `sh ./install.sh restore whatssip.wsbackup` |
 | Restore and allow a free port if a saved port is busy | `sh ./install.sh restore whatssip.wsbackup --available-ports` |
@@ -159,7 +159,7 @@ Full uninstall also purges Ringmeow’s local settings, data, and dedicated syst
 | Platform | Personal prototype |
 | --- | --- |
 | Windows / Windows Server (WSL 2, Debian) | Experimental; installation and localhost Dashboard demonstrated. SIP and unattended operation still in testing. |
-| Debian Linux (amd64 and arm64) | One universal `WhatsSIP.deb`. CI covers installation, Dashboard startup, encrypted backup and restore, firewall setup, and uninstall. Raspberry Pi hardware testing is pending. |
+| Debian Linux (amd64 and arm64) | One universal `Ringmeow.deb`. CI covers installation, Dashboard startup, encrypted backup and restore, firewall setup, and uninstall. Raspberry Pi hardware testing is pending. |
 
 ## Before you pair an account
 
@@ -186,7 +186,7 @@ Ringmeow is licensed under [GNU GPL version 3](LICENSE). Its dependencies retain
 
 ## Docker Compose development environment
 
-Docker Compose builds Ringmeow directly from the source checkout using the `Dockerfile`. It does not use `WhatsSIP.deb` or `install.sh`. The Debian automatic updater applies only to native `.deb` installations. To update a Compose installation, rebuild the image from the desired source version and recreate the container.
+Docker Compose builds Ringmeow directly from the source checkout using the `Dockerfile`. It does not use `Ringmeow.deb` or `install.sh`. The Debian automatic updater applies only to native `.deb` installations. To update a Compose installation, rebuild the image from the desired source version and recreate the container.
 
 1. In your local checkout, create `private/state`, `private/config`, `private/secrets`, and `private/tls`. Give UID 10001 access to the files it mounts and write access to `private/state`. Keep secrets and private keys at mode 0600, directories at 0700, and the parent protected. Generate `private/secrets/session-key`, `sip-password`, and `admin-password` independently with `openssl rand -hex 32`. Keep the session key in separate custody from the encrypted backups.
 2. Put the LAN server certificate and key in `private/tls/server.crt` and `server.key`. Include the chosen address or hostname in the SAN and establish trust on the browser and SIP device or PBX for SIP TLS. If the SIP leg needs a new outbound TLS connection, the SIP device or PBX certificate must also be verifiable by Ringmeow. An optional `private/tls/fritz-ca.crt` supplies a dedicated trust anchor for that connection. Put only the public client-issuing CA certificate in `private/tls/admin-ca.crt`. Issue an admin certificate with the client-auth EKU and import its certificate and private key into the admin browser. Keep the client private key and CA signing key off the Ringmeow host.
@@ -219,7 +219,7 @@ Administrators can set `WHATSSIP_ADMIN_MODE` in the Compose environment to pin `
 
 ### Install a software update from the Dashboard
 
-Open **Software updates**, select **Check for updates**, then choose **Install update** if a newer release is available. Debian checks the signed package and a rollback copy before installing, then restarts Ringmeow. The Dashboard shows an **Updating Ringmeow** page that follows the update and reloads by itself when Ringmeow is back; sign in again if asked. After an upgrade, a **What's new** note on the overview sums up the changes until you choose **Got it**. The Debian package includes the verifier. Scheduled updates remain optional. For an offline upgrade, download `WhatsSIP-INSTALLED-to-NEW.tar` for your installed version from the latest release's assets and choose **Upgrade from file**. See the [verification and restore guide](docs/SETUP.md#signed-offline-updates).
+Open **Software updates**, select **Check for updates**, then choose **Install update** if a newer release is available. Debian checks the signed package and a rollback copy before installing, then restarts Ringmeow. The Dashboard shows an **Updating Ringmeow** page that follows the update and reloads by itself when Ringmeow is back; sign in again if asked. After an upgrade, a **What's new** note on the overview sums up the changes until you choose **Got it**. The Debian package includes the verifier. Scheduled updates remain optional. For an offline upgrade, download `Ringmeow-INSTALLED-to-NEW.tar` for your installed version from the latest release's assets and choose **Upgrade from file**. See the [verification and restore guide](docs/SETUP.md#signed-offline-updates).
 
 ## Connect a SIP device
 

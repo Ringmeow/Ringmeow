@@ -6,7 +6,7 @@ cleanup() {
   # This private staging directory is created by this process. User-supplied
   # packages and the invoking script are never owned by the cleanup routine.
   if [ -n "$download_dir" ]; then
-    rm -f -- "$download_dir/WhatsSIP.deb" "$download_dir/bundle.json" "$download_dir/gh" "$download_dir/gh.tar.gz"
+    rm -f -- "$download_dir/Ringmeow.deb" "$download_dir/bundle.json" "$download_dir/gh" "$download_dir/gh.tar.gz"
     rmdir -- "$download_dir" || :
   fi
 }
@@ -569,7 +569,7 @@ case "${1:-}" in
       exit 1
     fi
     case "$architecture" in
-      amd64|arm64) asset=WhatsSIP.deb ;;
+      amd64|arm64) asset=Ringmeow.deb ;;
       *)
         printf 'WhatsSIP supports amd64 and arm64 Debian-based Linux. This system reports %s.\n' "$architecture" >&2
         if [ "$architecture" = armhf ]; then
@@ -587,7 +587,7 @@ case "${1:-}" in
     else
       command -v curl >/dev/null || { printf 'Install curl or provide a local Debian package.\n' >&2; exit 1; }
       download_dir=$(mktemp -d)
-      package="$download_dir/WhatsSIP.deb"
+      package="$download_dir/Ringmeow.deb"
       releases=https://github.com/Ringmeow/Ringmeow/releases
       latest=$(curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o /dev/null -w '%{url_effective}' "$releases/latest")
       case "$latest" in

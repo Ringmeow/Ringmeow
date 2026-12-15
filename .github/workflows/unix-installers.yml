@@ -76,8 +76,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir dist
-          sh installers/linux/build-universal-deb.sh native/linux-native-amd64/*.deb native/linux-native-arm64/*.deb dist/WhatsSIP.deb
-          (cd dist && sha256sum WhatsSIP.deb | cut -d ' ' -f1 > WhatsSIP.deb.sha256)
+          sh installers/linux/build-universal-deb.sh native/linux-native-amd64/*.deb native/linux-native-arm64/*.deb dist/Ringmeow.deb
+          (cd dist && sha256sum Ringmeow.deb | cut -d ' ' -f1 > Ringmeow.deb.sha256)
           cp install.sh dist/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -115,8 +115,8 @@ jobs:
         run: |
           set -euo pipefail
           version=$(cat VERSION)-1
-          package=dist/WhatsSIP.deb
-          (cd dist && printf '%s  WhatsSIP.deb\n' "$(cat WhatsSIP.deb.sha256)" | sha256sum -c -)
+          package=dist/Ringmeow.deb
+          (cd dist && printf '%s  Ringmeow.deb\n' "$(cat Ringmeow.deb.sha256)" | sha256sum -c -)
           test "$(dpkg-deb -f "$package" Architecture)" = all
           test "$(dpkg-deb -f "$package" Version)" = "$version"
           description=$(dpkg-deb -f "$package" Description)
@@ -189,7 +189,7 @@ jobs:
           esac
           CURL
           chmod +x /tmp/whatssip-test-bin/curl
-          if PATH="/tmp/whatssip-test-bin:$PATH" WHATSSIP_TEST_ASSET=WhatsSIP.deb \
+          if PATH="/tmp/whatssip-test-bin:$PATH" WHATSSIP_TEST_ASSET=Ringmeow.deb \
             WHATSSIP_TEST_PACKAGE="$(realpath "$package")" sh install.sh install; then
             echo "Unsigned network fixture was accepted" >&2
             exit 1
@@ -349,7 +349,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          package=$(find /tmp/whatssip-package -type f -name WhatsSIP.deb)
+          package=$(find /tmp/whatssip-package -type f -name Ringmeow.deb)
           python3 - <<'PY' &
           import signal
           import socket
@@ -635,7 +635,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          package=/tmp/whatssip-package/WhatsSIP.deb
+          package=/tmp/whatssip-package/Ringmeow.deb
           "/usr/lib/whatssip/$(dpkg --print-architecture)/gh" attestation verify --help >/dev/null
           systemctl is-enabled --quiet whatssip-update.timer
           sudo test ! -e /var/lib/whatssip-update-settings/schedule.json
@@ -655,7 +655,7 @@ jobs:
           # Hold the same lock as main() so the timer cannot recover this transaction mid-test.
           with (updater.ROOT / "update.lock").open("a") as lock:
               updater.fcntl.flock(lock, updater.fcntl.LOCK_EX)
-              updater.apply(Path("/tmp/whatssip-package/WhatsSIP.deb"), Path("/tmp/whatssip-previous.deb"))
+              updater.apply(Path("/tmp/whatssip-package/Ringmeow.deb"), Path("/tmp/whatssip-previous.deb"))
           PY
           test "$(dpkg-query -W -f='${Version}' whatssip)" = "$(dpkg-deb -f "$package" Version)"
           test "$(sudo sha256sum /var/lib/whatssip/secrets/session-key)" = "$before"
@@ -669,7 +669,7 @@ jobs:
           test -s /etc/apt/sources.list.d/ubuntu.sources
           sudo apt-get -o Acquire::Retries=3 -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
           sudo apt-get install -y expect ufw
-          package=$(find /tmp/whatssip-package -type f -name WhatsSIP.deb)
+          package=$(find /tmp/whatssip-package -type f -name Ringmeow.deb)
           setup=$(find /tmp/whatssip-package -type f -name install.sh)
           expect -f - "$setup" "$package" <<'EXPECT'
           set timeout 90
@@ -731,9 +731,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir scan
-          cp dist/WhatsSIP.deb scan/
+          cp dist/Ringmeow.deb scan/
           cp dist/install.sh scan/
-          dpkg-deb --raw-extract scan/WhatsSIP.deb scan/unpacked
+          dpkg-deb --raw-extract scan/Ringmeow.deb scan/unpacked
           test -s /etc/apt/sources.list.d/ubuntu.sources
           sudo apt-get -o Acquire::Retries=3 -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
           sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends clamav
@@ -766,22 +766,22 @@ jobs:
         id: debian-provenance
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
         with:
-          subject-path: dist/WhatsSIP.deb
+          subject-path: dist/Ringmeow.deb
       - name: Verify the public attestation bundle
         env:
           BUNDLE_PATH: ${{ steps.debian-provenance.outputs.bundle-path }}
         run: |
           set -euo pipefail
-          install -m 0644 "$BUNDLE_PATH" dist/WhatsSIP.deb.sigstore.json
-          dpkg-deb -x dist/WhatsSIP.deb /tmp/whatssip-verifier
-          env -u GH_TOKEN -u GITHUB_TOKEN /tmp/whatssip-verifier/usr/lib/whatssip/amd64/gh attestation verify dist/WhatsSIP.deb \
-            --bundle dist/WhatsSIP.deb.sigstore.json --repo "$GH_REPO" \
+          install -m 0644 "$BUNDLE_PATH" dist/Ringmeow.deb.sigstore.json
+          dpkg-deb -x dist/Ringmeow.deb /tmp/whatssip-verifier
+          env -u GH_TOKEN -u GITHUB_TOKEN /tmp/whatssip-verifier/usr/lib/whatssip/amd64/gh attestation verify dist/Ringmeow.deb \
+            --bundle dist/Ringmeow.deb.sigstore.json --repo "$GH_REPO" \
             --signer-workflow "$GH_REPO/.github/workflows/unix-installers.yml" \
             --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: signed-package
-          path: dist/WhatsSIP.deb*
+          path: dist/Ringmeow.deb*
           if-no-files-found: error
 
   signed-upgrade:
@@ -824,8 +824,8 @@ jobs:
         id: publish
         run: |
           set -euo pipefail
-          (cd dist && printf '%s  WhatsSIP.deb\n' "$(cat WhatsSIP.deb.sha256)" | sha256sum -c -)
-          tag="v$(dpkg-deb -f dist/WhatsSIP.deb Version)"
+          (cd dist && printf '%s  Ringmeow.deb\n' "$(cat Ringmeow.deb.sha256)" | sha256sum -c -)
+          tag="v$(dpkg-deb -f dist/Ringmeow.deb Version)"
           cat > release-notes.md <<'NOTES'
           One Debian installer for 64-bit Intel and AMD PCs (`amd64`) and 64-bit Raspberry Pi OS (`arm64`).
 
@@ -849,7 +849,7 @@ jobs:
 
           Public project: https://github.whatssip.net
 
-          To install the downloaded `WhatsSIP.deb` directly, run `sudo apt install ./WhatsSIP.deb`.
+          To install the downloaded `Ringmeow.deb` directly, run `sudo apt install ./Ringmeow.deb`.
 
           The Dashboard defaults to port 8443. To use port 80 or 443, select it under **Connection and ports**. Custom ports share HTTP and HTTPS. On Debian, choosing 80 or 443 enables both standard web ports when available. Under **Connection and ports**, HTTP access is enabled by default and can be turned off while signed in securely over HTTPS. WhatsSIP updates its managed UFW rules.
 
@@ -857,7 +857,7 @@ jobs:
 
           ### Guided setup and offline updates
 
-          New administrators can follow the setup guide or skip optional steps and reopen it from Help. Existing installations keep their configuration. For an offline update, download the file named `WhatsSIP-INSTALLED-to-NEW.tar` for your installed version from this release's assets, then choose **Software updates → Upgrade from file** in the Dashboard. See the [offline update guide](https://github.com/Ringmeow/Ringmeow/blob/main/docs/SETUP.md#signed-offline-updates).
+          New administrators can follow the setup guide or skip optional steps and reopen it from Help. Existing installations keep their configuration. For an offline update, download the file named `Ringmeow-INSTALLED-to-NEW.tar` for your installed version from this release's assets, then choose **Software updates → Upgrade from file** in the Dashboard. See the [offline update guide](https://github.com/Ringmeow/Ringmeow/blob/main/docs/SETUP.md#signed-offline-updates).
 
           ### Disconnect alerts
 
@@ -873,7 +873,7 @@ jobs:
 
           ### Ringmeow has moved on GitHub
 
-          The project now lives at https://github.com/Ringmeow/Ringmeow, and releases are signed there. Old links redirect automatically. **If you run 0.1.86-1 or earlier, install this update once by hand**, because older versions only accept updates signed at the old address: download `WhatsSIP.deb` from this release and run `sudo apt install ./WhatsSIP.deb`, or run the setup script and choose **Install, upgrade or repair**. Your accounts, phones and settings are kept. After that, updates arrive automatically again. The copyright now reads Ringmeow.com.
+          The project now lives at https://github.com/Ringmeow/Ringmeow, and releases are signed there. Old links redirect automatically. **If you run 0.1.86-1 or earlier, install this update once by hand**, because older versions only accept updates signed at the old address: download `Ringmeow.deb` from this release and run `sudo apt install ./Ringmeow.deb`, or run the setup script and choose **Install, upgrade or repair**. Your accounts, phones and settings are kept. After that, updates arrive automatically again. The copyright now reads Ringmeow.com.
 
           ### The new Ringmeow logo
 
@@ -881,7 +881,7 @@ jobs:
 
           ### Easier setup: Ring my phones
 
-          The Dashboard now opens with one clear headline: **Everything is working**, or a short list of what needs attention, each with a link to fix it. Press **Ring my phones** to ring each connected phone for 20 seconds, showing **WhatsSIP test**, to check your setup without waiting for a WhatsApp call. The setup checklist ticks itself as you finish each step. Under **Phones**, open **Phone settings** on any phone to see and copy the server, port and username to enter, with short steps for FRITZ!Box, Yealink and phone apps. Phones now show **Online**, **Offline** or **No number**. Each release also includes ready-made `WhatsSIP-OLD-to-NEW.tar` files for **Upgrade from file**.
+          The Dashboard now opens with one clear headline: **Everything is working**, or a short list of what needs attention, each with a link to fix it. Press **Ring my phones** to ring each connected phone for 20 seconds, showing **WhatsSIP test**, to check your setup without waiting for a WhatsApp call. The setup checklist ticks itself as you finish each step. Under **Phones**, open **Phone settings** on any phone to see and copy the server, port and username to enter, with short steps for FRITZ!Box, Yealink and phone apps. Phones now show **Online**, **Offline** or **No number**. Each release also includes ready-made `Ringmeow-OLD-to-NEW.tar` files for **Upgrade from file**.
 
           ### A tidier Dashboard
 
@@ -923,7 +923,7 @@ jobs:
           NOTES
           test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$GITHUB_SHA"
           gh release create "$tag" --draft --target "$GITHUB_SHA" --title "WhatsSIP ${tag#v}" \
-            --notes-file release-notes.md dist/WhatsSIP.deb dist/WhatsSIP.deb.sha256 dist/WhatsSIP.deb.sigstore.json
+            --notes-file release-notes.md dist/Ringmeow.deb dist/Ringmeow.deb.sha256 dist/Ringmeow.deb.sigstore.json
           gh release download "$tag" -D downloaded
           diff -qr dist downloaded
           gh release edit "$tag" --draft=false --latest

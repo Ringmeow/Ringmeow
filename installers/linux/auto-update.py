@@ -35,7 +35,7 @@ CALL_LOCK = Path("/var/lib/whatssip-call.lock")
 MANAGED_PATHS = (Path("/var/lib/whatssip"), Path("/etc/whatssip"))
 MAX_PACKAGE = 100 * 1024 * 1024
 MAX_METADATA = 2 * 1024 * 1024
-FILENAME = "WhatsSIP.deb"
+FILENAME = "Ringmeow.deb"
 BUNDLE = FILENAME + ".sigstore.json"
 # The product is being renamed to Ringmeow. A later release replaces the
 # "whatssip" package with "ringmeow" (Conflicts/Replaces), still signed by
