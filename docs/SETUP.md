@@ -78,6 +78,8 @@ WhatsSIP displays its SIP server address and port in the registration card. This
 
 You can add more WhatsApp accounts using **Add WhatsApp account**.
 
+A linked WhatsApp account can be given a friendly name under **WhatsApp accounts → Friendly name**. Names are private dashboard labels, saved in encrypted backups, and do not affect credentials or the WhatsApp profile.
+
 ## 5. Choose SIP credentials
 
 Choose one of these options.
@@ -198,13 +200,11 @@ Each disconnection sends at most one ring and one e-mail, plus a second e-mail w
 
 [Return to the WhatsSIP README](../README.md) · [Report an issue](https://github.com/WhatsSIP/WhatsSIP/issues)
 
-### Umbrel / Docker installations
+### Docker installations (advanced)
 
 On a Docker host with the managed WhatsSIP firewall helper installed, the **SIP devices** page also accepts additional private IPv4 addresses. Assign each additional device its own dedicated SIP login under **WhatsApp accounts → SIP settings**. The host's SIP listening IP stays fixed; device settings and approved firewall peers are restored from the encrypted backup.
 
 This feature requires the matching host-side helper (`installers/docker/firewall.py`) and its restricted Unix socket, exposed to the unprivileged container. Enable `WHATSSIP_SIP_FIREWALL_DEVICES=1` only after upgrading that helper. A Docker installation without the helper continues to use its host-managed approved IP and firewall configuration. Do not expose SIP or the helper socket publicly.
-
-A linked WhatsApp account can be given a friendly name under **WhatsApp accounts → Friendly name**. Names are private dashboard labels, saved in encrypted backups, and do not affect credentials or the WhatsApp profile.
 
 ## Signed offline updates
 

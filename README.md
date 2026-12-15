@@ -12,7 +12,7 @@ If WhatsSIP is useful to you, a donation helps fund development, installer maint
 
 [**Donate to support WhatsSIP**](https://monzo.me/johnwaller/40.00?h=rSeSxn&d=WhatsSIP&account_type=personal)
 
-[Share feedback about Linux support or a possible Umbrel app](https://github.com/WhatsSIP/WhatsSIP/discussions/1).
+[Share feedback about WhatsSIP](https://github.com/WhatsSIP/WhatsSIP/discussions/1).
 
 ## Getting started
 
