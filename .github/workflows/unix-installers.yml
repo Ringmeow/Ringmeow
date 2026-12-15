@@ -863,6 +863,10 @@ jobs:
 
           The Dashboard now shows a red warning when a linked WhatsApp account has been disconnected for two minutes or more. Under **Alerts**, you can also choose to ring your SIP phones or receive an e-mail when an account stays disconnected. Both are off by default. E-mail alerts always use an encrypted connection; use an app password from your mail provider.
 
+          ### Recent calls, test tone and backup reminder
+
+          The overview now lists your recent WhatsApp calls and what happened to each one: answered, not answered, caller hung up, blocked, silenced by Do Not Disturb, no phone online or line busy. **Clear** empties the list. Answer a **Ring my phones** test call to hear a short tone, which checks the sound as well as the ringing. The overview reminds you to download a backup if you have none or the last one is more than 90 days old. After **Install update** or **Verify and install**, an **Updating WhatsSIP** page follows the update and reloads by itself, and a one-time **What's new** note sums up each upgrade.
+
           ### Easier setup: Ring my phones
 
           The Dashboard now opens with one clear headline: **Everything is working**, or a short list of what needs attention, each with a link to fix it. Press **Ring my phones** to ring each connected phone for 20 seconds, showing **WhatsSIP test**, to check your setup without waiting for a WhatsApp call. The setup checklist ticks itself as you finish each step. Under **Phones**, open **Phone settings** on any phone to see and copy the server, port and username to enter, with short steps for FRITZ!Box, Yealink and phone apps. Phones now show **Online**, **Offline** or **No number**. Each release also includes ready-made `WhatsSIP-OLD-to-NEW.tar` files for **Upgrade from file**.
