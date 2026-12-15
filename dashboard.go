@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"embed"
@@ -57,6 +56,7 @@ type liveStatus struct {
 	LinkWarning        bool
 	LinkRemoved        bool
 	OfflineSince       string
+	RemovedName        string // number of a link the phone removed, shown until paired again
 	CanFix             bool
 	CanRemove          bool
 	Name               string
@@ -243,6 +243,10 @@ func (p *pairing) statusSnapshot(registry *registrar) liveStatus {
 	if !snapshot.Hidden && p.name != "" && snapshot.WhatsApp != "Connected" && now.Sub(p.offlineSince) >= linkWarningDelay {
 		snapshot.LinkWarning, snapshot.LinkRemoved = true, !p.paired
 		snapshot.OfflineSince = offlineTime(p.offlineSince, now)
+	} else if !snapshot.Hidden && p.name == "" && !p.paired && p.unlinked != "" && now.Sub(p.unlinkedSince) >= linkWarningDelay {
+		// A fresh account that replaced a link the phone removed.
+		snapshot.LinkWarning, snapshot.LinkRemoved, snapshot.RemovedName = true, true, p.unlinked
+		snapshot.OfflineSince = offlineTime(p.unlinkedSince, now)
 	}
 	p.mu.Unlock()
 	if registry != nil {
@@ -866,36 +870,26 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 				render(w, r, http.StatusBadRequest, "Settings saved. Turn on ringing or e-mail before sending a test.", false)
 				return
 			}
+			// Test each chosen channel on its own and report each result.
 			var tested []string
+			status := http.StatusOK
 			if saved.Enabled {
 				if err := sendAlertEmail(r.Context(), saved, "WhatsSIP: test e-mail", "This is a test e-mail from WhatsSIP.\n\nIf a linked WhatsApp account stays disconnected, WhatsSIP sends an alert to this address, and another e-mail when it connects again.\n\nThis message was sent by WhatsSIP."); err != nil {
-					render(w, r, http.StatusBadGateway, "Settings saved, but the test e-mail could not be sent. "+err.Error(), false)
-					return
+					status = http.StatusBadGateway
+					tested = append(tested, "The test e-mail could not be sent. "+err.Error())
+				} else {
+					tested = append(tested, "A test e-mail was sent to "+saved.To+".")
 				}
-				tested = append(tested, "A test e-mail was sent to "+saved.To+".")
 			}
-			if saved.Ring && accounts != nil && accounts.ringAlert != nil {
-				var linked *pairing
-				for _, pair := range accounts.list() {
-					if pair.sipIdentity() != "" {
-						linked = pair
-						break
-					}
+			if saved.Ring {
+				result, ok := startTestRing(accounts)
+				if !ok && status == http.StatusOK {
+					status = http.StatusBadRequest
 				}
-				if linked == nil {
-					render(w, r, http.StatusBadRequest, "Settings saved. Link a WhatsApp account and register a SIP phone before testing ringing.", false)
-					return
-				}
-				go func() {
-					ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
-					defer cancel()
-					if err := accounts.ringAlert(ctx, linked); err != nil {
-						log.Print("Test alert ring failed: ", err)
-					}
-				}()
-				tested = append(tested, "Your phones should ring now, showing WhatsApp disconnected. If they do not, check that a SIP phone is registered and Do Not Disturb is off.")
+				tested = append(tested, result)
 			}
-			message = "Settings saved. " + strings.Join(tested, " ")
+			render(w, r, status, "Settings saved. "+strings.Join(tested, " "), false)
+			return
 		}
 		render(w, r, http.StatusOK, message, false)
 	})

@@ -14,11 +14,13 @@ import (
 	"mime/quotedprintable"
 	"net"
 	"net/mail"
+	"net/netip"
 	"net/smtp"
 	"regexp"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/emiago/diago"
@@ -163,6 +165,14 @@ func alertMessage(s alertSettings, subject, text string, now time.Time) []byte {
 // sendAlertEmail delivers one message. The connection is always encrypted
 // and the server certificate checked before any password or message is sent.
 var sendAlertEmail = func(ctx context.Context, s alertSettings, subject, text string) error {
+	// Settings can come from the database or a restored backup, not only from
+	// the form: check them again and refuse anything but a known secure mode
+	// before opening any connection.
+	check := s
+	check.Minutes = defaultAlertMinutes
+	if _, err := check.validate(); err != nil || !s.Enabled || (s.Security != "tls" && s.Security != "starttls") {
+		return errors.New("The saved e-mail settings are not valid. Open Alerts, check them and save them again.")
+	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	address := net.JoinHostPort(s.Host, strconv.Itoa(s.Port))
@@ -195,6 +205,9 @@ var sendAlertEmail = func(ctx context.Context, s alertSettings, subject, text st
 			return errors.New("Could not start an encrypted connection. The mail server's certificate may not match its name.")
 		}
 	}
+	if _, encrypted := client.TLSConnectionState(); !encrypted {
+		return errors.New("Could not start an encrypted connection to the mail server.")
+	}
 	if s.Username != "" {
 		if ok, _ := client.Extension("AUTH"); !ok {
 			return errors.New("The mail server does not accept a username and password on this port.")
@@ -225,7 +238,8 @@ var sendAlertEmail = func(ctx context.Context, s alertSettings, subject, text st
 
 // linkWatch remembers, for each account, which alerts were sent for the
 // current outage, so each outage rings the phones at most once and sends at
-// most one "disconnected" and one "connected again" e-mail.
+// most one "disconnected" and one "connected again" e-mail. An e-mail that
+// cannot be sent is tried again at the next checks, up to alertMailTries times.
 type linkWatch struct {
 	mu    sync.Mutex
 	state map[string]*alertState
@@ -233,7 +247,19 @@ type linkWatch struct {
 	ring  func(context.Context, string) error
 }
 
-type alertState struct{ emailed, rang bool }
+const alertMailTries = 5
+
+type alertState struct {
+	emailed  bool // the "disconnected" e-mail is sent or being sent
+	gaveUp   bool // the "disconnected" e-mail failed alertMailTries times
+	rang     bool
+	recovery bool // a "connected again" e-mail is still to be sent
+	failures int  // failed tries of the e-mail now due
+}
+
+func (s *alertState) idle() bool {
+	return !s.emailed && !s.gaveUp && !s.rang && !s.recovery && s.failures == 0
+}
 
 type linkSample struct {
 	id, label string
@@ -248,6 +274,8 @@ func alertLabel(row accountStatus) string {
 	}
 	if row.Name != "" {
 		label += " (" + row.Name + ")"
+	} else if row.RemovedName != "" {
+		label += " (" + row.RemovedName + ")"
 	}
 	return label
 }
@@ -258,7 +286,10 @@ func (w *linkWatch) check(ctx context.Context, settings alertSettings, samples [
 	if w.state == nil {
 		w.state = make(map[string]*alertState)
 	}
-	type pending struct{ id, subject, text string }
+	type pending struct {
+		id, subject, text string
+		recovery          bool
+	}
 	var mails []pending
 	var rings []string
 	seen := make(map[string]bool, len(samples))
@@ -270,12 +301,27 @@ func (w *linkWatch) check(ctx context.Context, settings alertSettings, samples [
 			w.state[sample.id] = state
 		}
 		if sample.status.WhatsApp == "Connected" {
-			if state.emailed && settings.ready() {
-				mails = append(mails, pending{sample.id, "WhatsSIP: " + sample.label + " is connected again",
-					sample.label + " is connected to WhatsApp again.\n\nWhatsApp calls to this number ring your phones again.\n\nThis message was sent by WhatsSIP."})
+			if state.emailed || state.gaveUp || state.rang {
+				// This outage just ended. If its "disconnected" e-mail went out,
+				// owe a "connected again" e-mail until it is sent or given up.
+				state.recovery, state.failures = state.emailed, 0
 			}
-			delete(w.state, sample.id)
+			state.emailed, state.gaveUp, state.rang = false, false, false
+			if !settings.ready() {
+				state.recovery, state.failures = false, 0
+			}
+			if state.recovery {
+				mails = append(mails, pending{sample.id, "WhatsSIP: " + sample.label + " is connected again",
+					sample.label + " is connected to WhatsApp again.\n\nWhatsApp calls to this number ring your phones again.\n\nThis message was sent by WhatsSIP.", true})
+			}
+			if state.idle() {
+				delete(w.state, sample.id)
+			}
 			continue
+		}
+		if state.recovery {
+			// Down again before "connected again" went out: that news is stale.
+			state.recovery, state.failures = false, 0
 		}
 		if !sample.status.LinkWarning || sample.offline < settings.delay() {
 			continue
@@ -284,14 +330,14 @@ func (w *linkWatch) check(ctx context.Context, settings alertSettings, samples [
 			state.rang = true
 			rings = append(rings, sample.id)
 		}
-		if settings.ready() && !state.emailed {
+		if settings.ready() && !state.emailed && !state.gaveUp {
 			state.emailed = true
 			what := "WhatsSIP keeps trying to reconnect."
 			if sample.status.LinkRemoved {
 				what = "The link was removed on the phone. Open the WhatsSIP Dashboard, choose WhatsApp accounts and pair this number again."
 			}
 			mails = append(mails, pending{sample.id, "WhatsSIP: " + sample.label + " is disconnected from WhatsApp",
-				sample.label + " has been disconnected from WhatsApp since " + sample.status.OfflineSince + ".\n\nWhatsApp calls to this number cannot ring your phones until it connects again. " + what + "\n\nYou will get another e-mail when it connects again.\n\nThis message was sent by WhatsSIP."})
+				sample.label + " has been disconnected from WhatsApp since " + sample.status.OfflineSince + ".\n\nWhatsApp calls to this number cannot ring your phones until it connects again. " + what + "\n\nYou will get another e-mail when it connects again.\n\nThis message was sent by WhatsSIP.", false})
 		}
 	}
 	for id := range w.state {
@@ -304,30 +350,63 @@ func (w *linkWatch) check(ctx context.Context, settings alertSettings, samples [
 	for _, id := range rings {
 		done = append(done, "ring "+id)
 		if w.ring != nil {
-			if err := w.ring(ctx, id); err != nil {
+			if err := w.ring(ctx, id); err != nil && !errors.Is(err, errAlertSilenced) {
 				log.Print("Could not ring the SIP phones for a WhatsApp connection alert: ", err)
 			}
 		}
 	}
 	for _, message := range mails {
 		done = append(done, message.subject)
-		if err := w.send(ctx, settings, message.subject, message.text); err != nil {
-			log.Print("Could not send a WhatsApp connection alert e-mail: ", err)
-			if strings.HasSuffix(message.subject, "disconnected from WhatsApp") {
-				w.mu.Lock()
-				if state := w.state[message.id]; state != nil {
-					state.emailed = false // try again at the next check
-				}
-				w.mu.Unlock()
+		err := w.send(ctx, settings, message.subject, message.text)
+		w.mu.Lock()
+		state := w.state[message.id]
+		switch {
+		case state == nil:
+		case err == nil && message.recovery:
+			state.recovery, state.failures = false, 0
+			if state.idle() {
+				delete(w.state, message.id)
+			}
+		case err == nil:
+			state.failures = 0
+		default:
+			state.failures++
+			last := state.failures >= alertMailTries
+			if message.recovery {
+				state.recovery = state.recovery && !last
+			} else {
+				state.emailed = false // try again at the next check
+				state.gaveUp = last
+			}
+			if last {
+				log.Printf("Gave up sending a WhatsApp connection alert e-mail after %d tries: %v", alertMailTries, err)
+			} else {
+				log.Print("Could not send a WhatsApp connection alert e-mail, trying again in a minute: ", err)
+			}
+			if state.idle() {
+				delete(w.state, message.id)
 			}
 		}
+		w.mu.Unlock()
 	}
 	return done
 }
 
+// errAlertSilenced marks a ring alert skipped on purpose, such as during Do Not Disturb.
+var errAlertSilenced = errors.New("ringing is silenced")
+
+// errNoAnswerFromPhone means the INVITE got no SIP response at all, so the
+// phones cannot have rung.
+var errNoAnswerFromPhone = errors.New("the SIP phone did not respond")
+
+// errUnexpectedMedia means the phone answered with a media address other than
+// the registered phone; the call was hung up without using it.
+var errUnexpectedMedia = errors.New("the SIP phone answered with an unexpected media address, so the call was ended")
+
 // ringForAlert rings the SIP phone or PBX on route for up to 30 seconds with
 // "WhatsApp disconnected" as the caller. If someone answers, it hangs up
-// after two seconds. No audio is sent.
+// after two seconds. No audio is sent. A call that rang but was not answered,
+// was declined or was busy is a success: the phones rang, which is the alert.
 func ringForAlert(ctx context.Context, phone *diago.Diago, dialogs *sipDialogPeers, route *registrar) error {
 	target, ok := route.target()
 	if !ok {
@@ -341,29 +420,99 @@ func ringForAlert(ctx context.Context, phone *diago.Diago, dialogs *sipDialogPee
 		dialogs.active.Store(callID.Value(), route.peer)
 		defer dialogs.active.Delete(callID.Value())
 	}
-	dialog, _, err := phone.Invite(ring, target, diago.InviteOptions{
+	secure := route.protocol == "tls"
+	var responded, rejected atomic.Bool
+	dialog, med, err := phone.Invite(ring, target, diago.InviteOptions{
 		Transport: route.protocol, Headers: []sip.Header{from, &callID},
 		OnResponse: func(response *sip.Response) error {
-			if response.IsSuccess() {
-				if body, valid := normalizeSIPAudioSDP(response.Body(), route.peer, route.protocol == "tls"); valid {
-					response.SetBody(body)
+			responded.Store(true)
+			if !response.IsSuccess() {
+				// Early media is never used; drop any provisional session description.
+				if response.IsProvisional() {
+					response.SetBody(nil)
 				}
+				return nil
 			}
+			// Only the registered phone may be the media peer. An answer that
+			// names anything else is replaced by an empty description, which
+			// diago refuses before creating any RTP session: it then sends ACK
+			// and BYE itself, so the phone is not left with an open call.
+			body, valid := normalizeSIPAudioSDP(response.Body(), route.peer, secure)
+			if !valid {
+				rejected.Store(true)
+				response.SetBody([]byte{})
+				return nil
+			}
+			response.SetBody(body)
 			return nil
 		},
 	})
 	if err != nil {
-		return nil // not answered: the phones rang, which is the alert
+		switch {
+		case rejected.Load():
+			return errUnexpectedMedia
+		case !responded.Load():
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return fmt.Errorf("%w: %v", errNoAnswerFromPhone, err)
+		}
+		return nil // rang, then no answer, declined, busy or cancelled after 30 seconds
 	}
 	defer dialog.Close()
+	bye := func() {
+		end, stop := context.WithTimeout(context.Background(), 3*time.Second)
+		defer stop()
+		_ = dialog.Hangup(end)
+	}
+	// The same checks as a bridged call, after diago has applied the answer.
+	remote, ok := netip.AddrFromSlice(med.MediaSession().Raddr.IP)
+	if !ok || remote.Unmap() != route.peer || !validAnswer(dialog.InviteResponse.Body(), route.peer, secure) {
+		bye()
+		return errUnexpectedMedia
+	}
 	select {
 	case <-time.After(2 * time.Second):
 	case <-ctx.Done():
 	}
-	bye, stop := context.WithTimeout(context.Background(), 3*time.Second)
-	defer stop()
-	_ = dialog.Hangup(bye)
+	bye()
 	return nil
+}
+
+// startTestRing rings the phones of the first linked account that can ring
+// now, in the background, and says what happened. ok is false when nothing
+// was rung.
+func startTestRing(accounts *whatsappAccounts) (message string, ok bool) {
+	if accounts == nil || accounts.ringAlert == nil || accounts.ringReady == nil {
+		return "Ringing cannot be tested here.", false
+	}
+	var reason error
+	for _, pair := range accounts.list() {
+		if pair.sipIdentity() == "" {
+			continue
+		}
+		if err := accounts.ringReady(pair); err != nil {
+			if reason == nil {
+				reason = err
+			}
+			continue
+		}
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+			defer cancel()
+			if err := accounts.ringAlert(ctx, pair); err != nil {
+				log.Print("Test alert ring failed: ", err)
+			}
+		}()
+		return "Your phones should ring now, showing WhatsApp disconnected.", true
+	}
+	if reason == nil {
+		return "The phones were not rung: link a WhatsApp account and register a SIP phone first.", false
+	}
+	if errors.Is(reason, errAlertSilenced) {
+		return "The phones were not rung because Do Not Disturb is on. Turn it off to test ringing.", false
+	}
+	return "The phones were not rung: " + reason.Error() + ".", false
 }
 
 func linkSamples(accounts *whatsappAccounts, passwords *adminPasswords, now time.Time) []linkSample {

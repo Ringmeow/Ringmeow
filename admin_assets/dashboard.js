@@ -77,7 +77,8 @@ async function refreshStatus() {
         linkWarningList.replaceChildren(...offline.map(account => {
           const item = document.createElement("li");
           const title = account.FriendlyName || "WhatsApp account " + account.Number;
-          item.textContent = title + (account.Name ? " (" + account.Name + ")" : "") + ": disconnected since " + account.OfflineSince + ". " +
+          const number = account.Name || account.RemovedName;
+          item.textContent = title + (number ? " (" + number + ")" : "") + ": disconnected since " + account.OfflineSince + ". " +
             (account.LinkRemoved ? "The link was removed on the phone. Pair it again." : "WhatsSIP keeps trying to reconnect.");
           return item;
         }));

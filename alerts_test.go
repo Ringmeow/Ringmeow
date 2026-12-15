@@ -7,10 +7,12 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -117,6 +119,72 @@ func TestLinkWatchSendsOneAlertPerOutage(t *testing.T) {
 	watch.check(ctx, settings, offline(60))
 	if len(sent) != 2 {
 		t.Fatal("alert sent while e-mail alerts are off")
+	}
+}
+
+// A "connected again" e-mail that fails is tried again, and every failing
+// e-mail is given up after alertMailTries checks.
+func TestLinkWatchRetriesRecoveryAndGivesUp(t *testing.T) {
+	var sent []string
+	failures := 0
+	watch := &linkWatch{send: func(_ context.Context, _ alertSettings, subject, _ string) error {
+		if failures > 0 {
+			failures--
+			return errors.New("mail server unavailable")
+		}
+		sent = append(sent, subject)
+		return nil
+	}}
+	settings := alertSettings{Enabled: true, To: "owner@example.com", From: "sender@example.com", Host: "smtp.example.com", Port: 587, Security: "starttls", Minutes: 5}
+	offline := []linkSample{{id: "a", label: "Home", status: liveStatus{WhatsApp: "Reconnecting", LinkWarning: true}, offline: time.Hour}}
+	connected := []linkSample{{id: "a", label: "Home", status: liveStatus{WhatsApp: "Connected"}}}
+	ctx := t.Context()
+
+	watch.check(ctx, settings, offline)
+	failures = 2
+	watch.check(ctx, settings, connected)
+	watch.check(ctx, settings, connected)
+	watch.check(ctx, settings, connected)
+	watch.check(ctx, settings, connected)
+	if want := []string{"WhatsSIP: Home is disconnected from WhatsApp", "WhatsSIP: Home is connected again"}; !slices.Equal(sent, want) {
+		t.Fatalf("after a transient failure: %q, want %q", sent, want)
+	}
+
+	// Down again before the "connected again" e-mail could go: it is dropped.
+	sent = nil
+	watch.check(ctx, settings, offline)
+	failures = 1
+	watch.check(ctx, settings, connected)
+	failures = 100
+	watch.check(ctx, settings, offline) // still failing: the next disconnect e-mail is tried
+	failures = 0
+	watch.check(ctx, settings, offline)
+	// One "disconnected" e-mail for each of the two outages, and no stale "connected again".
+	if want := []string{"WhatsSIP: Home is disconnected from WhatsApp", "WhatsSIP: Home is disconnected from WhatsApp"}; !slices.Equal(sent, want) {
+		t.Fatalf("stale reconnect e-mail: %q, want %q", sent, want)
+	}
+
+	// A mail server that never works: alertMailTries tries, then nothing more.
+	watch = &linkWatch{send: watch.send}
+	sent, failures = nil, 1000
+	for range alertMailTries + 5 {
+		watch.check(ctx, settings, offline)
+	}
+	if tried := 1000 - failures; tried != alertMailTries {
+		t.Fatalf("disconnect e-mail tried %d times, want %d", tried, alertMailTries)
+	}
+	failures = 0
+	watch.check(ctx, settings, connected)
+	if len(sent) != 0 {
+		t.Fatalf("a reconnect e-mail was sent although no disconnect e-mail went out: %q", sent)
+	}
+	// The next outage gets its full number of tries again.
+	failures = alertMailTries - 1
+	for range alertMailTries {
+		watch.check(ctx, settings, offline)
+	}
+	if want := []string{"WhatsSIP: Home is disconnected from WhatsApp"}; !slices.Equal(sent, want) {
+		t.Fatalf("next outage after giving up: %q, want %q", sent, want)
 	}
 }
 
@@ -234,12 +302,17 @@ func TestAlertEmailIsSentOnlyOverEncryptedConnections(t *testing.T) {
 		{"STARTTLS", "starttls", false, true, false},
 		{"TLS", "tls", true, false, false},
 		{"server without STARTTLS", "starttls", false, false, true},
+		// Modes that only a damaged or edited database could hold: never connect.
+		{"unknown mode from a restored database", "none", false, false, true},
+		{"empty mode from a restored database", "", false, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server, port := startFakeMailServer(t, tc.implicit, tc.starttls)
 			settings := alertSettings{Enabled: true, To: "owner@example.com", From: "sender@example.com", Host: "example.com", Port: port, Security: tc.security, Username: "sender@example.com", Password: "app password", Minutes: 10}
 			previous := alertDial
+			dialled := false
 			alertDial = func(ctx context.Context, network, _ string) (net.Conn, error) {
+				dialled = true
 				return (&net.Dialer{}).DialContext(ctx, network, server.listener.Addr().String())
 			}
 			defer func() { alertDial = previous }()
@@ -254,6 +327,9 @@ func TestAlertEmailIsSentOnlyOverEncryptedConnections(t *testing.T) {
 			if tc.wantErr {
 				if err == nil {
 					t.Fatal("sent without encryption")
+				}
+				if tc.security != "starttls" && tc.security != "tls" && dialled {
+					t.Fatal("connected to the mail server with an unknown security mode")
 				}
 				return
 			}
@@ -319,5 +395,41 @@ func TestLinkWatchRingsPhonesOncePerOutage(t *testing.T) {
 func TestRingForAlertNeedsARegisteredPhone(t *testing.T) {
 	if err := ringForAlert(t.Context(), nil, nil, &registrar{}); err == nil {
 		t.Fatal("ringing must report that no SIP phone is registered")
+	}
+}
+
+// Save and test rings the first account whose phone can ring now, and says
+// plainly why nothing rang otherwise.
+func TestStartTestRingSkipsAccountsThatCannotRing(t *testing.T) {
+	unregistered := &pairing{id: "first", identity: "441111"}
+	registered := &pairing{id: "second", identity: "442222"}
+	rung := make(chan string, 1)
+	ready := map[string]error{"441111": errors.New("no SIP phone is registered for this account"), "442222": nil}
+	accounts := &whatsappAccounts{entries: []*pairing{{id: "unlinked"}, unregistered, registered},
+		ringReady: func(pair *pairing) error { return ready[pair.sipIdentity()] },
+		ringAlert: func(_ context.Context, pair *pairing) error { rung <- pair.id; return nil },
+	}
+	if message, ok := startTestRing(accounts); !ok || !strings.Contains(message, "should ring now") {
+		t.Fatalf("%q, %v", message, ok)
+	}
+	if id := <-rung; id != "second" {
+		t.Fatalf("rang %s, want the account with a registered phone", id)
+	}
+
+	ready["442222"] = errors.New("no SIP phone is registered for this account")
+	if message, ok := startTestRing(accounts); ok || message != "The phones were not rung: no SIP phone is registered for this account." {
+		t.Fatalf("%q, %v", message, ok)
+	}
+	ready["441111"] = fmt.Errorf("%w: Do Not Disturb (On)", errAlertSilenced)
+	if message, ok := startTestRing(accounts); ok || !strings.Contains(message, "Do Not Disturb is on") {
+		t.Fatalf("%q, %v", message, ok)
+	}
+	if message, ok := startTestRing(&whatsappAccounts{entries: []*pairing{{id: "unlinked"}}, ringReady: accounts.ringReady, ringAlert: accounts.ringAlert}); ok || !strings.Contains(message, "link a WhatsApp account") {
+		t.Fatalf("%q, %v", message, ok)
+	}
+	select {
+	case id := <-rung:
+		t.Fatalf("rang %s although no phone could ring", id)
+	default:
 	}
 }

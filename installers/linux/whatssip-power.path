@@ -2,7 +2,7 @@
 Description=Watch for a WhatsSIP Dashboard request to shut down or restart the machine
 
 [Path]
-PathExists=/var/lib/whatssip-update-settings/power-request
+PathExists=/run/whatssip/power-request
 Unit=whatssip-power.service
 
 [Install]

@@ -35,8 +35,13 @@ type pairing struct {
 	qr              []byte
 	qrVersion       uint64
 	offlineSince    time.Time
-	restart         func()
-	reset           func()
+	// unlinked and unlinkedSince keep only the number and time of a link the
+	// phone removed, so the replacement account can still warn about it. No
+	// identity or SIP setting is carried over.
+	unlinked      string
+	unlinkedSince time.Time
+	restart       func()
+	reset         func()
 }
 
 func (p *pairing) sipIdentity() string {
@@ -175,6 +180,10 @@ func (p *pairing) phoneUnpaired(sessionRemoved func(context.Context) bool) {
 	p.paired = false
 	p.qr = nil
 	p.status = "WhatsApp was unpaired from your phone."
+	p.unlinked, p.unlinkedSince = p.name, p.offlineSince
+	if p.unlinkedSince.IsZero() {
+		p.unlinkedSince = time.Now()
+	}
 	p.mu.Unlock()
 
 	// Whatsmeow emits LoggedOut before deleting the saved device.

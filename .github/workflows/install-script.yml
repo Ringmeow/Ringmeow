@@ -9,9 +9,9 @@ on:
         default: false
   push:
     branches: [main]
-    paths: [install.sh, .github/workflows/install-script.yml]
+    paths: [install.sh, .github/workflows/install-script.yml, .github/scripts/publish-installer.sh]
   pull_request:
-    paths: [install.sh, .github/workflows/install-script.yml]
+    paths: [install.sh, .github/workflows/install-script.yml, .github/scripts/publish-installer.sh]
 
 permissions:
   contents: read
@@ -55,33 +55,7 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       - name: Publish the scanned script
-        run: |
-          set -euo pipefail
-          git fetch --no-tags origin main
-          if ! git show FETCH_HEAD:install.sh | cmp -s install.sh -; then
-            echo 'A newer script has been committed to main.'
-            exit 0
-          fi
-
-          blob=$(git hash-object -w install.sh)
-          tree=$(printf '100644 blob %s\tinstall.sh\n' "$blob" | git mktree)
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          if git ls-remote --exit-code origin refs/heads/installer; then
-            git fetch --no-tags origin installer
-            if [ "$(git rev-parse 'FETCH_HEAD^{tree}')" = "$tree" ]; then
-              exit 0
-            fi
-            case "$(git log -1 --format=%s FETCH_HEAD)" in
-              'Publish setup script from '*) ;;
-              *) test "$(git rev-parse FETCH_HEAD)" = a01b1b114f50fb5119f6a5dae32944045a62c8b5 || {
-                   echo "Review live installer changes before replacing it." >&2
-                   exit 1
-                 } ;;
-            esac
-            commit=$(git commit-tree "$tree" -p FETCH_HEAD -m "Publish setup script from $GITHUB_SHA")
-          else
-            commit=$(git commit-tree "$tree" -m "Publish setup script from $GITHUB_SHA")
-          fi
-          git push origin "$commit:refs/heads/installer"
+        run: .github/scripts/publish-installer.sh

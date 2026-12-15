@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -183,7 +184,10 @@ func defaultRoute(path string) (string, string) {
 }
 
 // Machine power requests are handed to the root-owned whatssip-power.path unit.
-const powerRequestPath = "/var/lib/whatssip-update-settings/power-request"
+// They live in the service's runtime folder, which systemd empties when the
+// service stops and which is gone after a reboot, so a request is never kept
+// for later. power-action checks the owner, age and exact contents again.
+var powerRequestPath = "/run/whatssip/power-request"
 
 var powerUnitPath = "/lib/systemd/system/whatssip-power.path"
 
@@ -210,7 +214,7 @@ func powerControlsAvailable() bool {
 }
 
 func requestPower(action string) error {
-	temp, err := os.CreateTemp("/var/lib/whatssip-update-settings", ".power-*")
+	temp, err := os.CreateTemp(filepath.Dir(powerRequestPath), ".power-*")
 	if err != nil {
 		return err
 	}

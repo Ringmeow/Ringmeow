@@ -15,6 +15,10 @@ type whatsappAccounts struct {
 	// ringAlert rings an account's SIP phones for a disconnect alert. It is
 	// set at start-up and nil in tests that do not need it.
 	ringAlert func(context.Context, *pairing) error
+	// ringReady says, without ringing, why an account's phones could not be
+	// rung now: Do Not Disturb (errAlertSilenced), no SIP line or no
+	// registered phone. nil means ringAlert would ring.
+	ringReady func(*pairing) error
 }
 
 func (a *whatsappAccounts) list() []*pairing {
@@ -63,6 +67,13 @@ func (a *whatsappAccounts) replace(previous *pairing) *pairing {
 	}
 	previous.client.Disconnect()
 	fresh := a.create()
+	previous.mu.Lock()
+	if previous.unlinked != "" {
+		// The phone removed this link: keep warning on the fresh account
+		// until it is paired again, cancelled or removed.
+		fresh.unlinked, fresh.unlinkedSince, fresh.offlineSince = previous.unlinked, previous.unlinkedSince, previous.unlinkedSince
+	}
+	previous.mu.Unlock()
 	a.entries[slot] = fresh
 	return fresh
 }

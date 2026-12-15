@@ -12,6 +12,8 @@ if [ "$1" = configure ]; then
   install -d -o whatssip -g whatssip -m 0700 "$data" "$data/state" "$data/config" "$data/secrets" "$data/tls"
   update_settings=/var/lib/whatssip-update-settings
   install -d -o whatssip -g whatssip -m 0700 "$update_settings"
+  # Machine power requests moved to the runtime folder; never act on an old one.
+  rm -f -- "$update_settings/power-request"
   # A root-owned persistent lock survives service restarts and is readable by
   # the unprivileged process. Never replace its inode during an upgrade.
   call_lock=/var/lib/whatssip-call.lock

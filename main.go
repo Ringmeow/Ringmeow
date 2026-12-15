@@ -348,15 +348,31 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 	defer callSlot.close()
 	outgoing := &outgoingCalls{passwords: passwords, accounts: accounts, shared: registry, dialogs: dialogPeers, slot: callSlot}
 	dialogPeers.outgoing = outgoing
-	accounts.ringAlert = func(ctx context.Context, pair *pairing) error {
+	alertRoute := func(pair *pairing) (*registrar, error) {
 		account := pair.sipIdentity()
 		if reason := passwords.snapshot().silenceReason(account, time.Now()); reason != "" {
-			log.Print("WhatsApp disconnect alert not rung: ", reason)
-			return nil
+			return nil, fmt.Errorf("%w: Do Not Disturb (%s)", errAlertSilenced, reason)
 		}
 		route, _ := passwords.accountRoute(account, registry)
 		if route == nil {
-			return errors.New("no SIP line is set up for this account")
+			return nil, errors.New("no SIP line is set up for this account")
+		}
+		if _, ok := route.target(); !ok {
+			return nil, errors.New("no SIP phone is registered for this account")
+		}
+		return route, nil
+	}
+	accounts.ringReady = func(pair *pairing) error {
+		_, err := alertRoute(pair)
+		return err
+	}
+	accounts.ringAlert = func(ctx context.Context, pair *pairing) error {
+		route, err := alertRoute(pair)
+		if errors.Is(err, errAlertSilenced) {
+			log.Print("WhatsApp disconnect alert not rung: ", err)
+		}
+		if err != nil {
+			return err
 		}
 		return ringForAlert(ctx, phone, dialogPeers, route)
 	}
@@ -420,6 +436,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 				pair.name = "+" + event.ID.User
 				pair.identity = event.ID.ToNonAD().String()
 				pair.pendingIdentity = ""
+				pair.unlinked = ""
 				pair.mu.Unlock()
 			case *events.Disconnected:
 				pair.markOffline(time.Now())

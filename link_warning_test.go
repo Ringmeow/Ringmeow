@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -77,5 +78,65 @@ func TestDashboardShowsLinkWarning(t *testing.T) {
 		if !strings.Contains(html, part) {
 			t.Errorf("missing %s", part)
 		}
+	}
+}
+
+// When the phone removes the link, the account is replaced at once by a
+// fresh, unnamed one. The warning must survive that replacement, without
+// carrying any identity or SIP setting, until the number is paired again or
+// the fresh account is cancelled.
+func TestRemovedLinkWarningSurvivesReplacement(t *testing.T) {
+	newClient := func() *whatsmeow.Client { return whatsmeow.NewClient(&store.Device{}, nil) }
+	accounts := &whatsappAccounts{create: func() *pairing { return &pairing{id: "fresh", client: newClient()} }}
+	old := &pairing{id: "old", name: "+447700900100", identity: "447700900100@s.whatsapp.net", paired: true, client: newClient(), root: t.Context(),
+		offlineSince: time.Now().Add(-3 * time.Minute)}
+	old.reset = func() { accounts.replace(old) }
+	accounts.entries = []*pairing{old}
+	old.phoneUnpaired(func(context.Context) bool { return true })
+
+	fresh := accounts.list()[0]
+	if fresh == old || fresh.id != "fresh" {
+		t.Fatal("the unlinked account was not replaced")
+	}
+	status := fresh.statusSnapshot(nil)
+	if !status.LinkWarning || !status.LinkRemoved || status.RemovedName != "+447700900100" || status.Name != "" || status.OfflineSince == "" {
+		t.Fatalf("the replacement must keep warning that the link was removed: %+v", status)
+	}
+	if fresh.sipIdentity() != "" || status.CanSetSIP || fresh.paired {
+		t.Fatal("the replacement must not carry the old identity or SIP settings")
+	}
+	var buf bytes.Buffer
+	rows := []accountStatus{{Number: 1, liveStatus: status}}
+	if err := dashboardTemplate.Execute(&buf, dashboardView{Version: "test", DNDOverview: "Off", Accounts: rows, AlertDelays: alertDelays}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(buf.String(), "WhatsApp account 1 (&#43;447700900100): disconnected since") {
+		t.Fatal("the Dashboard banner does not name the removed number")
+	}
+	if label := alertLabel(rows[0]); label != "WhatsApp account 1 (+447700900100)" {
+		t.Fatalf("alert label %q", label)
+	}
+
+	// Paired again: the notice goes.
+	fresh.mu.Lock()
+	fresh.name, fresh.paired, fresh.unlinked = "+447700900100", true, ""
+	fresh.offlineSince = time.Now()
+	fresh.mu.Unlock()
+	if status := fresh.statusSnapshot(nil); status.LinkWarning || status.RemovedName != "" {
+		t.Fatalf("warning kept after pairing again: %+v", status)
+	}
+
+	// Cancelled instead of paired: the fresh account is hidden, and so is the notice.
+	other := &pairing{client: newClient(), unlinked: "+447700900200", unlinkedSince: time.Now().Add(-time.Hour), cancelled: true}
+	if status := other.statusSnapshot(nil); status.LinkWarning {
+		t.Fatal("a cancelled replacement must not keep warning")
+	}
+
+	// The Dashboard's own Unpair never sets the notice.
+	manual := &pairing{id: "manual", name: "+447700900300", paired: true, client: newClient()}
+	accounts.entries = []*pairing{manual}
+	accounts.replace(manual)
+	if status := accounts.list()[0].statusSnapshot(nil); status.LinkWarning {
+		t.Fatal("a link removed from the Dashboard must not warn")
 	}
 }

@@ -1,15 +1,117 @@
-#!/bin/sh
-# Runs as root when the Dashboard asks to shut down or restart the machine.
-# The request file sits in a directory the WhatsSIP service user can write,
-# so accept only a small regular file holding one of two exact words.
-set -eu
-request=/var/lib/whatssip-update-settings/power-request
-[ -f "$request" ] && [ ! -L "$request" ] || { rm -f -- "$request"; exit 0; }
-action=$(head -c 16 -- "$request" | tr -d '\n')
-# Remove the request first so it can never repeat after the restart.
-rm -f -- "$request"
-case "$action" in
-  shutdown) logger -t whatssip 'Dashboard requested machine shutdown'; exec systemctl poweroff ;;
-  reboot) logger -t whatssip 'Dashboard requested machine restart'; exec systemctl reboot ;;
-  *) logger -t whatssip "Ignored invalid machine power request"; exit 0 ;;
-esac
+#!/usr/bin/python3
+"""Shut down or restart the machine when the WhatsSIP Dashboard asks to.
+
+Runs as root from whatssip-power.service. The request is written by the
+unprivileged WhatsSIP service into its runtime folder, which systemd empties
+when the service stops and which disappears at every boot, so a request can
+never wait for a later start. Even so, the request is trusted only when all of
+these hold, checked on one handle opened without following links:
+
+* this host is one where the Dashboard offers the controls (systemd, not a
+  container or WSL);
+* it is a regular file with a single link, owned by the WhatsSIP service user
+  and writable by nobody else;
+* it was written in the last minute;
+* it holds exactly "shutdown\\n" or "reboot\\n".
+
+The request is removed before anything is acted on, so it is used at most once.
+"""
+import os
+import pwd
+import stat
+import subprocess
+import sys
+import time
+
+RUNTIME = "/run/whatssip"
+REQUEST = RUNTIME + "/power-request"
+SERVICE_USER = "whatssip"
+MAX_AGE = 60  # seconds
+ACTIONS = {b"shutdown\n": "poweroff", b"reboot\n": "reboot"}
+WORDS = {"poweroff": "shutdown", "reboot": "restart"}
+
+
+def log(message):
+    subprocess.run(["logger", "-t", "whatssip", message], check=False)
+
+
+def host_allows():
+    """The same restrictions the Dashboard applies before showing the controls."""
+    if not os.path.isdir("/run/systemd/system"):
+        return False
+    if os.path.exists("/run/systemd/container") or os.path.exists("/.dockerenv"):
+        return False
+    try:
+        with open("/proc/sys/kernel/osrelease", encoding="utf-8", errors="replace") as release:
+            if "microsoft" in release.read().lower():
+                return False
+    except OSError:
+        pass
+    return True
+
+
+def remove(path):
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        pass
+
+
+def take_request(path=REQUEST, folder=RUNTIME, owner=None, now=None):
+    """Remove the request and return (verb, reason). verb is None when refused."""
+    if owner is None:
+        try:
+            owner = pwd.getpwnam(SERVICE_USER).pw_uid
+        except KeyError:
+            remove(path)
+            return None, "the WhatsSIP service user does not exist"
+    try:
+        parent = os.lstat(folder)
+    except FileNotFoundError:
+        return None, "no request"
+    if not stat.S_ISDIR(parent.st_mode) or parent.st_uid not in (0, owner) or parent.st_mode & 0o022:
+        return None, "the request folder is not safe"
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    except FileNotFoundError:
+        return None, "no request"
+    except OSError:
+        remove(path)
+        return None, "the request is not a regular file"
+    try:
+        info = os.fstat(fd)
+        # Consume it first: whatever happens next, it can never be acted on again.
+        remove(path)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            return None, "the request is not a single regular file"
+        if info.st_uid != owner or info.st_mode & 0o022:
+            return None, "the request has the wrong owner or permissions"
+        age = (time.time() if now is None else now) - info.st_mtime
+        if age < -5 or age > MAX_AGE:
+            return None, "the request is stale"
+        data = os.read(fd, 17)
+    finally:
+        os.close(fd)
+    verb = ACTIONS.get(data)
+    if verb is None:
+        return None, "the request is not an exact action"
+    return verb, ""
+
+
+def main():
+    if not host_allows():
+        remove(REQUEST)
+        log("Ignored machine power request: not available on this host")
+        return 0
+    verb, reason = take_request(REQUEST, RUNTIME)
+    if verb is None:
+        if reason != "no request":
+            log("Ignored invalid machine power request: " + reason)
+        return 0
+    log("Dashboard requested machine " + WORDS[verb])
+    os.execvp("systemctl", ["systemctl", verb])
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

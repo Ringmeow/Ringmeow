@@ -149,3 +149,23 @@ func TestMachinePowerRequiresExactWord(t *testing.T) {
 		t.Fatalf("unexpected extra requests %v", requested)
 	}
 }
+
+func TestPowerRequestIsExactAndPrivate(t *testing.T) {
+	old := powerRequestPath
+	powerRequestPath = filepath.Join(t.TempDir(), "power-request")
+	t.Cleanup(func() { powerRequestPath = old })
+	if err := requestPower("reboot"); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(powerRequestPath)
+	if err != nil || string(data) != "reboot\n" {
+		t.Fatalf("request = %q, %v; power-action accepts only an exact word and newline", data, err)
+	}
+	info, err := os.Lstat(powerRequestPath)
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o022 != 0 {
+		t.Fatalf("request mode = %v, %v", info.Mode(), err)
+	}
+	if old != "/run/whatssip/power-request" {
+		t.Fatalf("power requests must live in the runtime folder, got %s", old)
+	}
+}

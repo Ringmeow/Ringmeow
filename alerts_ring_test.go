@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"net"
 	"net/netip"
 	"testing"
 	"time"
@@ -48,6 +50,10 @@ func TestRingForAlertCallsTheRegisteredPhone(t *testing.T) {
 	if err := peerPhone.ServeBackground(ctx, func(d *diago.DialogServerSession) {
 		from := d.InviteRequest.From()
 		started := time.Now()
+		if err := d.Ringing(); err != nil {
+			t.Error(err)
+			return
+		}
 		if <-answer {
 			if _, err := d.Answer(diago.AnswerOptions{}); err != nil {
 				t.Error(err)
@@ -60,7 +66,10 @@ func TestRingForAlertCallsTheRegisteredPhone(t *testing.T) {
 		t.Fatal(err)
 	}
 	peer := netip.MustParseAddr("127.0.0.1")
-	route := &registrar{peer: peer, user: "6001", protocol: "udp", address: netip.AddrPortFrom(peer, uint16(peerPort)), bindingExpiry: time.Now().Add(time.Hour)}
+	registered := func(peer netip.Addr, port int) *registrar {
+		return &registrar{peer: peer, user: "6001", protocol: "udp", address: netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), uint16(port)), bindingExpiry: time.Now().Add(time.Hour)}
+	}
+	route := registered(peer, peerPort)
 	dialogs := &sipDialogPeers{registrar: route}
 
 	// Unanswered: the phone rings until the alert gives up.
@@ -94,6 +103,60 @@ func TestRingForAlertCallsTheRegisteredPhone(t *testing.T) {
 	}
 	if n := countActive(dialogs); n != 0 {
 		t.Fatalf("%d alert dialogs left open", n)
+	}
+
+	// A phone that answers but names another media address (here a
+	// documentation-only IP): the answer is refused before any RTP session,
+	// and the call is ended at once with ACK and BYE.
+	roguePort := udpPort(t)
+	for roguePort == bridgePort || roguePort == peerPort {
+		roguePort = udpPort(t)
+	}
+	rogueUA, err := sipgo.NewUA()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rogueUA.Close()
+	rogueTransport := transport(roguePort)
+	rogueTransport.MediaExternalIP = net.ParseIP("192.0.2.10")
+	rogueCalls := make(chan time.Duration, 1)
+	rogue := diago.NewDiago(rogueUA, codecs, diago.WithTransport(rogueTransport))
+	if err := rogue.ServeBackground(ctx, func(d *diago.DialogServerSession) {
+		started := time.Now()
+		// However the fake phone sees the end (BYE, or diago's own "no ACK"
+		// when ACK and BYE arrive together), report how long the call lasted.
+		defer func() { rogueCalls <- time.Since(started) }()
+		if d.Ringing() != nil {
+			return
+		}
+		if _, err := d.Answer(diago.AnswerOptions{}); err != nil {
+			return
+		}
+		<-d.Context().Done()
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := ringForAlert(ctx, bridgePhone, dialogs, registered(peer, roguePort)); !errors.Is(err, errUnexpectedMedia) {
+		t.Fatalf("foreign media answer: %v", err)
+	}
+	select {
+	case ended := <-rogueCalls:
+		if ended > 1500*time.Millisecond {
+			t.Fatalf("call with unexpected media stayed up for %v", ended)
+		}
+	case <-ctx.Done():
+		t.Fatal("the call with unexpected media was not ended")
+	}
+	if n := countActive(dialogs); n != 0 {
+		t.Fatalf("%d alert dialogs left open", n)
+	}
+
+	// Nothing answers at all: that is an error, not a phone that rang.
+	silent := registered(peer, udpPort(t))
+	quick, stopQuick := context.WithTimeout(t.Context(), 2*time.Second)
+	defer stopQuick()
+	if err := ringForAlert(quick, bridgePhone, dialogs, silent); err == nil {
+		t.Fatal("a phone that never responded counted as rung")
 	}
 }
 

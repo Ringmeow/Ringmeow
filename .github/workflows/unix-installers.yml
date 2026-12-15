@@ -131,6 +131,7 @@ jobs:
           if grep -Fq uk.waller.WhatsSIP /tmp/whatssip-files; then exit 1; fi
           python3 -m py_compile installers/linux/firewall.py
           python3 .github/scripts/test-debian-updater.py
+          python3 .github/scripts/test-power-action.py
           sh -n install.sh
           bash -n install.sh
           python3 - <<'PY'
@@ -380,6 +381,11 @@ jobs:
           sudo systemctl is-enabled whatssip.service
           systemctl is-enabled --quiet whatssip-update.timer
           systemctl is-enabled --quiet whatssip-power.path
+          # A request the consumer must refuse: consumed once, logged, nothing powered off.
+          sudo runuser -u whatssip -- sh -c 'printf "halt\n" > /run/whatssip/power-request'
+          for _ in $(seq 1 20); do [ ! -e /run/whatssip/power-request ] && break; sleep 0.5; done
+          test ! -e /run/whatssip/power-request
+          sudo journalctl --no-pager -t whatssip | grep -F 'Ignored invalid machine power request: the request is not an exact action'
           sudo python3 -c 'import json; assert json.load(open("/var/lib/whatssip-update-settings/schedule.json")) == "03:00"'
           test "$(sudo stat -c '%u:%a' /var/lib/whatssip-call.lock)" = "0:644"
           sudo systemctl is-active whatssip.service
@@ -893,6 +899,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: linux-package
@@ -903,22 +911,4 @@ jobs:
           # The live setup script always comes from main, and only once the
           # release that was tested and scanned with it has been published.
           cmp install.sh tested/install.sh
-          blob=$(git hash-object -w install.sh)
-          tree=$(printf '100644 blob %s\tinstall.sh\n' "$blob" | git mktree)
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git fetch --no-tags origin installer
-          if [ "$(git rev-parse 'FETCH_HEAD^{tree}')" = "$tree" ]; then
-            echo 'The live setup script is already up to date.'
-            exit 0
-          fi
-          # Refuse to overwrite a live script that was changed by hand.
-          case "$(git log -1 --format=%s FETCH_HEAD)" in
-            'Publish setup script from '*) ;;
-            *) test "$(git rev-parse FETCH_HEAD)" = a01b1b114f50fb5119f6a5dae32944045a62c8b5 || {
-                 echo 'The live installer was changed outside the release. Review it before replacing it.' >&2
-                 exit 1
-               } ;;
-          esac
-          commit=$(git commit-tree "$tree" -p FETCH_HEAD -m "Publish setup script from $GITHUB_SHA")
-          git push origin "$commit:refs/heads/installer"
+          .github/scripts/publish-installer.sh

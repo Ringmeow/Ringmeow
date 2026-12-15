@@ -74,7 +74,7 @@
     <div id="link-warning" class="link-warning" role="alert" {{if not (linkWarning .Accounts)}}hidden{{end}}>
       <strong>WhatsApp is disconnected</strong>
       <p>WhatsApp calls to these numbers cannot ring your phones until they connect again:</p>
-      <ul id="link-warning-list">{{range .Accounts}}{{if .LinkWarning}}<li>{{if .FriendlyName}}{{.FriendlyName}}{{else}}WhatsApp account {{.Number}}{{end}}{{if .Name}} ({{.Name}}){{end}}: disconnected since {{.OfflineSince}}. {{if .LinkRemoved}}The link was removed on the phone. Pair it again.{{else}}WhatsSIP keeps trying to reconnect.{{end}}</li>{{end}}{{end}}</ul>
+      <ul id="link-warning-list">{{range .Accounts}}{{if .LinkWarning}}<li>{{if .FriendlyName}}{{.FriendlyName}}{{else}}WhatsApp account {{.Number}}{{end}}{{if .Name}} ({{.Name}}){{else if .RemovedName}} ({{.RemovedName}}){{end}}: disconnected since {{.OfflineSince}}. {{if .LinkRemoved}}The link was removed on the phone. Pair it again.{{else}}WhatsSIP keeps trying to reconnect.{{end}}</li>{{end}}{{end}}</ul>
       <a href="#pairing">Check WhatsApp accounts <span aria-hidden="true">›</span></a>
     </div>
     <div id="dashboard-overview" data-dashboard-view="overview" data-title="WhatsSIP dashboard" data-description="Everything you need to manage your WhatsApp calls.">
