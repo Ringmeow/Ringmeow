@@ -202,7 +202,7 @@ jobs:
           test -f /var/lib/ringmeow/migration-check
           test "$(sha256sum /var/lib/ringmeow/secrets/session-key)" = "$key_before"
           grep -Fxq '# Migration check' /etc/ringmeow/ringmeow.conf
-          runuser -u ringmeow -- env WHATSSIP_DEBIAN_SETUP=1 WHATSSIP_DATA_DIR=/var/lib/ringmeow WHATSSIP_BIND=127.0.0.1 WHATSSIP_FRITZ_IP=127.0.0.1 WHATSSIP_SIP_USER=6001 WHATSSIP_SIP_PORT=5060 WHATSSIP_WEB_PORT=8443 WHATSSIP_SIP_MODE=tls WHATSSIP_ADMIN_MODE=http /usr/lib/ringmeow/whatssip >/tmp/ringmeow.log 2>&1 &
+          runuser -u ringmeow -- env WHATSSIP_DEBIAN_SETUP=1 WHATSSIP_DATA_DIR=/var/lib/ringmeow WHATSSIP_BIND=127.0.0.1 WHATSSIP_FRITZ_IP=127.0.0.1 WHATSSIP_SIP_USER=6001 WHATSSIP_SIP_PORT=5060 WHATSSIP_WEB_PORT=8443 WHATSSIP_SIP_MODE=tls WHATSSIP_ADMIN_MODE=http /usr/lib/ringmeow/ringmeow >/tmp/ringmeow.log 2>&1 &
           service_pid=$!
           curl --retry 12 --retry-connrefused --retry-delay 1 -fsSL http://127.0.0.1:8443/ -o /tmp/ringmeow.html || { cat /tmp/ringmeow.log; exit 1; }
           grep -qi 'create the admin password' /tmp/ringmeow.html
@@ -831,6 +831,10 @@ jobs:
           (cd dist && printf '%s  Ringmeow.deb\n' "$(cat Ringmeow.deb.sha256)" | sha256sum -c -)
           tag="v$(dpkg-deb -f dist/Ringmeow.deb Version)"
           cat > release-notes.md <<'NOTES'
+          ### Ringmeow 1.0
+
+          This is Ringmeow 1.0, the first full release under the new name. It finishes the move from WhatsSIP: the package, service, folders and firewall rules are now all called Ringmeow, and your installation moves across by itself. Installations on 0.1.87-1 or later update automatically as usual.
+
           One Debian installer for 64-bit Intel and AMD PCs (`amd64`) and 64-bit Raspberry Pi OS (`arm64`).
 
           [Step-by-step Ringmeow setup guide](https://github.com/Ringmeow/Ringmeow/blob/main/docs/SETUP.md) for installation, pairing, SIP phones, FRITZ!Box, softphones and PBXs.
