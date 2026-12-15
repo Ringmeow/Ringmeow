@@ -22,6 +22,7 @@
     <a href="#pairing"><span aria-hidden="true">◉</span> WhatsApp accounts</a>
     <a href="#outgoing"><span aria-hidden="true">↗</span> Outgoing calls</a>
     <a href="#dnd-all"><span aria-hidden="true">◷</span> Do Not Disturb</a>
+    <a href="#alerts"><span aria-hidden="true">✉</span> E-mail alerts</a>
     <div class="nav-label">Settings</div>
     {{if .SIPAddress}}<a href="#sip-setup"><span aria-hidden="true">▣</span> SIP devices</a>{{end}}
     <a href="#passwords"><span aria-hidden="true">⚿</span> Passwords</a>
@@ -492,6 +493,36 @@
           <label>Current admin password<input type="password" name="password" autocomplete="current-password" maxlength="128" required></label>
         </div>
         <button>Save outgoing call settings</button>
+      </form>
+    </details>
+    <details class="panel settings-view" id="alerts" data-dashboard-view="alerts" data-title="E-mail alerts" data-description="Optional: get an e-mail if WhatsApp disconnects." {{if .ShowAlerts}}open{{end}}>
+      <summary class="password-summary"><h2>E-mail alerts</h2></summary>
+      <form class="add" action="/alerts" method="post">
+        <input type="hidden" name="token" value="{{.FormToken}}">
+        <label class="inline-choice"><input type="checkbox" name="alerts" value="yes" {{if .Alerts.Enabled}}checked{{end}}> E-mail me when a linked WhatsApp account disconnects</label>
+        <p class="detail">Optional. The Dashboard always shows a warning while an account is disconnected. With e-mail alerts on, WhatsSIP also sends one e-mail when an account has been disconnected for the time you choose, and another when it connects again. Enter the outgoing mail (SMTP) details from your e-mail provider. Many providers, such as Gmail and Outlook, need an app password instead of your normal password. The connection to the mail server is always encrypted.</p>
+        <div class="fields">
+          <label>Send alerts to<input type="email" name="alert-to" value="{{.Alerts.To}}" maxlength="254" autocomplete="email"></label>
+          <label>Send from<input type="email" name="alert-from" value="{{.Alerts.From}}" maxlength="254"></label>
+          <label>SMTP server<input name="alert-host" value="{{.Alerts.Host}}" maxlength="253" placeholder="smtp.example.com" autocapitalize="none" spellcheck="false"></label>
+          <label>SMTP port<input name="alert-port" value="{{if .Alerts.Port}}{{.Alerts.Port}}{{else}}587{{end}}" inputmode="numeric" pattern="[0-9]{1,5}" maxlength="5"></label>
+          <label>Connection
+            <select name="alert-security">
+              <option value="starttls" {{if eq .Alerts.Security "starttls"}}selected{{end}}>STARTTLS (usually port 587)</option>
+              <option value="tls" {{if eq .Alerts.Security "tls"}}selected{{end}}>TLS (usually port 465)</option>
+            </select>
+          </label>
+          <label>SMTP username<input name="alert-username" value="{{.Alerts.Username}}" maxlength="256" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+          <label>SMTP password<input type="password" name="alert-password" maxlength="256" autocomplete="new-password"{{if .AlertPasswordSaved}} placeholder="Saved. Leave blank to keep it."{{end}}></label>
+          <label>Send an alert after
+            <select name="alert-minutes">
+              {{range .AlertDelays}}<option value="{{.}}" {{if eq . $.Alerts.Minutes}}selected{{end}}>{{.}} minutes disconnected</option>{{end}}
+            </select>
+          </label>
+          <label>Current admin password<input type="password" name="password" autocomplete="current-password" maxlength="128" required></label>
+        </div>
+        <button name="action" value="save">Save e-mail alerts</button>
+        <button name="action" value="test" class="logout">Save and send a test e-mail</button>
       </form>
     </details>
     <details class="panel settings-view" id="connection" data-dashboard-view="connection" data-title="Connection and ports" data-description="Configure the network settings for WhatsSIP." {{if .ShowPorts}}open{{end}}>

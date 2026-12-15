@@ -96,6 +96,10 @@ type dashboardView struct {
 	OutgoingRegion         string
 	DiallingRegions        []diallingRegion
 	ShowOutgoing           bool
+	Alerts                 alertSettings
+	AlertPasswordSaved     bool
+	AlertDelays            []int
+	ShowAlerts             bool
 	NextAddress            string
 
 	FormToken             string
@@ -159,6 +163,8 @@ func dashboardSection(path, dndID string) string {
 		return "dnd-all"
 	case "/outgoing":
 		return "outgoing"
+	case "/alerts":
+		return "alerts"
 	case "/sip-devices", "/shared-line":
 		return "sip-setup"
 	case "/password":
@@ -366,6 +372,17 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		view.OutgoingRegion = settings.OutgoingRegion
 		view.DiallingRegions = diallingRegions()
 		view.ShowOutgoing = r.URL.Path == "/outgoing"
+		view.Alerts = settings.Alerts
+		view.AlertPasswordSaved = settings.Alerts.Password != ""
+		view.Alerts.Password = ""
+		if view.Alerts.Minutes == 0 {
+			view.Alerts.Minutes = defaultAlertMinutes
+		}
+		if view.Alerts.Security == "" {
+			view.Alerts.Security = "starttls"
+		}
+		view.AlertDelays = alertDelays
+		view.ShowAlerts = r.URL.Path == "/alerts"
 		view.GlobalDND = settings.DND[allAccountsDND]
 		view.DNDOverview = dndOverview(view.GlobalDND, rows, time.Now())
 		view.Ports = connection.ports
@@ -819,6 +836,42 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		message := "Outgoing WhatsApp calls are disabled."
 		if enabled {
 			message = "Outgoing WhatsApp calls are enabled."
+		}
+		render(w, r, http.StatusOK, message, false)
+	})
+	mux.HandleFunc("POST /alerts", func(w http.ResponseWriter, r *http.Request) {
+		port, _ := strconv.Atoi(strings.TrimSpace(r.PostForm.Get("alert-port")))
+		minutes, _ := strconv.Atoi(r.PostForm.Get("alert-minutes"))
+		requested := alertSettings{
+			Enabled:  r.PostForm.Get("alerts") == "yes",
+			To:       r.PostForm.Get("alert-to"),
+			From:     r.PostForm.Get("alert-from"),
+			Host:     r.PostForm.Get("alert-host"),
+			Port:     port,
+			Security: r.PostForm.Get("alert-security"),
+			Username: r.PostForm.Get("alert-username"),
+			Password: r.PostForm.Get("alert-password"),
+			Minutes:  minutes,
+		}
+		if err := passwords.saveAlerts(r.Context(), requested, r.PostForm.Get("password")); err != nil {
+			render(w, r, http.StatusBadRequest, err.Error(), false)
+			return
+		}
+		saved := passwords.snapshot().Alerts
+		message := "E-mail alerts are off."
+		if saved.Enabled {
+			message = "E-mail alerts are on."
+		}
+		if r.PostForm.Get("action") == "test" {
+			if saved.Host == "" {
+				render(w, r, http.StatusBadRequest, "Enter your e-mail details before sending a test e-mail.", false)
+				return
+			}
+			if err := sendAlertEmail(r.Context(), saved, "WhatsSIP: test e-mail", "This is a test e-mail from WhatsSIP.\n\nIf a linked WhatsApp account stays disconnected, WhatsSIP sends an alert to this address, and another e-mail when it connects again.\n\nThis message was sent by WhatsSIP."); err != nil {
+				render(w, r, http.StatusBadGateway, "Settings saved, but the test e-mail could not be sent. "+err.Error(), false)
+				return
+			}
+			message = "Settings saved. A test e-mail was sent to " + saved.To + "."
 		}
 		render(w, r, http.StatusOK, message, false)
 	})

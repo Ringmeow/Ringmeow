@@ -28,12 +28,13 @@ type passwordValues struct {
 	DND                   map[string]dndSchedule       `json:",omitempty"`
 	DNDHistory            map[string][]dndHistoryEntry `json:",omitempty"`
 	Ports                 servicePorts
-	SharedSIPDisabled     bool   `json:",omitempty"`
-	HTTPDisabled          bool   `json:",omitempty"`
-	SIPTransport          string `json:",omitempty"`
-	OutgoingCalls         bool   `json:",omitempty"`
-	OutgoingRegion        string `json:",omitempty"`
-	AllowAllCalls         bool   `json:",omitempty"`
+	SharedSIPDisabled     bool          `json:",omitempty"`
+	HTTPDisabled          bool          `json:",omitempty"`
+	SIPTransport          string        `json:",omitempty"`
+	OutgoingCalls         bool          `json:",omitempty"`
+	OutgoingRegion        string        `json:",omitempty"`
+	AllowAllCalls         bool          `json:",omitempty"`
+	Alerts                alertSettings `json:",omitempty"`
 	Admin                 [32]byte
 	AdminSalt             [16]byte
 	SIPFingerprint        [32]byte

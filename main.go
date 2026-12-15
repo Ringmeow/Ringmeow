@@ -558,6 +558,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 	for _, account := range accounts.list() {
 		account.reconnect()
 	}
+	go watchWhatsAppLinks(ctx, accounts, passwords)
 	log.Print("WhatsSIP started")
 	select {
 	case <-ctx.Done():

@@ -1,0 +1,287 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+func TestAlertSettingsValidation(t *testing.T) {
+	good := alertSettings{Enabled: true, To: "owner@example.com", From: "sender@example.com", Host: "SMTP.Example.com", Port: 587, Security: "starttls", Username: "sender@example.com", Password: "app password", Minutes: 10}
+	checked, err := good.validate()
+	if err != nil || checked.Host != "smtp.example.com" {
+		t.Fatalf("valid settings rejected: %v", err)
+	}
+	for name, change := range map[string]func(*alertSettings){
+		"header injection":    func(s *alertSettings) { s.To = "owner@example.com\r\nBcc: someone@example.com" },
+		"display name":        func(s *alertSettings) { s.From = "Owner <owner@example.com>" },
+		"bad host":            func(s *alertSettings) { s.Host = "smtp.example.com:25" },
+		"bad port":            func(s *alertSettings) { s.Port = 0 },
+		"plain connection":    func(s *alertSettings) { s.Security = "none" },
+		"password line break": func(s *alertSettings) { s.Password = "a\nb" },
+		"password, no user":   func(s *alertSettings) { s.Username = "" },
+		"unlisted delay":      func(s *alertSettings) { s.Minutes = 1 },
+	} {
+		candidate := good
+		change(&candidate)
+		if _, err := candidate.validate(); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if off, err := (alertSettings{Port: 587, Security: "starttls", Minutes: 10}).validate(); err != nil || off.ready() {
+		t.Fatal("turning alerts off without e-mail details must be allowed")
+	}
+}
+
+func TestSavedAlertPasswordStaysWithItsServer(t *testing.T) {
+	db, err := openSessionDB(filepath.Join(t.TempDir(), "state.db"), strings.Repeat("a1", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	admin := "admin password for alert settings test"
+	p, err := loadAdminPasswords(t.Context(), db, "", "6001", admin, "shared SIP password for alert test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := alertSettings{Enabled: true, To: "owner@example.com", From: "sender@example.com", Host: "smtp.example.com", Port: 465, Security: "tls", Username: "sender@example.com", Password: "app password", Minutes: 5}
+	if p.saveAlerts(t.Context(), settings, "wrong admin password") == nil {
+		t.Fatal("alert settings saved without the admin password")
+	}
+	if err := p.saveAlerts(t.Context(), settings, admin); err != nil {
+		t.Fatal(err)
+	}
+	settings.Password = ""
+	if err := p.saveAlerts(t.Context(), settings, admin); err != nil || p.snapshot().Alerts.Password != "app password" {
+		t.Fatal("a blank password must keep the saved password for the same server")
+	}
+	settings.Host = "smtp.other.example"
+	if err := p.saveAlerts(t.Context(), settings, admin); err != nil || p.snapshot().Alerts.Password != "" {
+		t.Fatal("the saved password must not be reused for a different server")
+	}
+	restored, err := loadAdminPasswords(t.Context(), db, "", "6001", "", "")
+	if err != nil || restored.snapshot().Alerts.Host != "smtp.other.example" {
+		t.Fatal("alert settings were not kept in the encrypted database")
+	}
+}
+
+func TestLinkWatchSendsOneAlertPerOutage(t *testing.T) {
+	var sent []string
+	fail := false
+	watch := &linkWatch{send: func(_ context.Context, _ alertSettings, subject, _ string) error {
+		if fail {
+			return errors.New("mail server unavailable")
+		}
+		sent = append(sent, subject)
+		return nil
+	}}
+	settings := alertSettings{Enabled: true, To: "owner@example.com", From: "sender@example.com", Host: "smtp.example.com", Port: 587, Security: "starttls", Minutes: 10}
+	offline := func(minutes int) []linkSample {
+		return []linkSample{{id: "a", label: "Home (+447700900100)", status: liveStatus{WhatsApp: "Reconnecting", LinkWarning: true, OfflineSince: "08:00"}, offline: time.Duration(minutes) * time.Minute}}
+	}
+	connected := []linkSample{{id: "a", label: "Home (+447700900100)", status: liveStatus{WhatsApp: "Connected"}}}
+	ctx := t.Context()
+	watch.check(ctx, settings, offline(5))
+	if len(sent) != 0 {
+		t.Fatal("alert sent before the chosen delay")
+	}
+	fail = true
+	watch.check(ctx, settings, offline(10))
+	fail = false
+	if len(sent) != 0 {
+		t.Fatal("unexpected message")
+	}
+	watch.check(ctx, settings, offline(11))
+	watch.check(ctx, settings, offline(12))
+	if len(sent) != 1 || sent[0] != "WhatsSIP: Home (+447700900100) is disconnected from WhatsApp" {
+		t.Fatalf("expected exactly one disconnect alert after a failed attempt, got %q", sent)
+	}
+	watch.check(ctx, settings, connected)
+	watch.check(ctx, settings, connected)
+	if len(sent) != 2 || sent[1] != "WhatsSIP: Home (+447700900100) is connected again" {
+		t.Fatalf("expected one reconnect message, got %q", sent)
+	}
+	settings.Enabled = false
+	watch.check(ctx, settings, offline(60))
+	if len(sent) != 2 {
+		t.Fatal("alert sent while e-mail alerts are off")
+	}
+}
+
+type fakeMailServer struct {
+	mu        sync.Mutex
+	listener  net.Listener
+	tlsConfig *tls.Config
+	implicit  bool
+	starttls  bool
+	log       []string
+	message   string
+}
+
+func (f *fakeMailServer) record(line string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.log = append(f.log, line)
+}
+
+func (f *fakeMailServer) serve(conn net.Conn) {
+	defer conn.Close()
+	secure := f.implicit
+	if f.implicit {
+		conn = tls.Server(conn, f.tlsConfig)
+	}
+	reader, writer := bufio.NewReader(conn), conn
+	reply := func(text string) { _, _ = writer.Write([]byte(text + "\r\n")) }
+	reply("220 mail.test ESMTP")
+	for {
+		line, err := reader.ReadString('\n')
+		if err != nil {
+			return
+		}
+		line = strings.TrimRight(line, "\r\n")
+		command := strings.ToUpper(strings.SplitN(line, " ", 2)[0])
+		f.record(command + " secure=" + strconv.FormatBool(secure))
+		switch command {
+		case "EHLO":
+			if f.starttls && !secure {
+				reply("250-mail.test\r\n250 STARTTLS")
+			} else {
+				reply("250-mail.test\r\n250 AUTH PLAIN")
+			}
+		case "STARTTLS":
+			reply("220 ready")
+			tlsConn := tls.Server(conn, f.tlsConfig)
+			if tlsConn.Handshake() != nil {
+				return
+			}
+			conn, secure = tlsConn, true
+			reader, writer = bufio.NewReader(conn), conn
+		case "AUTH":
+			reply("235 accepted")
+		case "MAIL", "RCPT":
+			reply("250 ok")
+		case "DATA":
+			reply("354 go ahead")
+			var body strings.Builder
+			for {
+				data, err := reader.ReadString('\n')
+				if err != nil || data == ".\r\n" {
+					break
+				}
+				body.WriteString(data)
+			}
+			f.mu.Lock()
+			f.message = body.String()
+			f.mu.Unlock()
+			reply("250 queued")
+		case "QUIT":
+			reply("221 bye")
+			return
+		default:
+			reply("250 ok")
+		}
+	}
+}
+
+func startFakeMailServer(t *testing.T, implicit, starttls bool) (*fakeMailServer, int) {
+	t.Helper()
+	certificate := httptest.NewUnstartedServer(http.NotFoundHandler())
+	certificate.StartTLS()
+	t.Cleanup(certificate.Close)
+	pool := x509.NewCertPool()
+	pool.AddCert(certificate.Certificate())
+	previous := alertRootCAs
+	alertRootCAs = pool
+	t.Cleanup(func() { alertRootCAs = previous })
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { listener.Close() })
+	server := &fakeMailServer{listener: listener, tlsConfig: certificate.TLS, implicit: implicit, starttls: starttls}
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			go server.serve(conn)
+		}
+	}()
+	return server, listener.Addr().(*net.TCPAddr).Port
+}
+
+func TestAlertEmailIsSentOnlyOverEncryptedConnections(t *testing.T) {
+	// The httptest certificate is issued for "example.com".
+	for _, tc := range []struct {
+		name               string
+		security           string
+		implicit, starttls bool
+		wantErr            bool
+	}{
+		{"STARTTLS", "starttls", false, true, false},
+		{"TLS", "tls", true, false, false},
+		{"server without STARTTLS", "starttls", false, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server, port := startFakeMailServer(t, tc.implicit, tc.starttls)
+			settings := alertSettings{Enabled: true, To: "owner@example.com", From: "sender@example.com", Host: "example.com", Port: port, Security: tc.security, Username: "sender@example.com", Password: "app password", Minutes: 10}
+			previous := alertDial
+			alertDial = func(ctx context.Context, network, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, network, server.listener.Addr().String())
+			}
+			defer func() { alertDial = previous }()
+			err := sendAlertEmail(t.Context(), settings, "WhatsSIP: test e-mail", "Café line one\nline two")
+			server.mu.Lock()
+			defer server.mu.Unlock()
+			for _, line := range server.log {
+				if strings.HasPrefix(line, "AUTH ") && line != "AUTH secure=true" {
+					t.Fatal("password sent over an unencrypted connection")
+				}
+			}
+			if tc.wantErr {
+				if err == nil {
+					t.Fatal("sent without encryption")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, part := range []string{"From: WhatsSIP <sender@example.com>\r\n", "To: <owner@example.com>\r\n", "Subject: WhatsSIP: test e-mail\r\n", "Caf=C3=A9 line one\r\nline two"} {
+				if !strings.Contains(server.message, part) {
+					t.Errorf("message missing %q:\n%s", part, server.message)
+				}
+			}
+		})
+	}
+}
+
+func TestDashboardEmailAlertsNeverShowPassword(t *testing.T) {
+	var buf bytes.Buffer
+	view := dashboardView{Version: "0.1.78-1", DNDOverview: "Off", Alerts: alertSettings{Enabled: true, To: "owner@example.com", From: "sender@example.com", Host: "smtp.example.com", Port: 465, Security: "tls", Username: "sender@example.com", Minutes: 30}, AlertPasswordSaved: true, AlertDelays: alertDelays}
+	if err := dashboardTemplate.Execute(&buf, view); err != nil {
+		t.Fatal(err)
+	}
+	html := buf.String()
+	for _, part := range []string{`data-dashboard-view="alerts"`, `<a href="#alerts">`, `name="alerts" value="yes" checked`, `value="smtp.example.com"`, `<option value="tls" selected>`, `<option value="30" selected>30 minutes disconnected</option>`, `placeholder="Saved. Leave blank to keep it."`} {
+		if !strings.Contains(html, part) {
+			t.Errorf("missing %s", part)
+		}
+	}
+	if dashboardSection("/alerts", "") != "alerts" {
+		t.Fatal("alert form results must return to the alerts page")
+	}
+}
