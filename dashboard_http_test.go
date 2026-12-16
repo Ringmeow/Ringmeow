@@ -41,7 +41,10 @@ func TestDashboardHTTPDisableRequiresAuthenticatedHTTPS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	callers := &allowedCallers{path: filepath.Join(dir, "allowlist.json"), blocked: &allowedCallers{path: filepath.Join(dir, "blocklist.json")}}
+	callers, err := openCallerLists(t.Context(), db, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	pair := &pairing{client: &whatsmeow.Client{}, restart: func() {}}
 	c := dashboardConnection{localAdmin: true, httpConfigurable: true, mode: "both", address: netip.MustParseAddr("127.0.0.1"), ports: servicePorts{Web: 8443, SIP: 5060}, sipProtocol: "udp"}
 	h := pair.dashboardHandler(passwords, callers, nil, nil, c)

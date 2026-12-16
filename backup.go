@@ -462,14 +462,37 @@ func restoreCallerFiles(ctx context.Context, db *sql.DB, config string) error {
 	if err := json.Unmarshal(blob, &lists); err != nil {
 		return err
 	}
-	if err := saveAdminFile(filepath.Join(config, "allowlist.json"), lists.Allow); err != nil {
+	// The restored lists replace any plain files (activateRestore kept a copy
+	// of those beside the previous database).
+	for _, name := range []string{"allowlist.json", "blocklist.json"} {
+		if err := os.Remove(filepath.Join(config, name)); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
 		return err
 	}
-	if err := saveAdminFile(filepath.Join(config, "blocklist.json"), lists.Block); err != nil {
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, callerListsTable); err != nil {
 		return err
 	}
-	_, err := db.ExecContext(ctx, "DROP TABLE whatssip_restore_lists")
-	return err
+	for name, rows := range map[string][]caller{"allow": lists.Allow, "block": lists.Block} {
+		if rows == nil {
+			rows = []caller{}
+		}
+		blob, err := json.Marshal(rows)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "INSERT INTO ringmeow_caller_lists (name, value) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value", name, blob); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, "DROP TABLE whatssip_restore_lists"); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 type restoreDataKey struct{}

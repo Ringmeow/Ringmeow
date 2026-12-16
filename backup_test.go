@@ -189,13 +189,17 @@ func TestEncryptedBackupAndRestore(t *testing.T) {
 	if err := db.QueryRow("SELECT value FROM fixture").Scan(&marker); err != nil || marker != "original" {
 		t.Fatal("restored database did not contain the original value")
 	}
-	entries, err := loadAllowList(filepath.Join(root, "blocklist.json"))
-	if err != nil || entries["447700900101@s.whatsapp.net"].Username != "Blocked Fixture" {
+	restoredLists, err := openCallerLists(ctx, db, root)
+	if err != nil || restoredLists.blocked.entries["447700900101@s.whatsapp.net"].Username != "Blocked Fixture" {
 		t.Fatal("block list was not restored")
 	}
-	allowed, err := loadAllowList(filepath.Join(root, "allowlist.json"))
-	if err != nil || !allowed["447700900100@s.whatsapp.net"].Important {
+	if !restoredLists.entries["447700900100@s.whatsapp.net"].Important {
 		t.Fatal("important caller flag was not restored")
+	}
+	for _, name := range []string{"allowlist.json", "blocklist.json"} {
+		if _, err := os.Stat(filepath.Join(root, name)); !os.IsNotExist(err) {
+			t.Fatalf("restore left a plain %s", name)
+		}
 	}
 	restored, err := loadAdminPasswords(ctx, db, "", "6001", "", "")
 	if err != nil {

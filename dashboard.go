@@ -1202,7 +1202,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			render(w, r, http.StatusServiceUnavailable, "Restart is unavailable.", false)
 			return
 		}
-		if _, err := loadAllowList(callers.path); err != nil {
+		if callers.pendingFileError() != nil || callers.blocked.pendingFileError() != nil {
 			render(w, r, http.StatusBadRequest, "The saved caller list is invalid. Correct it before restarting.", false)
 			return
 		}

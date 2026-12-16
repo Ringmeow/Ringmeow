@@ -141,15 +141,14 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 	if err := restoreCallerFiles(ctx, db, config); err != nil {
 		return fmt.Errorf("could not finish restoring the caller lists: %w", err)
 	}
-	listPath := filepath.Join(config, "allowlist.json")
-	identities, err := loadAllowList(listPath)
-	blockPath := filepath.Join(config, "blocklist.json")
-	blocked, blockErr := loadAllowList(blockPath)
-	if blockErr != nil {
+	callers, err := openCallerLists(ctx, db, config)
+	if err != nil {
+		return fmt.Errorf("could not load the caller lists: %w", err)
+	}
+	if callers.blocked.invalidFile() {
 		log.Print("Invalid block list; forwarding disabled until corrected.")
 	}
-	callers := &allowedCallers{blocked: &allowedCallers{path: blockPath, entries: blocked, invalid: blockErr != nil}, path: listPath, entries: identities, invalid: err != nil}
-	if err != nil {
+	if callers.invalidFile() {
 		log.Print("Invalid allow list; forwarding disabled until corrected.")
 	}
 

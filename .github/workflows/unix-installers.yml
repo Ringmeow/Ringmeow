@@ -837,6 +837,10 @@ jobs:
           (cd dist && printf '%s  Ringmeow.deb\n' "$(cat Ringmeow.deb.sha256)" | sha256sum -c -)
           tag="v$(dpkg-deb -f dist/Ringmeow.deb Version)"
           cat > release-notes.md <<'NOTES'
+          ### Caller lists are now encrypted
+
+          Your allowed and blocked callers are now kept in Ringmeow's encrypted database with the rest of your settings, instead of in two plain files. The update moves them across by itself and deletes the old files. Nothing changes in the Dashboard, and backups include the lists as before. Docker users can still place an `allowlist.json` or `blocklist.json` in the config folder: it is read into the database at the next start and then deleted.
+
           ### Ringmeow 1.0
 
           This is Ringmeow 1.0, the first full release under the new name. It finishes the move from WhatsSIP: the package, service, folders and firewall rules are now all called Ringmeow, and your installation moves across by itself. Installations on 0.1.87-1 or later update automatically as usual, or straight away with **Install update** in the Dashboard. **Upgrade from file** in older versions cannot make this one move; use automatic updates, **Install update** or the setup script instead.
@@ -915,7 +919,7 @@ jobs:
 
           ### Experimental outgoing WhatsApp calls
 
-          New installations enable outgoing calls and start with the shared line off. Existing settings are preserved. Review **Outgoing WhatsApp calls** and configure either a dedicated account or the shared line. Register an approved SIP phone or PBX, then dial through the Ringmeow line. Select your dialling country to dial full national numbers. International numbers starting with `+` or `00` also work. A physical SIP phone to WhatsApp call is still pending validation.
+          New installations enable outgoing calls and start with the shared line off. Existing settings are preserved. Review **Outgoing WhatsApp calls** and configure either a dedicated account or the shared line. Register an approved SIP phone or PBX, then dial through the Ringmeow line. Select your dialling country to dial full national numbers. International numbers starting with `+` or `00` also work. Calling a WhatsApp number from a desk phone has been confirmed on real hardware.
 
           ### Everything is now called Ringmeow
 

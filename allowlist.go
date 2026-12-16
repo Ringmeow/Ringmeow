@@ -1,9 +1,12 @@
 package main
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -69,12 +72,95 @@ func indexCallers(configured []caller) (map[string]caller, error) {
 	return entries, nil
 }
 
+// The allow and block lists live in the encrypted session database. Older
+// versions kept them in plain allowlist.json and blocklist.json files; a file
+// found at startup (left by an older version, or placed by a Docker
+// administrator) is imported and then deleted.
+const callerListsTable = `CREATE TABLE IF NOT EXISTS ringmeow_caller_lists (name TEXT PRIMARY KEY CHECK(name IN ('allow', 'block')), value BLOB NOT NULL)`
+
 type allowedCallers struct {
 	blocked *allowedCallers
 	invalid bool
 	mu      sync.RWMutex
-	path    string
+	db      *sql.DB
+	name    string // "allow" or "block"
+	legacy  string // plain file imported at startup
 	entries map[string]caller
+}
+
+func openCallerLists(ctx context.Context, db *sql.DB, config string) (*allowedCallers, error) {
+	if _, err := db.ExecContext(ctx, callerListsTable); err != nil {
+		return nil, err
+	}
+	allow, err := openCallerList(ctx, db, "allow", filepath.Join(config, "allowlist.json"))
+	if err != nil {
+		return nil, err
+	}
+	allow.blocked, err = openCallerList(ctx, db, "block", filepath.Join(config, "blocklist.json"))
+	return allow, err
+}
+
+func openCallerList(ctx context.Context, db *sql.DB, name, legacy string) (*allowedCallers, error) {
+	l := &allowedCallers{db: db, name: name, legacy: legacy, entries: map[string]caller{}}
+	imported, err := loadAllowList(legacy)
+	if _, statErr := os.Lstat(legacy); os.IsNotExist(statErr) {
+		// Nothing to import.
+	} else if err != nil {
+		// Keep an invalid file for the administrator and block forwarding
+		// until the list is corrected, as before.
+		l.invalid = true
+		return l, nil
+	} else {
+		if err := l.store(ctx, uniqueCallers(imported)); err != nil {
+			return nil, err
+		}
+		if err := os.Remove(legacy); err != nil {
+			// A read-only mount: the file is imported again at each start.
+			log.Printf("Imported %s into the encrypted database but could not delete it.", filepath.Base(legacy))
+		}
+	}
+	var blob []byte
+	err = db.QueryRowContext(ctx, "SELECT value FROM ringmeow_caller_lists WHERE name = ?", name).Scan(&blob)
+	if errors.Is(err, sql.ErrNoRows) {
+		return l, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var rows []caller
+	if err := json.Unmarshal(blob, &rows); err != nil {
+		l.invalid = true
+		return l, nil
+	}
+	if l.entries, err = indexCallers(rows); err != nil {
+		l.entries, l.invalid = map[string]caller{}, true
+	}
+	return l, nil
+}
+
+func (l *allowedCallers) store(ctx context.Context, rows []caller) error {
+	if rows == nil {
+		rows = []caller{}
+	}
+	blob, err := json.Marshal(rows)
+	if err != nil {
+		return err
+	}
+	_, err = l.db.ExecContext(ctx, "INSERT INTO ringmeow_caller_lists (name, value) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value", l.name, blob)
+	return err
+}
+
+// pendingFileError reports an invalid plain file waiting to be imported at
+// the next start.
+func (l *allowedCallers) pendingFileError() error {
+	if l == nil || l.legacy == "" {
+		return nil
+	}
+	if _, err := os.Lstat(l.legacy); os.IsNotExist(err) {
+		return nil
+	}
+	_, err := loadAllowList(l.legacy)
+	return err
 }
 
 func (l *allowedCallers) invalidFile() bool {
@@ -137,13 +223,15 @@ func (l *allowedCallers) change(key string, replacement *caller) error {
 	if err != nil {
 		return err
 	}
-	if l.invalid {
-		old, readErr := os.Open(l.path)
+	_, statErr := os.Lstat(l.legacy)
+	invalidFile := l.invalid && l.legacy != "" && statErr == nil
+	if invalidFile {
+		old, readErr := os.Open(l.legacy)
 		if readErr != nil {
 			return errors.New("Cannot preserve the old caller list. Check storage permissions.")
 		}
 		defer old.Close()
-		backup, createErr := os.CreateTemp(filepath.Dir(l.path), filepath.Base(l.path)+"-invalid-*")
+		backup, createErr := os.CreateTemp(filepath.Dir(l.legacy), filepath.Base(l.legacy)+"-invalid-*")
 		if createErr != nil {
 			return errors.New("Could not back up the old caller list.")
 		}
@@ -154,8 +242,12 @@ func (l *allowedCallers) change(key string, replacement *caller) error {
 			return errors.New("Could not back up the old caller list.")
 		}
 	}
-	if err = saveAdminFile(l.path, rows); err != nil {
-		return errors.New("Could not save the caller list. Check storage permissions.")
+	if err = l.store(context.Background(), uniqueCallers(index)); err != nil {
+		return errors.New("Could not save the caller list.")
+	}
+	if invalidFile {
+		// The invalid file was copied aside above; the database now holds the list.
+		_ = os.Remove(l.legacy)
 	}
 	l.entries = index
 	l.invalid = false

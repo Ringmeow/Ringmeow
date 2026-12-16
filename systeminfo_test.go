@@ -68,7 +68,10 @@ func TestMachinePowerRequiresExactWord(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	callers := &allowedCallers{path: filepath.Join(dir, "allowlist.json"), blocked: &allowedCallers{path: filepath.Join(dir, "blocklist.json")}}
+	callers, err := openCallerLists(t.Context(), db, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	registry := &registrar{user: "6001"}
 	handler := (&pairing{}).dashboardHandler(passwords, callers, registry, nil, dashboardConnection{localAdmin: true, mode: "both"})
 	const base = "https://192.168.1.80:8443"

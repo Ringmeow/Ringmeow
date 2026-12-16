@@ -75,7 +75,10 @@ func testAdminAccess(t *testing.T, mode string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	callers := &allowedCallers{path: filepath.Join(directory, "allowlist.json"), blocked: &allowedCallers{path: filepath.Join(directory, "blocklist.json")}}
+	callers, err := openCallerLists(t.Context(), db, directory)
+	if err != nil {
+		t.Fatal(err)
+	}
 	registry := &registrar{user: "6001", bindingExpiry: time.Now().Add(time.Minute)}
 	requireCert := mode == "https-mtls"
 	var loginElapsed atomic.Int64
@@ -264,8 +267,8 @@ func testAdminAccess(t *testing.T, mode string) {
 	post("/callers", url.Values{"token": {"invalid"}, "action": {"save"}, "phone": {"+447700900100"}}, 403)
 	post("/callers", url.Values{"action": {"save"}, "phone": {"+447700900100"}}, 303)
 	post("/callers", url.Values{"action": {"save"}, "key": {"447700900100@s.whatsapp.net"}, "phone": {"+447700900100"}, "username": {"Zoë O’Connor-Smith"}}, 303)
-	entries, err := loadAllowList(callers.path)
-	if err != nil || entries["447700900100@s.whatsapp.net"].Username != "Zoë O’Connor-Smith" {
+	saved, err := openCallerList(t.Context(), db, "allow", callers.legacy)
+	if err != nil || saved.entries["447700900100@s.whatsapp.net"].Username != "Zoë O’Connor-Smith" {
 		t.Fatalf("caller update did not persist: %v", err)
 	}
 	page = get("/", 200)
@@ -289,7 +292,7 @@ func testAdminAccess(t *testing.T, mode string) {
 	post("/login", url.Values{"password": {nextAdmin}}, 303)
 	get("/", 200)
 
-	if err := os.WriteFile(callers.path, []byte("[invalid"), 0600); err != nil {
+	if err := os.WriteFile(callers.legacy, []byte("[invalid"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	post("/restart", url.Values{}, 400)
@@ -298,7 +301,7 @@ func testAdminAccess(t *testing.T, mode string) {
 		t.Fatal("invalid caller list triggered restart")
 	default:
 	}
-	if err := os.WriteFile(callers.path, []byte("[]"), 0600); err != nil {
+	if err := os.WriteFile(callers.legacy, []byte("[]"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	qrContext, cancelQR := context.WithCancel(t.Context())
