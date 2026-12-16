@@ -837,6 +837,15 @@ jobs:
           (cd dist && printf '%s  Ringmeow.deb\n' "$(cat Ringmeow.deb.sha256)" | sha256sum -c -)
           tag="v$(dpkg-deb -f dist/Ringmeow.deb Version)"
           cat > release-notes.md <<'NOTES'
+          ### Fixes
+
+          - The quick check's **WhatsApp accounts** link on the About page now opens the accounts page.
+          - Docker: an old `allowlist.json` or `blocklist.json` left in a folder Ringmeow cannot change could undo callers you had blocked or removed in the Dashboard after a restart. Ringmeow now reads these files **only once, to start a list**. Once your lists are saved, a file placed in the settings folder is no longer read; change your lists in the Dashboard instead. If a file is there, the Dashboard says so and you can delete it. A backup restore also finishes now if such a file cannot be deleted.
+          - Docker upgrades from WhatsSIP: the README now says to stop and remove the old `whatssip` container before starting Ringmeow.
+          - SECURITY.md lists an email address for security reports, alongside GitHub's private reporting.
+
+          Debian and Raspberry Pi installations are not affected by the caller list issue.
+
           ### Ringmeow™
 
           Ringmeow is now a trade mark. **Ringmeow™** appears on the sign-in page, the **About** page and the setup script. Nothing else changes.
