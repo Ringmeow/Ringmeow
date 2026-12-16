@@ -93,6 +93,7 @@
       <section class="notice whats-new" role="status" aria-labelledby="whats-new-title">
         <h2 id="whats-new-title">What's new in version {{.Version}}</h2>
         <p>{{.WhatsNew}}</p>
+        <p><a href="#about">Run the 2-minute quick check</a> to make sure your phones still ring.</p>
         <form action="/whats-new" method="post"><input type="hidden" name="token" value="{{.FormToken}}"><a href="https://github.com/Ringmeow/Ringmeow/releases/tag/v{{.Version}}" target="_blank" rel="noopener noreferrer">Release notes ↗</a><button>Got it</button></form>
       </section>
       {{end}}
@@ -690,6 +691,7 @@
       {{end}}
       {{if .CanScheduleUpdates}}
       {{if .UpdateResult}}<p role="status">{{.UpdateResult}}</p>{{end}}
+      <p class="detail">After any update, run the <a href="#about">2-minute quick check</a> on the About page.</p>
       <details><summary>Upgrade from file</summary>
         <p>Download the file named <strong>Ringmeow-{{.Version}}-to-…tar</strong> from the <a href="https://github.com/Ringmeow/Ringmeow/releases/latest" target="_blank" rel="noopener noreferrer">latest release ↗</a> and select it here. It contains both signed releases so Ringmeow can roll back if the upgrade fails. Updates wait for active calls to finish.</p>
         <form class="add" action="/updates/local" method="post" enctype="multipart/form-data">

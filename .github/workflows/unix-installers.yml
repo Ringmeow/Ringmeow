@@ -839,7 +839,7 @@ jobs:
           cat > release-notes.md <<'NOTES'
           ### A quick check after each update
 
-          **About** now lists three short checks to run after an update, covering what the automatic release tests cannot: press **Ring my phones** and listen for the test tone, take a WhatsApp call with sound both ways, and, if you use outgoing calls, make one.
+          **About** now lists three short checks to run after an update, covering what the automatic release tests cannot: press **Ring my phones** and listen for the test tone, take a WhatsApp call with sound both ways, and, if you use outgoing calls, make one. The **What's new** note after each update and **Software updates** link straight to it.
 
           ### Caller lists are now encrypted
 

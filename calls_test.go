@@ -119,6 +119,7 @@ func TestOverviewShowsCallsBackupAndWhatsNew(t *testing.T) {
 	html := buf.String()
 	for _, part := range []string{
 		`<h2 id="whats-new-title">What's new in version 0.1.84-1</h2>`,
+		`<a href="#about">Run the 2-minute quick check</a>`,
 		`<form action="/whats-new" method="post"><input type="hidden" name="token" value="tok"><a href="https://github.com/Ringmeow/Ringmeow/releases/tag/v0.1.84-1"`,
 		`You have not downloaded a backup yet.`,
 		`<a href="#backup">Back up now`,
