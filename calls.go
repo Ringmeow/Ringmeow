@@ -104,6 +104,7 @@ const backupReminderAge = 90 * 24 * time.Hour
 // an entry get a plain "updated" note with a link to the release notes.
 func whatsNew(version string) string {
 	notes := map[string]string{
+		"1.0.3":  "Ringmeow is now a trade mark: you will see Ringmeow™ on the sign-in page, the About page and the setup script.",
 		"1.0.2":  "The About page now has a two-minute quick check to run after each update: ring your phones, take a WhatsApp call and make one.",
 		"1.0.1":  "Your allowed and blocked callers are now kept in the encrypted database with the rest of your settings, instead of in plain files. Nothing else changes.",
 		"1.0.0":  "Welcome to Ringmeow 1.0! Behind the scenes, everything is now called Ringmeow: the package, its service, folders and firewall rules. Your accounts, phones, settings and backups moved across by themselves.",

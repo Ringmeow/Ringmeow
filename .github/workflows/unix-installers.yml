@@ -837,6 +837,10 @@ jobs:
           (cd dist && printf '%s  Ringmeow.deb\n' "$(cat Ringmeow.deb.sha256)" | sha256sum -c -)
           tag="v$(dpkg-deb -f dist/Ringmeow.deb Version)"
           cat > release-notes.md <<'NOTES'
+          ### Ringmeow™
+
+          Ringmeow is now a trade mark. **Ringmeow™** appears on the sign-in page, the **About** page and the setup script. Nothing else changes.
+
           ### A quick check after each update
 
           **About** now lists three short checks to run after an update, covering what the automatic release tests cannot: press **Ring my phones** and listen for the test tone, take a WhatsApp call with sound both ways, and, if you use outgoing calls, make one. The **What's new** note after each update and **Software updates** link straight to it.
