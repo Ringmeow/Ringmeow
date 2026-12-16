@@ -267,7 +267,7 @@ func testAdminAccess(t *testing.T, mode string) {
 	post("/callers", url.Values{"token": {"invalid"}, "action": {"save"}, "phone": {"+447700900100"}}, 403)
 	post("/callers", url.Values{"action": {"save"}, "phone": {"+447700900100"}}, 303)
 	post("/callers", url.Values{"action": {"save"}, "key": {"447700900100@s.whatsapp.net"}, "phone": {"+447700900100"}, "username": {"Zoë O’Connor-Smith"}}, 303)
-	saved, err := openCallerList(t.Context(), db, "allow", callers.legacy)
+	saved, err := openCallerList(t.Context(), db, "allow", callers.legacy, false)
 	if err != nil || saved.entries["447700900100@s.whatsapp.net"].Username != "Zoë O’Connor-Smith" {
 		t.Fatalf("caller update did not persist: %v", err)
 	}
