@@ -208,8 +208,7 @@
     </section>
     <section class="panel settings-view" id="callers" data-dashboard-view="callers" data-title="Call forwarding" data-description="Choose who can ring your phones.">
       <div class="section-head"><div><h2>Call forwarding</h2><p>The global block list takes priority for every account. Individual account rules can be set under WhatsApp accounts. For group calls, rules apply to the person who starts the call.</p></div></div>
-      {{if .CallerFileKept}}<p class="notice" role="status">Ringmeow has already used the <code>allowlist.json</code> or <code>blocklist.json</code> file in the settings folder but could not delete it. It will not read it again: make changes here, and delete the file to remove the plain copy of the numbers.</p>{{end}}
-      {{if .CallerFileIgnored}}<p class="notice error" role="alert">A new <code>allowlist.json</code> or <code>blocklist.json</code> file is in the settings folder, but Ringmeow could not delete it, so it was not used. The lists below are the ones in use. To use the file, make the folder writable and restart.</p>{{end}}
+      {{if .CallerFileIgnored}}<p class="notice" role="status">There is an <code>allowlist.json</code> or <code>blocklist.json</code> file in the settings folder. Ringmeow reads these files only once, to start a list, so changes to the file are not used. Make changes here, and delete the file to remove the plain copy of the numbers.</p>{{end}}
       <form action="/call-policy" method="post" class="add">
         <input type="hidden" name="token" value="{{.FormToken}}">
         <fieldset><legend>Which voice calls should ring?</legend>

@@ -120,7 +120,6 @@ type dashboardView struct {
 	HTTPAddress           string
 	ExpectedSecondaryPort int
 	AllowListWarning      bool
-	CallerFileKept        bool
 	CallerFileIgnored     bool
 	Status                liveStatus
 	Callers               []caller
@@ -330,7 +329,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 	}
 	renderDashboard := func(w http.ResponseWriter, r *http.Request, status int, message string, passwordChanged bool, updateTag string, nextAddress ...string) {
 		rows, overview := listStatus()
-		view := dashboardView{Version: appVersion, Accounts: rows, CanAddAccount: accounts != nil, FormToken: formToken, CanRestart: p.restart != nil, AllowListWarning: callers.invalidFile(), CallerFileKept: callers.fileKept() || callers.blocked.fileKept(), CallerFileIgnored: callers.fileIgnored() || callers.blocked.fileIgnored(), Status: overview, Callers: callers.list(), Message: message, Failed: status >= 400, PasswordChanged: passwordChanged, ShowPasswords: r.URL.Path == "/password"}
+		view := dashboardView{Version: appVersion, Accounts: rows, CanAddAccount: accounts != nil, FormToken: formToken, CanRestart: p.restart != nil, AllowListWarning: callers.invalidFile(), CallerFileIgnored: callers.fileIgnored() || callers.blocked.fileIgnored(), Status: overview, Callers: callers.list(), Message: message, Failed: status >= 400, PasswordChanged: passwordChanged, ShowPasswords: r.URL.Path == "/password"}
 		view.InitialView = dashboardSection(r.URL.Path, r.PostForm.Get("id"))
 		saved := passwords.snapshot()
 		view.RecentCalls = recentCallRows(saved.RecentCalls, rows, time.Local)

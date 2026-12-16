@@ -267,7 +267,7 @@ func testAdminAccess(t *testing.T, mode string) {
 	post("/callers", url.Values{"token": {"invalid"}, "action": {"save"}, "phone": {"+447700900100"}}, 403)
 	post("/callers", url.Values{"action": {"save"}, "phone": {"+447700900100"}}, 303)
 	post("/callers", url.Values{"action": {"save"}, "key": {"447700900100@s.whatsapp.net"}, "phone": {"+447700900100"}, "username": {"Zoë O’Connor-Smith"}}, 303)
-	saved, err := openCallerList(t.Context(), db, "allow", callers.legacy, false)
+	saved, err := openCallerList(t.Context(), db, "allow", callers.legacy)
 	if err != nil || saved.entries["447700900100@s.whatsapp.net"].Username != "Zoë O’Connor-Smith" {
 		t.Fatalf("caller update did not persist: %v", err)
 	}
@@ -292,6 +292,11 @@ func testAdminAccess(t *testing.T, mode string) {
 	post("/login", url.Values{"password": {nextAdmin}}, 303)
 	get("/", 200)
 
+	// An invalid file blocks a restart only while no allow list is saved:
+	// once one is, a file is never read (see TestCallerFileIsReadOnlyOnce).
+	if _, err := db.Exec("DELETE FROM ringmeow_caller_lists WHERE name = 'allow'"); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(callers.legacy, []byte("[invalid"), 0600); err != nil {
 		t.Fatal(err)
 	}
