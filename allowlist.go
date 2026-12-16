@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -78,6 +80,11 @@ func indexCallers(configured []caller) (map[string]caller, error) {
 // administrator) is imported and then deleted.
 const callerListsTable = `CREATE TABLE IF NOT EXISTS ringmeow_caller_lists (name TEXT PRIMARY KEY CHECK(name IN ('allow', 'block')), value BLOB NOT NULL)`
 
+// A plain file that cannot be deleted (a read-only folder) is remembered by
+// its SHA-256, so it is imported only when its content changes and does not
+// undo Dashboard changes at every start.
+const callerListImportsTable = `CREATE TABLE IF NOT EXISTS ringmeow_caller_list_imports (name TEXT PRIMARY KEY CHECK(name IN ('allow', 'block')), sha256 TEXT NOT NULL)`
+
 type allowedCallers struct {
 	blocked *allowedCallers
 	invalid bool
@@ -89,8 +96,10 @@ type allowedCallers struct {
 }
 
 func openCallerLists(ctx context.Context, db *sql.DB, config string) (*allowedCallers, error) {
-	if _, err := db.ExecContext(ctx, callerListsTable); err != nil {
-		return nil, err
+	for _, table := range []string{callerListsTable, callerListImportsTable} {
+		if _, err := db.ExecContext(ctx, table); err != nil {
+			return nil, err
+		}
 	}
 	allow, err := openCallerList(ctx, db, "allow", filepath.Join(config, "allowlist.json"))
 	if err != nil {
@@ -111,12 +120,31 @@ func openCallerList(ctx context.Context, db *sql.DB, name, legacy string) (*allo
 		l.invalid = true
 		return l, nil
 	} else {
-		if err := l.store(ctx, uniqueCallers(imported)); err != nil {
-			return nil, err
+		digest, digestErr := fileDigest(legacy)
+		var seen string
+		if digestErr == nil {
+			err = db.QueryRowContext(ctx, "SELECT sha256 FROM ringmeow_caller_list_imports WHERE name = ?", name).Scan(&seen)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return nil, err
+			}
 		}
-		if err := os.Remove(legacy); err != nil {
-			// A read-only mount: the file is imported again at each start.
-			log.Printf("Imported %s into the encrypted database but could not delete it.", filepath.Base(legacy))
+		if digestErr == nil && seen == digest {
+			// Already imported; the Dashboard holds any later changes.
+			log.Printf("Ignored %s: it was imported before and has not changed.", filepath.Base(legacy))
+		} else {
+			if err := l.store(ctx, uniqueCallers(imported)); err != nil {
+				return nil, err
+			}
+			if err := removeLegacyFile(legacy); err == nil {
+				_, _ = db.ExecContext(ctx, "DELETE FROM ringmeow_caller_list_imports WHERE name = ?", name)
+			} else {
+				log.Printf("Imported %s into the encrypted database but could not delete it. It is read again only if it changes.", filepath.Base(legacy))
+				if digestErr == nil {
+					if _, err := db.ExecContext(ctx, "INSERT INTO ringmeow_caller_list_imports (name, sha256) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET sha256 = excluded.sha256", name, digest); err != nil {
+						return nil, err
+					}
+				}
+			}
 		}
 	}
 	var blob []byte
@@ -136,6 +164,22 @@ func openCallerList(ctx context.Context, db *sql.DB, name, legacy string) (*allo
 		l.entries, l.invalid = map[string]caller{}, true
 	}
 	return l, nil
+}
+
+// removeLegacyFile is replaced in tests to simulate a read-only folder.
+var removeLegacyFile = os.Remove
+
+func fileDigest(path string) (string, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	hash := sha256.New()
+	if _, err := io.Copy(hash, io.LimitReader(file, 65537)); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(hash.Sum(nil)), nil
 }
 
 func (l *allowedCallers) store(ctx context.Context, rows []caller) error {

@@ -83,6 +83,41 @@ func TestCallerFilesMoveIntoTheEncryptedDatabase(t *testing.T) {
 	}
 }
 
+func TestUndeletableCallerFileDoesNotUndoDashboardChanges(t *testing.T) {
+	root := t.TempDir()
+	db, err := openSessionDB(filepath.Join(root, "session.db"), strings.Repeat("1234", 16))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	removeLegacyFile = func(string) error { return os.ErrPermission }
+	t.Cleanup(func() { removeLegacyFile = os.Remove })
+	blockFile := filepath.Join(root, "blocklist.json")
+	if err := os.WriteFile(blockFile, []byte(`[{"phone":"+447700900101"}]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lists, err := openCallerLists(t.Context(), db, root)
+	if err != nil || len(lists.blocked.entries) != 1 {
+		t.Fatalf("first import: %v", err)
+	}
+	// A caller blocked in the Dashboard stays blocked after a restart.
+	if err := lists.blocked.change("", &caller{Phone: "+447700900102"}); err != nil {
+		t.Fatal(err)
+	}
+	again, err := openCallerLists(t.Context(), db, root)
+	if err != nil || len(again.blocked.entries) != 2 {
+		t.Fatalf("Dashboard block lost after restart: %d entries, %v", len(again.blocked.entries), err)
+	}
+	// Changing the file still replaces the list, as documented.
+	if err := os.WriteFile(blockFile, []byte(`[]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	again, err = openCallerLists(t.Context(), db, root)
+	if err != nil || len(again.blocked.entries) != 0 {
+		t.Fatalf("changed file not imported: %d entries, %v", len(again.blocked.entries), err)
+	}
+}
+
 func TestInvalidCallerFileBlocksUntilCorrected(t *testing.T) {
 	root := t.TempDir()
 	db, err := openSessionDB(filepath.Join(root, "session.db"), strings.Repeat("1234", 16))
