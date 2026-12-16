@@ -1,70 +1,7 @@
 #!/bin/sh
 set -eu
 
-# When an update that replaced the old "whatssip" package is rolled back, the
-# updater removes this package and reinstalls the old one. Put the names back
-# first, so the old package finds its account, settings and lock. The updater
-# then restores /var/lib/whatssip and /etc/whatssip from its own copy.
-move_back_to_whatssip() {
-  data=/var/lib/ringmeow
-  old_data=/var/lib/whatssip
-  if getent -s files passwd ringmeow >/dev/null && ! getent passwd whatssip >/dev/null &&
-     ! getent group whatssip >/dev/null; then
-    owner_record=no
-    if [ -f /var/lib/ringmeow-service-owner ] && [ ! -L /var/lib/ringmeow-service-owner ] &&
-       [ "$(cat /var/lib/ringmeow-service-owner)" = "$(getent -s files passwd ringmeow)" ]; then
-      owner_record=yes
-    fi
-    usermod -l whatssip -d "$old_data" ringmeow
-    if getent -s files group ringmeow >/dev/null; then
-      groupmod -n whatssip ringmeow
-    fi
-    if [ "$owner_record" = yes ]; then
-      getent -s files passwd whatssip > /var/lib/whatssip-service-owner
-      rm -f -- /var/lib/ringmeow-service-owner
-    fi
-  fi
-  if [ -d "$data" ] && [ ! -L "$data" ] && [ ! -e "$old_data" ] && [ ! -L "$old_data" ]; then
-    mv -T -- "$data" "$old_data"
-  fi
-
-  settings=/var/lib/ringmeow-update-settings
-  old_settings=/var/lib/whatssip-update-settings
-  if [ -L "$old_settings" ]; then
-    rm -f -- "$old_settings"
-  fi
-  if [ -d "$settings" ] && [ ! -L "$settings" ] && [ ! -e "$old_settings" ]; then
-    mv -T -- "$settings" "$old_settings"
-  fi
-
-  lock=/var/lib/ringmeow-call.lock
-  if [ -f "$lock" ] && [ ! -L "$lock" ]; then
-    if [ ! -e /var/lib/whatssip-call.lock ] && [ ! -L /var/lib/whatssip-call.lock ]; then
-      ln -- "$lock" /var/lib/whatssip-call.lock
-    fi
-    rm -f -- "$lock"
-  fi
-
-  jail=/etc/fail2ban/jail.d/ringmeow-dashboard.local
-  old_jail=/etc/fail2ban/jail.d/whatssip-dashboard.local
-  if [ -f "$jail" ] && [ ! -L "$jail" ] && grep -qx '# Managed by WhatsSIP Setup' "$jail" &&
-     [ ! -e "$old_jail" ] && [ ! -L "$old_jail" ]; then
-    temporary=$(mktemp /etc/fail2ban/jail.d/.whatssip-dashboard.XXXXXX)
-    sed 's/^\[ringmeow-dashboard\]$/[whatssip-dashboard]/' "$jail" > "$temporary"
-    chmod 0644 "$temporary"
-    mv -T -- "$temporary" "$old_jail"
-    rm -f -- "$jail"
-  fi
-}
-
 umask 077
-if [ "$1" = remove ]; then
-  if { [ "${RINGMEOW_UPDATER:-}" = 1 ] || [ "${WHATSSIP_UPDATER:-}" = 1 ]; } &&
-     [ -n "$(dpkg-query -W -f='${Version}' whatssip 2>/dev/null || true)" ]; then
-    move_back_to_whatssip
-  fi
-  exit 0
-fi
 [ "$1" = purge ] || exit 0
 
 data=/var/lib/ringmeow

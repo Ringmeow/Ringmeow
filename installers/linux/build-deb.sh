@@ -77,8 +77,6 @@ rm "$stage/modules"
 
 cat > "$stage/DEBIAN/control" <<CONTROL
 Package: ringmeow
-Conflicts: whatssip, whatssip-personal
-Replaces: whatssip, whatssip-personal
 Version: $version
 Architecture: $arch
 Maintainer: Ringmeow maintainers
@@ -86,7 +84,7 @@ Depends: adduser, ca-certificates, curl, init-system-helpers, libssl3 | libssl3t
 Suggests: ufw
 Section: net
 Priority: optional
-Description: Ringmeow (formerly WhatsSIP)
+Description: Ringmeow
  Runs a local dashboard and bridges incoming WhatsApp voice calls to SIP devices.
 CONTROL
 mkdir -p "$output"

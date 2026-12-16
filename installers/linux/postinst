@@ -1,102 +1,34 @@
 #!/bin/sh
 set -eu
 
-# Ringmeow was called WhatsSIP. Move an installation of the old "whatssip"
-# package across to the new names. Every step checks what is already done,
-# so running this again after an interruption finishes the job. The account
-# keeps its user and group numbers, so every file keeps its owner. The
-# updater that installed this package kept a copy of /var/lib/whatssip and
-# /etc/whatssip, and the postrm script moves everything back if it rolls back.
-migrate_from_whatssip() {
-  old_data=/var/lib/whatssip
-  data=/var/lib/ringmeow
-  if [ -L "$old_data" ] || [ -L "$data" ]; then
-    printf '%s\n' 'Refusing to move Ringmeow data through a symbolic link.' >&2
-    exit 1
+# one-time move: begin
+# Installations from before 1.0.5 used the product's earlier name for a few
+# leftovers. Give them the current names once. Remove this block when every
+# installation has run 1.0.5.
+tidy_earlier_name() {
+  old=whatssip
+  for marker in '# Managed by WhatsSIP Setup' '// Managed by WhatsSIP Setup'; do
+    for file in /etc/fail2ban/jail.d/ringmeow-dashboard.local /etc/apt/apt.conf.d/99ringmeow-reboot; do
+      if [ -f "$file" ] && [ ! -L "$file" ] && grep -qx "$marker" "$file"; then
+        temporary=$(mktemp "$(dirname "$file")/.ringmeow-marker.XXXXXX")
+        sed "s|^$marker\$|$(printf '%s' "$marker" | sed 's/WhatsSIP/Ringmeow/')|" "$file" > "$temporary"
+        chmod 0644 "$temporary"
+        mv -T -- "$temporary" "$file"
+      fi
+    done
+  done
+  if [ -L "/var/lib/$old-update-settings" ]; then
+    rm -f -- "/var/lib/$old-update-settings"
   fi
-  # Nothing to do unless the old data folder is still there. It moves last,
-  # so an interrupted move is finished by running this again.
-  [ -d "$old_data" ] || return 0
-  if [ -e "$data" ]; then
-    printf 'Both %s and %s exist. Move one of them aside, then install Ringmeow again.\n' "$old_data" "$data" >&2
-    exit 1
+  if [ -f "/var/lib/$old-call.lock" ] && [ ! -L "/var/lib/$old-call.lock" ] && [ "/var/lib/$old-call.lock" -ef /var/lib/ringmeow-call.lock ]; then
+    rm -f -- "/var/lib/$old-call.lock"
   fi
-
-  # Settings: keep every value, under its new RINGMEOW_ name.
-  old_conf=/etc/whatssip/whatssip.conf
-  if [ -f "$old_conf" ] && [ ! -L "$old_conf" ]; then
-    temporary=$(mktemp /etc/ringmeow/.ringmeow.conf.XXXXXX)
-    sed 's/^WHATSSIP_/RINGMEOW_/' "$old_conf" > "$temporary"
-    chmod 0644 "$temporary"
-    mv -T -- "$temporary" /etc/ringmeow/ringmeow.conf
-  fi
-  if [ -f /etc/whatssip/automatic-updates ] && [ ! -L /etc/whatssip/automatic-updates ]; then
-    mv -T -- /etc/whatssip/automatic-updates /etc/ringmeow/automatic-updates
-  fi
-
-  # Update settings. The old name stays as a link until the new updater
-  # has finished with the old one.
-  old_settings=/var/lib/whatssip-update-settings
-  settings=/var/lib/ringmeow-update-settings
-  if [ -d "$old_settings" ] && [ ! -L "$old_settings" ] && [ ! -e "$settings" ] && [ ! -L "$settings" ]; then
-    mv -T -- "$old_settings" "$settings"
-  fi
-  if [ ! -e "$old_settings" ] && [ ! -L "$old_settings" ] && [ -d "$settings" ] && [ ! -L "$settings" ]; then
-    ln -s ringmeow-update-settings "$old_settings"
-  fi
-
-  # The call lock: one file under both names, so a call in progress and the
-  # running updater, whichever name they use, still exclude each other.
-  old_lock=/var/lib/whatssip-call.lock
-  if [ -f "$old_lock" ] && [ ! -L "$old_lock" ] && [ ! -e /var/lib/ringmeow-call.lock ] && [ ! -L /var/lib/ringmeow-call.lock ]; then
-    ln -- "$old_lock" /var/lib/ringmeow-call.lock
-  fi
-
-  # The Dashboard sign-in jail, if Setup added one.
-  old_jail=/etc/fail2ban/jail.d/whatssip-dashboard.local
-  jail=/etc/fail2ban/jail.d/ringmeow-dashboard.local
-  if [ -f "$old_jail" ] && [ ! -L "$old_jail" ] && grep -qx '# Managed by WhatsSIP Setup' "$old_jail" &&
-     [ ! -e "$jail" ] && [ ! -L "$jail" ]; then
-    temporary=$(mktemp /etc/fail2ban/jail.d/.ringmeow-dashboard.XXXXXX)
-    sed 's/^\[whatssip-dashboard\]$/[ringmeow-dashboard]/' "$old_jail" > "$temporary"
-    chmod 0644 "$temporary"
-    mv -T -- "$temporary" "$jail"
-    rm -f -- "$old_jail"
-    if command -v fail2ban-client >/dev/null 2>&1 && [ -d /run/systemd/system ] &&
-       systemctl is-active --quiet fail2ban.service; then
-      fail2ban-client reload >/dev/null 2>&1 ||
-        printf '%s\n' 'Fail2Ban could not reload. Check it with: sudo fail2ban-client status ringmeow-dashboard' >&2
-    fi
-  fi
-
-  # The service account and its private group keep their numbers.
-  if getent -s files passwd whatssip >/dev/null; then
-    if getent passwd ringmeow >/dev/null || getent group ringmeow >/dev/null; then
-      printf '%s\n' 'Both whatssip and ringmeow accounts exist. Remove the unused one, then install Ringmeow again.' >&2
-      exit 1
-    fi
-    owner_record=no
-    if [ -f /var/lib/whatssip-service-owner ] && [ ! -L /var/lib/whatssip-service-owner ] &&
-       [ "$(cat /var/lib/whatssip-service-owner)" = "$(getent -s files passwd whatssip)" ]; then
-      owner_record=yes
-    fi
-    usermod -l ringmeow -d "$data" whatssip
-    if getent -s files group whatssip >/dev/null; then
-      groupmod -n ringmeow whatssip
-    fi
-    if [ "$owner_record" = yes ]; then
-      getent -s files passwd ringmeow > /var/lib/ringmeow-service-owner
-      rm -f -- /var/lib/whatssip-service-owner
-    fi
-  fi
-
-  mv -T -- "$old_data" "$data"
-  printf '%s\n' 'Moved the WhatsSIP installation across to the Ringmeow names.'
 }
+# one-time move: end
 
 if [ "$1" = configure ]; then
   umask 077
-  migrate_from_whatssip
+  tidy_earlier_name
   data=/var/lib/ringmeow
   if ! getent passwd ringmeow >/dev/null; then
     install -d -m 0700 "$data"

@@ -102,9 +102,6 @@ func TestWhatsNewNote(t *testing.T) {
 	if note := whatsNew("0.1.86-1"); !strings.Contains(note, "new logo") {
 		t.Fatalf("0.1.86 note: %q", note)
 	}
-	if note := whatsNew("0.1.85-1"); !strings.Contains(note, "now called Ringmeow") {
-		t.Fatalf("0.1.85 note: %q", note)
-	}
 	if note := whatsNew("9.9.9-1"); note != "Ringmeow was updated to version 9.9.9-1." {
 		t.Fatalf("fallback note: %q", note)
 	}

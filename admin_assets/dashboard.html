@@ -89,6 +89,7 @@
       <a href="#pairing">Check WhatsApp accounts <span aria-hidden="true">›</span></a>
     </div>
     <div id="dashboard-overview" data-dashboard-view="overview" data-title="Ringmeow dashboard" data-description="Everything you need to manage your WhatsApp calls.">
+      {{if .StaleSIPLogins}}<p class="notice" role="alert"><strong>Enter your SIP passwords again.</strong> This version stores SIP passwords in a new way, so phones that log in as{{range $i, $u := .StaleSIPLogins}}{{if $i}},{{end}} <strong>{{$u}}</strong>{{end}} cannot log in until you enter the same password again: the shared line under <a href="#passwords">Passwords → SIP credentials</a>, a WhatsApp account's own login under its <strong>SIP settings</strong>. Your phones keep the same password.</p>{{end}}
       {{if .WhatsNew}}
       <section class="notice whats-new" role="status" aria-labelledby="whats-new-title">
         <h2 id="whats-new-title">What's new in version {{.Version}}</h2>
@@ -425,6 +426,7 @@
     {{if .SIPAddress}}
     <details class="panel settings-view" id="sip-setup" data-dashboard-view="sip-setup" data-title="Phones" data-description="Connect a desk phone, FRITZ!Box, PBX or phone app (SIP).">
       <summary class="password-summary"><h2>Phones</h2></summary>
+      {{if .StaleSIPLogins}}<p class="notice" role="alert"><strong>Enter your SIP passwords again.</strong> This version stores SIP passwords in a new way, so phones that log in as{{range $i, $u := .StaleSIPLogins}}{{if $i}},{{end}} <strong>{{$u}}</strong>{{end}} cannot log in until you enter the same password again: the shared line under <a href="#passwords">Passwords → SIP credentials</a>, a WhatsApp account's own login under its <strong>SIP settings</strong>. Your phones keep the same password.</p>{{end}}
       {{if .CanScheduleUpdates}}
       <div id="sip-walkthrough" hidden>
         <h2>1. Choose which phones may connect</h2>

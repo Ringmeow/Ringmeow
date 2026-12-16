@@ -13,9 +13,7 @@ RUNTIME = "/run/ringmeow/connection.json"
 DASHBOARD_TAG = "Ringmeow (Dashboard)"
 SIP_TAG = "Ringmeow (SIP)"
 RTP_TAG = "Ringmeow (RTP media)"
-# Rules added under the old WhatsSIP name are replaced by the Ringmeow ones.
-MANAGED_TAGS = {DASHBOARD_TAG, SIP_TAG, RTP_TAG, "WhatsSIP (Dashboard)", "WhatsSIP (SIP)",
-                "WhatsSIP (RTP media)", "WhatsSIP", "WhatsSIP managed"}
+MANAGED_TAGS = {DASHBOARD_TAG, SIP_TAG, RTP_TAG}
 PRIVATE_NETWORKS = tuple(map(ipaddress.IPv4Network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")))
 
 

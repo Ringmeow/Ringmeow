@@ -18,10 +18,8 @@ from contextlib import contextmanager
 from pathlib import Path
 
 REPO = "Ringmeow/Ringmeow"
-# New releases are signed by REPO. The older names stay trusted only for
-# packages released before the move (for example the rollback copy kept by
-# Upgrade from file); downloads always come from REPO.
-RELEASE_SIGNERS = (REPO, "WhatsSIP/WhatsSIP", "JohnWallerUK/WhatsSIP")
+# Releases are built and signed by REPO's release workflow.
+RELEASE_SIGNERS = (REPO,)
 WORKFLOW_PATH = ".github/workflows/unix-installers.yml"
 SOURCE_REF = "refs/heads/main"
 API = f"https://api.github.com/repos/{REPO}"
@@ -30,20 +28,11 @@ SCHEDULE = Path("/var/lib/ringmeow-update-settings/schedule.json")
 MANUAL_UPDATE = Path("/var/lib/ringmeow-update-settings/manual-update.json")
 TRANSACTION = ROOT / "pending"
 CALL_LOCK = Path("/var/lib/ringmeow-call.lock")
-# The updater of the old "whatssip" package kept its state here, and may be
-# the one that installed this package. See finish_rename().
-LEGACY_ROOT = Path("/var/lib/whatssip-updater")
-LEGACY_SETTINGS = Path("/var/lib/whatssip-update-settings")
-LEGACY_CALL_LOCK = Path("/var/lib/whatssip-call.lock")
 MAX_PACKAGE = 100 * 1024 * 1024
 MAX_METADATA = 2 * 1024 * 1024
 FILENAME = "Ringmeow.deb"
 BUNDLE = FILENAME + ".sigstore.json"
-# Ringmeow was called WhatsSIP. The "ringmeow" package replaces "whatssip"
-# (Conflicts/Replaces), signed by the same repository. This updater accepts
-# either name, takes service and data paths from the package it installs or
-# restores, and can roll back across the rename.
-PACKAGES = ("whatssip", "ringmeow")
+PACKAGES = ("ringmeow",)
 VERIFIER_ARCH = {"x86_64": "amd64", "aarch64": "arm64"}.get(os.uname().machine)
 TAG = re.compile(r"^v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9]+)?$")
 
@@ -66,7 +55,7 @@ def package_field(package, field):
 
 
 def installed_package():
-    """Return (name, version) of the one installed Ringmeow (or WhatsSIP) package."""
+    """Return (name, version) of the installed Ringmeow package."""
     found = []
     for name in PACKAGES:
         try:
@@ -93,14 +82,11 @@ def managed_paths(name):
 
 
 def service_uid():
-    """The service account owns the Dashboard's update requests. It is renamed
-    from whatssip to ringmeow, keeping its number."""
-    for name in ("ringmeow", "whatssip"):
-        try:
-            return pwd.getpwnam(name).pw_uid
-        except KeyError:
-            continue
-    raise KeyError("The Ringmeow service account does not exist.")
+    """The service account owns the Dashboard's update requests."""
+    try:
+        return pwd.getpwnam("ringmeow").pw_uid
+    except KeyError:
+        raise KeyError("The Ringmeow service account does not exist.") from None
 
 
 def download_package(release, destination, verifier=None):
@@ -141,12 +127,11 @@ def verify_signature(destination, bundle, verifier=None, offline=False):
             break
 def check_dependencies(package, installed="ringmeow"):
     name = package_field(package, "Package")
-    # Renaming removes the old package in favour of the new one; nothing else
-    # may be installed or removed.
-    allowed = [("Inst", name)] if name == installed else [("Inst", name), ("Remv", installed)]
+    # Only the package itself may be installed; nothing may be removed.
+    allowed = [("Inst", name)]
     plan = run("apt-get", "-s", "--no-download", "--no-remove", "install", str(package), capture=True)
     changes = [tuple(line.split()[:2]) for line in plan.splitlines() if line.startswith(("Inst ", "Remv "))]
-    if sorted(changes) != sorted(allowed) or name not in PACKAGES:
+    if sorted(changes) != sorted(allowed) or name not in PACKAGES or name != installed:
         raise RuntimeError("Offline dependencies unavailable or unexpected package changes")
 
 
@@ -258,16 +243,7 @@ def rollback(transaction=None):
     new = (transaction / "candidate-name").read_text().strip() if (transaction / "candidate-name").exists() else old
     if old not in PACKAGES or new not in PACKAGES:
         raise RuntimeError("Invalid Ringmeow update transaction.")
-    try:
-        run("systemctl", "stop", service_of(new))
-    except subprocess.CalledProcessError:
-        if new == old:
-            raise  # after a failed rename the new service may not exist
-    if new != old:
-        # Undo a rename: the new package conflicts with the old one, so it
-        # must go before the old one can be reinstalled. Removing (not
-        # purging) keeps its data.
-        run("dpkg", "--remove", new, timeout=300)
+    run("systemctl", "stop", service_of(new))
     for path in managed_paths(old):
         saved = transaction / path.parent.name / path.name
         if path.is_symlink():
@@ -404,62 +380,6 @@ def finish_automatic(now, at):
     (ROOT / "automatic-deferred.json").unlink(missing_ok=True)
 
 
-def purge_old_package():
-    """Remove what dpkg kept of the replaced "whatssip" package: its
-    configuration file and its record. Its purge script deletes
-    /var/lib/whatssip, so never run it while that folder exists."""
-    try:
-        state = run("dpkg-query", "-W", "-f=${db:Status-Abbrev}", "whatssip", capture=True)
-    except subprocess.CalledProcessError:
-        return
-    old_data = Path("/var/lib/whatssip")
-    # Only its configuration files are left: "rc", or "ic" after dpkg -i.
-    if state[1:2] == "c" and not old_data.exists() and not old_data.is_symlink():
-        run("dpkg", "--purge", "whatssip", timeout=300)
-
-
-def finish_rename():
-    """Finish the move from the old "whatssip" package. Its updater may be the
-    one that installed this package, and may still be running: it waits for
-    the Ringmeow Dashboard, then deletes its transaction. Once it has
-    finished, roll back a transaction it left unfinished (as it would have
-    done itself), or tidy away what it left behind. Returns False when this
-    run must stop here."""
-    if not LEGACY_ROOT.exists() and not LEGACY_ROOT.is_symlink():
-        return True
-    info = os.lstat(LEGACY_ROOT)
-    # main() runs only as root, so this means owned by root.
-    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) & 0o077:
-        raise RuntimeError("The previous updater directory must be private and owned by root.")
-    with (LEGACY_ROOT / "update.lock").open("a") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            print("The previous updater is still finishing. Trying again later.")
-            return False
-        pending = LEGACY_ROOT / "pending"
-        if pending.exists():
-            with update_call_lock() as idle:
-                if not idle:
-                    print("Ringmeow update recovery deferred while a call is active.")
-                    return False
-                rollback(pending)
-            report("An unfinished update was rolled back.")
-            return False
-        last = LEGACY_ROOT / "last-check"
-        if last.is_file() and not last.is_symlink() and not (ROOT / "last-check").exists():
-            shutil.copyfile(last, ROOT / "last-check")
-        if LEGACY_SETTINGS.is_symlink():
-            LEGACY_SETTINGS.unlink()
-        if LEGACY_CALL_LOCK.is_file() and not LEGACY_CALL_LOCK.is_symlink():
-            LEGACY_CALL_LOCK.unlink()
-        purge_old_package()
-        if LEGACY_ROOT.exists():
-            shutil.rmtree(LEGACY_ROOT)
-    print("Finished moving from WhatsSIP to Ringmeow.")
-    return True
-
-
 def report(message):
     # Never follow a service-owned path when writing status as root.
     try:
@@ -475,7 +395,6 @@ def main():
     # Package scripts see this and leave the running update service alone
     # when dpkg removes or replaces a package on the updater's behalf.
     os.environ["RINGMEOW_UPDATER"] = "1"
-    os.environ["WHATSSIP_UPDATER"] = "1"  # read by the old package's scripts
     if os.geteuid() != 0:
         raise RuntimeError("The Debian update service requires administrator privileges.")
     if not ROOT.is_dir() or ROOT.is_symlink():
@@ -485,8 +404,6 @@ def main():
         raise RuntimeError("The updater directory must be private and owned by root.")
     with (ROOT / "update.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        if not finish_rename():
-            return
         if TRANSACTION.exists():
             with update_call_lock() as idle:
                 if not idle:

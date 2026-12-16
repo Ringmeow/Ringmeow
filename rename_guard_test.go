@@ -1,28 +1,85 @@
 package main
 
 import (
+	"errors"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
 
-// TestStoredNamesNeverChange pins values that existing installations have
-// already stored: renaming the product must not change them. A new backup
-// marker would make every earlier backup unreadable, and a new SIP realm
-// would invalidate every stored SIP password digest.
-func TestStoredNamesNeverChange(t *testing.T) {
-	if backupMagic != "WhatsSIP backup v1\n" {
-		t.Fatalf("backup marker changed to %q", backupMagic)
-	}
-	if sipRealm != "WhatsSIP" {
-		t.Fatalf("SIP realm changed to %q", sipRealm)
-	}
-	code, err := os.ReadFile("backup.go")
+// TestNoNameFromBeforeTheRename keeps the old product name out of the
+// code, scripts and docs. Only the one-time moves for installations from
+// before 1.0.5 may name it, inside a block marked as a one-time move.
+func TestNoNameFromBeforeTheRename(t *testing.T) {
+	old := strings.ToLower("Whats" + "SIP")
+	err := filepath.WalkDir(".", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			if name := entry.Name(); path != "." && (strings.HasPrefix(name, ".") && name != ".github" || name == "private" || name == "node_modules" || name == "__pycache__") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		text, err := outsideOneTimeMoves(strings.ToLower(string(data)))
+		if err != nil {
+			t.Errorf("%s: %v", path, err)
+		}
+		if n := strings.Count(text, old); n > 0 {
+			t.Errorf("%s names the product's old name %d times", path, n)
+		}
+		return nil
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(code), `mac.Write([]byte("WhatsSIP backup installation identity v1"))`) {
-		t.Fatal("the backup installation identity label changed")
+}
+
+// outsideOneTimeMoves returns text without each block that starts with a
+// line marking where a one-time move begins and ends with the line marking
+// where it ends.
+func outsideOneTimeMoves(text string) (string, error) {
+	var kept strings.Builder
+	inside := false
+	for _, line := range strings.SplitAfter(text, "\n") {
+		switch {
+		case strings.Contains(line, "one-time move: "+"begin"):
+			if inside {
+				return "", errors.New("one-time move begins twice")
+			}
+			inside = true
+		case strings.Contains(line, "one-time move: "+"end"):
+			if !inside {
+				return "", errors.New("one-time move ends without a beginning")
+			}
+			inside = false
+		case !inside:
+			kept.WriteString(line)
+		}
+	}
+	if inside {
+		return "", errors.New("one-time move never ends")
+	}
+	return kept.String(), nil
+}
+
+func TestOutsideOneTimeMoves(t *testing.T) {
+	begin, end := "# one-time move: "+"begin\n", "# one-time move: "+"end\n"
+	got, err := outsideOneTimeMoves("a\n" + begin + "old\n" + end + "b\n")
+	if err != nil || got != "a\nb\n" {
+		t.Fatalf("got %q, %v", got, err)
+	}
+	for _, broken := range []string{begin, end, begin + begin} {
+		if _, err := outsideOneTimeMoves(broken); err == nil {
+			t.Errorf("%q was accepted", broken)
+		}
 	}
 }
 
@@ -47,19 +104,5 @@ func TestFail2banMatchesTheLoginFailureLog(t *testing.T) {
 	}
 	if _, err := os.Stat("installers/linux/ringmeow.service"); err != nil {
 		t.Fatal(err)
-	}
-}
-
-// TestSettingsAcceptTheNameUsedBeforeTheRename keeps older settings files and
-// containers working.
-func TestSettingsAcceptTheNameUsedBeforeTheRename(t *testing.T) {
-	t.Setenv("RINGMEOW_SIP_USER", "")
-	t.Setenv("WHATSSIP_SIP_USER", "6002")
-	if got := setting("SIP_USER"); got != "6002" {
-		t.Fatalf("old name: got %q", got)
-	}
-	t.Setenv("RINGMEOW_SIP_USER", "6001")
-	if got := setting("SIP_USER"); got != "6001" {
-		t.Fatalf("new name must win: got %q", got)
 	}
 }

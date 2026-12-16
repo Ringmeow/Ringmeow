@@ -19,6 +19,7 @@ type accountSIP struct {
 	SHA256      string
 	MD5         string
 	Fingerprint [32]byte
+	Realm       string `json:",omitempty"` // realm of SHA256 and MD5
 }
 
 func (v accountSIP) valid() bool {
@@ -135,7 +136,7 @@ func (p *adminPasswords) changeAccountSIP(ctx context.Context, shared *registrar
 		if !keepPassword {
 			var credentials passwordValues
 			credentials.setSIP(username, password)
-			entry = accountSIP{User: username, SHA256: credentials.SIP256, MD5: credentials.SIPMD5, Fingerprint: fingerprint}
+			entry = accountSIP{User: username, SHA256: credentials.SIP256, MD5: credentials.SIPMD5, Fingerprint: fingerprint, Realm: credentials.SIPRealm}
 		}
 		entry.PendingPair = false
 		entry.PeerIP = peerIP

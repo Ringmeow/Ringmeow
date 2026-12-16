@@ -3,17 +3,17 @@ set -eu
 
 # The updater sets this while it installs, replaces or rolls back a package.
 updater=no
-if [ "${RINGMEOW_UPDATER:-}" = 1 ] || [ "${WHATSSIP_UPDATER:-}" = 1 ]; then
+if [ "${RINGMEOW_UPDATER:-}" = 1 ]; then
   updater=yes
 fi
 
 if [ "$1" = remove ]; then
   rm -f -- /run/ringmeow-admin-setup
   jail=/etc/fail2ban/jail.d/ringmeow-dashboard.local
-  # During a rollback the postrm script moves the jail back to its old name.
+  # Keep the jail while the updater replaces or rolls back the package.
   if [ "$updater" = yes ] || [ "${2:-}" = in-favour ]; then
     :
-  elif [ -f "$jail" ] && grep -qx '# Managed by WhatsSIP Setup' "$jail"; then
+  elif [ -f "$jail" ] && grep -qx '# Managed by Ringmeow Setup' "$jail"; then
     if command -v fail2ban-client >/dev/null 2>&1; then
       fail2ban-client stop ringmeow-dashboard >/dev/null 2>&1 || true
     fi

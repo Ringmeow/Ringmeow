@@ -14,17 +14,21 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 )
 
-const sipRealm = "WhatsSIP" // stored SIP digests depend on it: never rename
+// sipRealm is part of every stored SIP password digest. Digests saved with
+// another realm stop matching and their passwords must be entered again.
+const sipRealm = "Ringmeow"
 
 type passwordValues struct {
 	GuidePending          bool                         `json:",omitempty"`
 	AdminSetupPending     bool                         `json:",omitempty"`
 	SIPDevices            *sipDevices                  `json:",omitempty"`
+	SIPRealm              string                       `json:",omitempty"` // realm of SIP256 and SIPMD5
 	DND                   map[string]dndSchedule       `json:",omitempty"`
 	DNDHistory            map[string][]dndHistoryEntry `json:",omitempty"`
 	Ports                 servicePorts
@@ -106,6 +110,24 @@ func (v *passwordValues) setSIP(user, input string) {
 	sum256, sumMD5 := sha256.Sum256(material), md5.Sum(material)
 	v.SIPUser, v.SIPFingerprint = user, sha256.Sum256([]byte(input))
 	v.SIP256, v.SIPMD5 = hex.EncodeToString(sum256[:]), hex.EncodeToString(sumMD5[:])
+	v.SIPRealm = sipRealm
+}
+
+// staleSIPLogins lists the SIP usernames whose saved digest was made with an
+// earlier realm. Their phones cannot log in until the password is entered
+// again in the Dashboard; the phones keep the same password.
+func (v passwordValues) staleSIPLogins() []string {
+	var users []string
+	if v.SIPUser != "" && v.SIP256 != "" && v.SIPRealm != sipRealm {
+		users = append(users, v.SIPUser)
+	}
+	for _, entry := range v.AccountSIP {
+		if entry.User != "" && entry.SHA256 != "" && entry.Realm != sipRealm {
+			users = append(users, entry.User)
+		}
+	}
+	slices.Sort(users)
+	return users
 }
 
 func validNewPassword(value string) bool {
@@ -132,7 +154,8 @@ func (p *adminPasswords) changePassword(current, replacement, confirmation, sipU
 	if replacement == current {
 		return errors.New("The admin and SIP passwords must be distinct.")
 	}
-	if (sip == nil || sipUser == "" || sipUser == next.SIPUser) && sha256.Sum256([]byte(replacement)) == next.SIPFingerprint {
+	// The same SIP password may be entered again to save it with the current realm.
+	if (sip == nil || sipUser == "" || sipUser == next.SIPUser) && sha256.Sum256([]byte(replacement)) == next.SIPFingerprint && (sip == nil || next.SIPRealm == sipRealm) {
 		return errors.New("Choose a new password distinct from the current SIP password.")
 	}
 	for _, route := range next.AccountSIP {
@@ -209,7 +232,7 @@ func (p *adminPasswords) persist(ctx context.Context, values passwordValues) err
 	if err != nil {
 		return err
 	}
-	_, err = p.db.ExecContext(ctx, `INSERT INTO whatssip_credentials (id, value) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET value=excluded.value`, raw)
+	_, err = p.db.ExecContext(ctx, `INSERT INTO ringmeow_credentials (id, value) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET value=excluded.value`, raw)
 	return err
 }
 
@@ -218,12 +241,17 @@ func loadAdminPasswords(ctx context.Context, db *sql.DB, legacyPath, user, admin
 }
 
 func loadAdminPasswordsForSetup(ctx context.Context, db *sql.DB, legacyPath, user, admin, sip string, setup bool) (*adminPasswords, error) {
-	if _, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS whatssip_credentials (id INTEGER PRIMARY KEY CHECK(id=1), value BLOB NOT NULL)`); err != nil {
+	// one-time move: begin
+	if err := renameTable(ctx, db, "whatssip_credentials", "ringmeow_credentials"); err != nil {
+		return nil, err
+	}
+	// one-time move: end
+	if _, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS ringmeow_credentials (id INTEGER PRIMARY KEY CHECK(id=1), value BLOB NOT NULL)`); err != nil {
 		return nil, err
 	}
 	var values passwordValues
 	var encoded []byte
-	err := db.QueryRowContext(ctx, `SELECT value FROM whatssip_credentials WHERE id=1`).Scan(&encoded)
+	err := db.QueryRowContext(ctx, `SELECT value FROM ringmeow_credentials WHERE id=1`).Scan(&encoded)
 	migrate := errors.Is(err, sql.ErrNoRows)
 	if err != nil && !migrate {
 		return nil, err
@@ -354,4 +382,16 @@ func (p *adminPasswords) finishGuide(ctx context.Context) error {
 	}
 	p.values = next
 	return nil
+}
+
+// renameTable gives a table saved under an earlier name its current name, once.
+// One-time move for databases from before 1.0.5: remove once every
+// installation has started 1.0.5.
+func renameTable(ctx context.Context, db *sql.DB, old, current string) error {
+	var count int
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?", old).Scan(&count); err != nil || count == 0 {
+		return err
+	}
+	_, err := db.ExecContext(ctx, "ALTER TABLE "+old+" RENAME TO "+current)
+	return err
 }

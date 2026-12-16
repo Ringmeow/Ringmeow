@@ -134,8 +134,9 @@ type dashboardView struct {
 	SIPDeviceStatuses     []sipDeviceStatus
 	SIPBrowserIP          string
 	SIPLocalOnly          bool
-	SIPHomeMode           bool   // any phone on the home network may log in
-	SIPHomeNetwork        string // the home network, shown in the SIP setup choices
+	StaleSIPLogins        []string // SIP passwords to enter again
+	SIPHomeMode           bool     // any phone on the home network may log in
+	SIPHomeNetwork        string   // the home network, shown in the SIP setup choices
 	AddPhoneAvailable     bool
 	AddPhone              addPhoneStatus
 	SIPPeer               string
@@ -437,6 +438,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 				view.MissingBind = connection.savedDevices.Bind
 			}
 			view.SIPExtension = passwords.snapshot().SIPUser
+			view.StaleSIPLogins = passwords.snapshot().staleSIPLogins()
 			view.SIPDeviceStatuses = passwords.sipDeviceStatuses(registry)
 			view.SIPAddress = registry.listenAddress
 			view.SIPHost, view.SIPListenPort, _ = net.SplitHostPort(registry.listenAddress)
@@ -660,12 +662,6 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 	for _, filename := range []string{"dashboard.css", "dashboard.js", "setup.js", "login-cartoon.webp", "login-christmas.webp", "ringmeow-logo.svg", "ringmeow-icon.svg", "favicon.svg"} {
 		mux.HandleFunc("GET /"+filename, func(w http.ResponseWriter, r *http.Request) {
 			http.ServeFileFS(w, r, assets, filename)
-		})
-	}
-	// Addresses used before the rename to Ringmeow.
-	for old, current := range map[string]string{"whatssip-logo.svg": "ringmeow-logo.svg", "whatssip-icon.svg": "ringmeow-icon.svg"} {
-		mux.HandleFunc("GET /"+old, func(w http.ResponseWriter, r *http.Request) {
-			http.Redirect(w, r, "/"+current, http.StatusMovedPermanently)
 		})
 	}
 	mux.HandleFunc("POST /pair", func(w http.ResponseWriter, r *http.Request) {
@@ -1407,7 +1403,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			return
 		}
 		public := (r.URL.Path == "/login" && (r.Method == http.MethodGet || r.Method == http.MethodPost)) ||
-			((r.URL.Path == "/dashboard.css" || r.URL.Path == "/setup.js" || r.URL.Path == "/login-cartoon.webp" || r.URL.Path == "/login-christmas.webp" || r.URL.Path == "/ringmeow-logo.svg" || r.URL.Path == "/ringmeow-icon.svg" || r.URL.Path == "/whatssip-logo.svg" || r.URL.Path == "/whatssip-icon.svg" || r.URL.Path == "/favicon.svg") && r.Method == http.MethodGet)
+			((r.URL.Path == "/dashboard.css" || r.URL.Path == "/setup.js" || r.URL.Path == "/login-cartoon.webp" || r.URL.Path == "/login-christmas.webp" || r.URL.Path == "/ringmeow-logo.svg" || r.URL.Path == "/ringmeow-icon.svg" || r.URL.Path == "/favicon.svg") && r.Method == http.MethodGet)
 		setupRestore := r.Method == http.MethodPost && r.URL.Path == "/restore" && r.URL.Query().Get("setup") == "restore" &&
 			connection.backup != nil && setupAllowed(r) && passwords.setupPending()
 		if !public && !setupRestore && !sessions.authorized(r, passwords.snapshot().sessionCredential()) {

@@ -124,7 +124,7 @@ jobs:
           test "$(dpkg-deb -f "$package" Architecture)" = all
           test "$(dpkg-deb -f "$package" Version)" = "$version"
           description=$(dpkg-deb -f "$package" Description)
-          if [[ ${description%%$'\n'*} != 'Ringmeow (formerly WhatsSIP)' ]]; then
+          if [[ ${description%%$'\n'*} != 'Ringmeow' ]]; then
             printf 'Unexpected package description: %s\n' "$description" >&2
             exit 1
           fi
@@ -132,7 +132,6 @@ jobs:
           grep -Fq "./usr/share/applications/ringmeow.desktop" /tmp/ringmeow-files
           grep -Fq "./usr/share/icons/hicolor/scalable/apps/ringmeow.svg" /tmp/ringmeow-files
           grep -Fq "./usr/share/metainfo/ringmeow.metainfo.xml" /tmp/ringmeow-files
-          if grep -Fq uk.waller.WhatsSIP /tmp/ringmeow-files; then exit 1; fi
           python3 -m py_compile installers/linux/firewall.py
           python3 .github/scripts/test-debian-updater.py
           python3 .github/scripts/test-power-action.py
@@ -174,7 +173,7 @@ jobs:
               os.close(master)
           PY
           dpkg-deb --raw-extract native/*.deb /tmp/ringmeow-legacy
-          sed -i -e 's/^Package: ringmeow$/Package: whatssip-personal/' -e '/^Conflicts:/d' -e '/^Replaces:/d' -e 's/^Version: .*/Version: 0.1.11-1/' /tmp/ringmeow-legacy/DEBIAN/control
+          sed -i -e 's/^Version: .*/Version: 0.1.11-1/' /tmp/ringmeow-legacy/DEBIAN/control
           dpkg-deb --root-owner-group --build /tmp/ringmeow-legacy /tmp/ringmeow-legacy.deb
           sh install.sh install /tmp/ringmeow-legacy.deb
           printf '\n# Migration check\n' >> /etc/ringmeow/ringmeow.conf
@@ -202,20 +201,18 @@ jobs:
           fi
           sh install.sh install "$(realpath "$package")"
           test "$(dpkg-query -W -f='${db:Status-Status}' ringmeow)" = installed
-          test "$(dpkg-query -W -f='${db:Status-Status}' whatssip-personal 2>/dev/null || true)" != installed
+          test "$(dpkg-query -W -f='${Version}' ringmeow)" = "$(dpkg-deb -f "$package" Version)"
           cmp admin_assets/ringmeow-logo.svg /usr/lib/ringmeow/logo.svg
           cmp admin_assets/ringmeow-icon.svg /usr/share/icons/hicolor/scalable/apps/ringmeow.svg
           test -f /var/lib/ringmeow/migration-check
           test "$(sha256sum /var/lib/ringmeow/secrets/session-key)" = "$key_before"
           grep -Fxq '# Migration check' /etc/ringmeow/ringmeow.conf
-          runuser -u ringmeow -- env WHATSSIP_DEBIAN_SETUP=1 WHATSSIP_DATA_DIR=/var/lib/ringmeow WHATSSIP_BIND=127.0.0.1 WHATSSIP_FRITZ_IP=127.0.0.1 WHATSSIP_SIP_USER=6001 WHATSSIP_SIP_PORT=5060 WHATSSIP_WEB_PORT=8443 WHATSSIP_SIP_MODE=tls WHATSSIP_ADMIN_MODE=http /usr/lib/ringmeow/ringmeow >/tmp/ringmeow.log 2>&1 &
+          runuser -u ringmeow -- env RINGMEOW_DEBIAN_SETUP=1 RINGMEOW_DATA_DIR=/var/lib/ringmeow RINGMEOW_BIND=127.0.0.1 RINGMEOW_FRITZ_IP=127.0.0.1 RINGMEOW_SIP_USER=6001 RINGMEOW_SIP_PORT=5060 RINGMEOW_WEB_PORT=8443 RINGMEOW_SIP_MODE=tls RINGMEOW_ADMIN_MODE=http /usr/lib/ringmeow/ringmeow >/tmp/ringmeow.log 2>&1 &
           service_pid=$!
           curl --retry 12 --retry-connrefused --retry-delay 1 -fsSL http://127.0.0.1:8443/ -o /tmp/ringmeow.html || { cat /tmp/ringmeow.log; exit 1; }
           grep -qi 'create the admin password' /tmp/ringmeow.html
           grep -Fq '© Ringmeow.com' /tmp/ringmeow.html
           curl -fsS http://127.0.0.1:8443/ringmeow-logo.svg | cmp - admin_assets/ringmeow-logo.svg
-          # The old logo address still works for bookmarks and saved pages.
-          curl -fsSL http://127.0.0.1:8443/whatssip-logo.svg | cmp - admin_assets/ringmeow-logo.svg
           python3 - <<'PY'
           from pathlib import Path
           from subprocess import run
@@ -315,17 +312,15 @@ jobs:
           sudo ufw --force enable
           sudo ufw status | grep -F 'Ringmeow (SIP)'
           sudo ufw status | grep -F 'Ringmeow (RTP media)'
-          sudo ufw allow in proto udp from 192.168.50.21 to 192.168.50.10 port 5060 comment 'WhatsSIP managed'
-          sudo ufw allow in proto tcp from 192.168.50.0/24 to 192.168.50.10 port 8443 comment WhatsSIP
-          # Rules saved under the old name are replaced by the Ringmeow ones.
-          sudo ufw allow in proto udp from 192.168.50.22 to 192.168.50.10 port 5060 comment 'WhatsSIP (SIP)'
+          # A managed rule for a device that is no longer listed is removed.
+          sudo ufw allow in proto udp from 192.168.50.22 to 192.168.50.10 port 5060 comment 'Ringmeow (SIP)'
           sudo python3 installers/linux/firewall.py
           status=$(sudo ufw status numbered)
           printf '%s\n' "$status"
           grep -q 'Existing test rule' <<< "$status"
           test "$(grep -c '192\.168\.50\.10 .*# Ringmeow (SIP)$' <<< "$status")" -eq 1
           test "$(grep -c '192\.168\.50\.10 .*# Ringmeow (RTP media)$' <<< "$status")" -eq 2
-          if grep -q '# WhatsSIP' <<< "$status"; then exit 1; fi
+          if grep -q '192\.168\.50\.22 ' <<< "$status"; then exit 1; fi
           if grep -Eq '192\.168\.50\.10 8443/tcp.*# Ringmeow' <<< "$status"; then exit 1; fi
           grep -Eq '8443/tcp +ALLOW IN +Anywhere +# Ringmeow \(Dashboard\)$' <<< "$status"
           sudo sed -i 's/"webPort":8443/"webPort":443/' /run/ringmeow/connection.json
@@ -347,7 +342,7 @@ jobs:
           status=$(sudo ufw status numbered)
           printf '%s\n' "$status"
           grep -q 'Existing test rule' <<< "$status"
-          if grep -Eq '# (WhatsSIP|Ringmeow)' <<< "$status"; then exit 1; fi
+          if grep -q '# Ringmeow' <<< "$status"; then exit 1; fi
 
   linux-systemd:
     needs: linux
@@ -854,7 +849,6 @@ jobs:
 
           - The quick check's **WhatsApp accounts** link on the About page now opens the accounts page.
           - Docker: an old `allowlist.json` or `blocklist.json` left in a folder Ringmeow cannot change could undo callers you had blocked or removed in the Dashboard after a restart. Ringmeow now reads these files **only once, to start a list**. Once your lists are saved, a file placed in the settings folder is no longer read; change your lists in the Dashboard instead. If a file is there, the Dashboard says so and you can delete it. A backup restore also finishes now if such a file cannot be deleted.
-          - Docker upgrades from WhatsSIP: the README now says to stop and remove the old `whatssip` container before starting Ringmeow.
           - SECURITY.md lists an email address for security reports, alongside GitHub's private reporting.
 
           Debian and Raspberry Pi installations are not affected by the caller list issue.
@@ -873,7 +867,7 @@ jobs:
 
           ### Ringmeow 1.0
 
-          This is Ringmeow 1.0, the first full release under the new name. It finishes the move from WhatsSIP: the package, service, folders and firewall rules are now all called Ringmeow, and your installation moves across by itself. Installations on 0.1.87-1 or later update automatically as usual, or straight away with **Install update** in the Dashboard. **Upgrade from file** in older versions cannot make this one move; use automatic updates, **Install update** or the setup script instead.
+          This is Ringmeow 1.0.
 
           One Debian installer for 64-bit Intel and AMD PCs (`amd64`) and 64-bit Raspberry Pi OS (`arm64`).
 
@@ -915,14 +909,6 @@ jobs:
 
           The overview now lists your recent WhatsApp calls and what happened to each one: answered, not answered, caller hung up, blocked, silenced by Do Not Disturb, no phone online or line busy. **Clear** empties the list. Answer a **Ring my phones** test call to hear a short tone, which checks the sound as well as the ringing. The overview reminds you to download a backup if you have none or the last one is more than 90 days old. After **Install update** or **Verify and install**, an **Updating Ringmeow** page follows the update and reloads by itself, and a one-time **What's new** note sums up each upgrade.
 
-          ### WhatsSIP is now Ringmeow
-
-          WhatsSIP has a new name: **Ringmeow**. Say it out loud: *Ring me now*. The Dashboard, sign-in page, e-mails, test calls and the name your phones see now say Ringmeow. Nothing else changes: your WhatsApp accounts, phones, settings, passwords and backups carry on as before, and the Dashboard address stays the same. Behind the scenes, the updater is ready for the later move to the new package name, which will also arrive as a normal signed update. [Read the announcement](https://github.com/Ringmeow/Ringmeow/issues/14).
-
-          ### Ringmeow has moved on GitHub
-
-          The project now lives at https://github.com/Ringmeow/Ringmeow, and releases are signed there. Old links redirect automatically. **If you run 0.1.86-1 or earlier, install this update once by hand**, because older versions only accept updates signed at the old address: download `Ringmeow.deb` from this release and run `sudo apt install ./Ringmeow.deb`, or run the setup script and choose **Install, upgrade or repair**. Your accounts, phones and settings are kept. After that, updates arrive automatically again. The copyright now reads Ringmeow.com.
-
           ### The new Ringmeow logo
 
           Ringmeow now has its own logo: a happy cat answering the phone. It appears on the Dashboard, the sign-in page and the GitHub page, and the browser tab shows a small cat icon instead of the squeezed wide logo. The Linux app menu uses the square icon too. Nothing else changes.
@@ -951,10 +937,6 @@ jobs:
 
           New installations enable outgoing calls and start with the shared line off. Existing settings are preserved. Review **Outgoing WhatsApp calls** and configure either a dedicated account or the shared line. Register an approved SIP phone or PBX, then dial through the Ringmeow line. Select your dialling country to dial full national numbers. International numbers starting with `+` or `00` also work. Calling a WhatsApp number from a desk phone has been confirmed on real hardware.
 
-          ### Everything is now called Ringmeow
-
-          Behind the scenes, the last WhatsSIP names are gone. The Debian package is now `ringmeow`, the service is `ringmeow.service`, settings live in `/etc/ringmeow/ringmeow.conf` with `RINGMEOW_` names, data in `/var/lib/ringmeow`, and firewall rules are labelled Ringmeow. The update moves your existing installation across by itself: your accounts, phones, settings, passwords and backups are kept, and if anything goes wrong it puts everything back as it was. Settings files and Docker setups that still use the `WHATSSIP_` names keep working. If you use the Dashboard Fail2Ban protection, check it afterwards with `sudo fail2ban-client status ringmeow-dashboard`.
-
           ### A fresh new look
 
           The Dashboard and sign-in page now match the Ringmeow website, www.ringmeow.com: navy, teal and sunshine colours on a cream background, comic-style outlines on cards and buttons, and the logo and icons wiggle when you point at them. Everything is still in the same place. Devices set to reduce motion keep the icons still. In December the festive red and gold touches stay.
@@ -982,11 +964,6 @@ jobs:
           Keep Debian open and Windows security enabled. LAN SIP registration and audio, firewall enforcement, unattended startup and recovery remain unverified. See the [README WSL section](https://github.com/Ringmeow/Ringmeow/blob/main/README.md#windows-and-windows-server-using-wsl-2-experimental--still-in-testing) and [setup guide](https://github.com/Ringmeow/Ringmeow/blob/main/docs/SETUP.md).
           NOTES
           test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$GITHUB_SHA"
-          # The latest release page must always show the current addresses.
-          if grep -Eiq 'whatssip\.net|github\.com/(WhatsSIP|JohnWallerUK)/' release-notes.md; then
-            echo 'Release notes contain an old WhatsSIP address. Use the ringmeow.com links.' >&2
-            exit 1
-          fi
           gh release create "$tag" --draft --target "$GITHUB_SHA" --title "Ringmeow ${tag#v}" \
             --notes-file release-notes.md dist/Ringmeow.deb dist/Ringmeow.deb.sha256 dist/Ringmeow.deb.sigstore.json
           gh release download "$tag" -D downloaded

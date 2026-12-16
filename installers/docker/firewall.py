@@ -9,11 +9,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-# Hosts set up before the rename keep their WhatsSIP-named state and settings.
-STATE = next((p for p in (Path("/var/lib/ringmeow-sip-firewall"), Path("/var/lib/whatssip-sip-firewall")) if p.is_dir()),
-             Path("/var/lib/ringmeow-sip-firewall"))
-CONFIG = next((p for p in (Path("/etc/ringmeow-sip-firewall.conf"), Path("/etc/whatssip-sip-firewall.conf")) if p.is_file()),
-              Path("/etc/ringmeow-sip-firewall.conf"))
+STATE = Path("/var/lib/ringmeow-sip-firewall")
+CONFIG = Path("/etc/ringmeow-sip-firewall.conf")
 APP_UID = 10001
 CREDENTIALS = struct.Struct("3i")
 PRIVATE = tuple(ipaddress.IPv4Network(v) for v in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8"))
@@ -66,10 +63,7 @@ def serialise(protocol, port, bind, peers):
 
 def update(protocol, port, bind, peers, check_only=False):
     addresses = ", ".join(map(str, peers))
-    # The table had the WhatsSIP name before the rename; replace it in the same step.
-    rules = f"""add table inet whatssip_sip
-delete table inet whatssip_sip
-add table inet ringmeow_sip
+    rules = f"""add table inet ringmeow_sip
 flush table inet ringmeow_sip
 add chain inet ringmeow_sip input {{ type filter hook input priority -10; policy accept; }}
 add rule inet ringmeow_sip input ip daddr {bind} {protocol} dport {port} ip saddr != {{ {addresses} }} counter drop

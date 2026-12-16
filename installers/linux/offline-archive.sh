@@ -11,26 +11,12 @@ stage=$(mktemp -d)
 trap 'rm -rf -- "$stage"' EXIT
 fetch() {
   local version=$1 name=$2 dir="$stage/$2"
-  # Releases before 0.1.87-1 name the package WhatsSIP.deb.
   gh release download "v$version" -R "$repo" -D "$dir" -p '*.deb' -p '*.deb.sigstore.json'
-  if [[ -e "$dir/WhatsSIP.deb" ]]; then
-    mv "$dir/WhatsSIP.deb" "$dir/Ringmeow.deb"
-    mv "$dir/WhatsSIP.deb.sigstore.json" "$dir/Ringmeow.deb.sigstore.json"
-  fi
-  # The same signers the updater accepts: this repository and its earlier names.
-  local signer verified=
-  for signer in "$repo" WhatsSIP/WhatsSIP JohnWallerUK/WhatsSIP; do
-    if gh attestation verify "$dir/Ringmeow.deb" --bundle "$dir/Ringmeow.deb.sigstore.json" --repo "$signer" \
-      --cert-identity "https://github.com/$signer/.github/workflows/unix-installers.yml@refs/heads/main" \
-      --source-ref refs/heads/main --deny-self-hosted-runners; then
-      verified=1
-      break
-    fi
-  done
-  test -n "$verified"
+  gh attestation verify "$dir/Ringmeow.deb" --bundle "$dir/Ringmeow.deb.sigstore.json" --repo "$repo" \
+    --cert-identity "https://github.com/$repo/.github/workflows/unix-installers.yml@refs/heads/main" \
+    --source-ref refs/heads/main --deny-self-hosted-runners
   test "$(dpkg-deb -f "$dir/Ringmeow.deb" Version)" = "$version"
-  # The package is renamed from whatssip to ringmeow; archives may span the rename.
-  case "$(dpkg-deb -f "$dir/Ringmeow.deb" Package)" in whatssip | ringmeow) ;; *) exit 1 ;; esac
+  test "$(dpkg-deb -f "$dir/Ringmeow.deb" Package)" = ringmeow
   test "$(dpkg-deb -f "$dir/Ringmeow.deb" Architecture)" = all
   for ext in deb deb.sigstore.json; do mv "$dir/Ringmeow.$ext" "$stage/$name.$ext"; done
 }

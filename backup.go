@@ -28,7 +28,7 @@ import (
 )
 
 const backupLimit = 64 << 20
-const backupMagic = "WhatsSIP backup v1\n" // file format marker: never rename
+const backupMagic = "Ringmeow backup v1\n" // file format marker
 
 type backupManager struct {
 	db            *sql.DB
@@ -55,7 +55,7 @@ type backupPayload struct {
 
 func (b *backupManager) backupInstallationID() string {
 	mac := hmac.New(sha256.New, []byte(b.key))
-	mac.Write([]byte("WhatsSIP backup installation identity v1")) // never rename: identifies existing installations
+	mac.Write([]byte("Ringmeow backup installation identity v1"))
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
@@ -228,7 +228,7 @@ func (b *backupManager) prepareRestore(ctx context.Context, blob []byte, passphr
 		return servicePorts{}, netip.Addr{}, errors.New("The stored database did not pass validation.")
 	}
 	var count int
-	if err := source.QueryRowContext(ctx, "SELECT count(*) FROM whatssip_credentials WHERE id = 1").Scan(&count); err != nil || count != 1 {
+	if err := source.QueryRowContext(ctx, "SELECT count(*) FROM ringmeow_credentials WHERE id = 1").Scan(&count); err != nil || count != 1 {
 		return servicePorts{}, netip.Addr{}, errors.New("The backup has no Ringmeow credentials.")
 	}
 	restored, err := loadAdminPasswords(ctx, source, "", b.user, "", "")
@@ -412,10 +412,10 @@ func (b *backupManager) prepareRestore(ctx context.Context, blob []byte, passphr
 		err = (&adminPasswords{db: target}).persist(ctx, values)
 	}
 	if err == nil {
-		_, err = target.ExecContext(ctx, "CREATE TABLE whatssip_restore_lists (value BLOB NOT NULL)")
+		_, err = target.ExecContext(ctx, "CREATE TABLE ringmeow_restore_lists (value BLOB NOT NULL)")
 	}
 	if err == nil {
-		_, err = target.ExecContext(ctx, "INSERT INTO whatssip_restore_lists VALUES (?)", lists)
+		_, err = target.ExecContext(ctx, "INSERT INTO ringmeow_restore_lists VALUES (?)", lists)
 	}
 	closeErr := target.Close()
 	if err != nil || closeErr != nil {
@@ -459,11 +459,11 @@ func activateRestore(state, config string) error {
 
 func restoreCallerFiles(ctx context.Context, db *sql.DB, config string) error {
 	var exists int
-	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'whatssip_restore_lists'").Scan(&exists); err != nil || exists == 0 {
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'ringmeow_restore_lists'").Scan(&exists); err != nil || exists == 0 {
 		return err
 	}
 	var blob []byte
-	if err := db.QueryRowContext(ctx, "SELECT value FROM whatssip_restore_lists").Scan(&blob); err != nil {
+	if err := db.QueryRowContext(ctx, "SELECT value FROM ringmeow_restore_lists").Scan(&blob); err != nil {
 		return err
 	}
 	var lists backupLists
@@ -499,7 +499,7 @@ func restoreCallerFiles(ctx context.Context, db *sql.DB, config string) error {
 			return err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, "DROP TABLE whatssip_restore_lists"); err != nil {
+	if _, err := tx.ExecContext(ctx, "DROP TABLE ringmeow_restore_lists"); err != nil {
 		return err
 	}
 	return tx.Commit()

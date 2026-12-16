@@ -1,0 +1,108 @@
+package main
+
+import (
+	"bytes"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// A database from before 1.0.5 keeps its settings: the credentials table is
+// moved to its current name, and SIP logins saved with the earlier realm are
+// listed until the same password is entered again.
+func TestEarlierDatabaseKeepsItsSettings(t *testing.T) {
+	ctx := t.Context()
+	db, err := openSessionDB(filepath.Join(t.TempDir(), "session.db"), strings.Repeat("a1", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	admin := strings.Repeat("a", 24)
+	sharedPassword := strings.Repeat("s", 24)
+	settings, err := loadAdminPasswords(ctx, db, "", "6001", admin, sharedPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stale := settings.snapshot().staleSIPLogins(); len(stale) != 0 {
+		t.Fatalf("a new installation lists stale logins %v", stale)
+	}
+	shared := &registrar{user: "6001"}
+	settings.initializeRoutes(shared)
+	dedicatedPassword := strings.Repeat("d", 24)
+	if err := settings.changeAccountSIP(ctx, shared, "second", admin, "6002", dedicatedPassword, dedicatedPassword, "", false); err != nil {
+		t.Fatal(err)
+	}
+
+	// Make it look like a database saved before 1.0.5.
+	earlier := settings.snapshot()
+	earlier.SIPRealm = ""
+	route := earlier.AccountSIP["second"]
+	route.Realm = ""
+	earlier.AccountSIP["second"] = route
+	if err := settings.persist(ctx, earlier); err != nil {
+		t.Fatal(err)
+	}
+	oldTable := "whats" + "sip_credentials"
+	if _, err := db.ExecContext(ctx, "ALTER TABLE ringmeow_credentials RENAME TO "+oldTable); err != nil {
+		t.Fatal(err)
+	}
+
+	reloaded, err := loadAdminPasswords(ctx, db, "", "6001", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tables []string
+	rows, err := db.QueryContext(ctx, "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE '%credentials'")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		tables = append(tables, name)
+	}
+	rows.Close()
+	if !slices.Equal(tables, []string{"ringmeow_credentials"}) {
+		t.Fatalf("credentials tables = %v", tables)
+	}
+	values := reloaded.snapshot()
+	if !values.matchesAdmin(admin) || values.SIPUser != "6001" || values.AccountSIP["second"].User != "6002" {
+		t.Fatal("the settings did not survive the move")
+	}
+	if stale := values.staleSIPLogins(); !slices.Equal(stale, []string{"6001", "6002"}) {
+		t.Fatalf("stale logins = %v", stale)
+	}
+
+	// The same passwords are accepted again and saved with the current realm.
+	reloaded.initializeRoutes(shared)
+	if err := reloaded.change(admin, sharedPassword, sharedPassword, "", shared); err != nil {
+		t.Fatal(err)
+	}
+	if err := reloaded.changeAccountSIP(ctx, shared, "second", admin, "6002", dedicatedPassword, dedicatedPassword, "", false); err != nil {
+		t.Fatal(err)
+	}
+	if stale := reloaded.snapshot().staleSIPLogins(); len(stale) != 0 {
+		t.Fatalf("stale logins after entering the passwords again = %v", stale)
+	}
+	// Once current, the shared line still asks for a new password.
+	if err := reloaded.change(admin, sharedPassword, sharedPassword, "", shared); err == nil {
+		t.Fatal("accepted the current SIP password as a new one")
+	}
+}
+
+func TestDashboardAsksForStaleSIPPasswords(t *testing.T) {
+	for _, stale := range [][]string{nil, {"6001", "6002"}} {
+		var buf bytes.Buffer
+		if err := dashboardTemplate.Execute(&buf, dashboardView{Version: "1.0.5-1", SIPAddress: "192.168.50.10:5060", StaleSIPLogins: stale}); err != nil {
+			t.Fatal(err)
+		}
+		html := buf.String()
+		asked := strings.Count(html, "Enter your SIP passwords again.")
+		if stale == nil && asked != 0 || stale != nil && (asked != 2 || !strings.Contains(html, "log in as <strong>6001</strong>, <strong>6002</strong> cannot log in")) {
+			t.Fatalf("stale logins %v: notice shown %d times", stale, asked)
+		}
+	}
+}

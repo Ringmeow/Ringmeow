@@ -284,10 +284,10 @@ func TestRestoreFinishesBesideAnUndeletableCallerFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec("CREATE TABLE whatssip_restore_lists (value BLOB NOT NULL)"); err != nil {
+	if _, err := db.Exec("CREATE TABLE ringmeow_restore_lists (value BLOB NOT NULL)"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec("INSERT INTO whatssip_restore_lists VALUES (?)", staged); err != nil {
+	if _, err := db.Exec("INSERT INTO ringmeow_restore_lists VALUES (?)", staged); err != nil {
 		t.Fatal(err)
 	}
 	if err := restoreCallerFiles(t.Context(), db, root); err != nil {
