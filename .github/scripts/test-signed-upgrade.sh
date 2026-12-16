@@ -55,8 +55,16 @@ account="$(id -u ringmeow):$(id -g ringmeow)"
 jail=/etc/fail2ban/jail.d/ringmeow-dashboard.local
 sudo install -d /etc/fail2ban/jail.d
 # one-time move: begin
-# A jail Setup added before 1.0.5 carries the earlier name in its marker.
+# Leftovers Setup and earlier versions wrote under the product's earlier name.
 printf '# Managed by WhatsSIP Setup\n[ringmeow-dashboard]\nenabled = false\n' | sudo tee "$jail" >/dev/null
+printf '// Managed by WhatsSIP Setup\nUnattended-Upgrade::Automatic-Reboot "true";\nUnattended-Upgrade::Automatic-Reboot-Time "04:00";\nUnattended-Upgrade::Automatic-Reboot-WithUsers "true";\n' |
+  sudo tee /etc/apt/apt.conf.d/99whatssip-reboot >/dev/null
+printf 'APT::Periodic::AutocleanInterval "7";\n' | sudo tee /etc/apt/apt.conf.d/52whatssip-os-maintenance >/dev/null
+sudo install -d /etc/fail2ban/filter.d /var/lib/whatssip-updater
+echo old | sudo tee /etc/fail2ban/filter.d/whatssip-dashboard.conf >/dev/null
+sudo touch /var/lib/whatssip-call.lock
+sudo ln -sfn ringmeow-update-settings /var/lib/whatssip-update-settings
+earlier_left() { sudo find /etc /var /usr /opt -xdev -iname '*whatssip*' -print | grep .; }
 # one-time move: end
 
 # The installed (previous) version's updater performs the upgrade, as it does
@@ -96,3 +104,7 @@ upgrade_from_file
 test "$(dpkg-query -W -f='${db:Status-Abbrev}|${Version}' ringmeow)" = "ii |$version"
 unchanged
 sudo grep -qx '# Managed by Ringmeow Setup' "$jail"
+# one-time move: begin
+if earlier_left; then exit 1; fi
+sudo grep -qx 'Unattended-Upgrade::Automatic-Reboot "true";' /etc/apt/apt.conf.d/99ringmeow-reboot
+# one-time move: end

@@ -25,6 +25,31 @@ class FirewallTests(unittest.TestCase):
                     with self.subTest(request=request), self.assertRaises(ValueError):
                         firewall.parse(request)
 
+    # one-time move: begin
+    def test_earlier_files_move_to_their_current_names(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            state, config = root / "ringmeow-state", root / "ringmeow.conf"
+            old_state, old_config = root / "whatssip-state", root / "whatssip.conf"
+            old_state.mkdir()
+            (old_state / "port").write_text("udp 5060 192.168.0.101 192.168.0.254\n")
+            old_config.write_text("192.168.0.101 192.168.0.254\n")
+            earlier = ((old_state, "STATE"), (old_config, "CONFIG"))
+            with patch.object(firewall, "STATE", state), patch.object(firewall, "CONFIG", config), patch.object(firewall, "EARLIER", earlier):
+                firewall.move_earlier_files()
+                self.assertEqual((state / "port").read_text(), "udp 5060 192.168.0.101 192.168.0.254\n")
+                self.assertEqual(config.read_text(), "192.168.0.101 192.168.0.254\n")
+                # When current files exist, the earlier copies are dropped.
+                old_state.mkdir()
+                old_config.write_text("stale\n")
+                firewall.move_earlier_files()
+                self.assertEqual(config.read_text(), "192.168.0.101 192.168.0.254\n")
+                self.assertEqual(sorted(p.name for p in root.iterdir()), ["ringmeow-state", "ringmeow.conf"])
+                with patch.object(firewall.subprocess, "run") as run:
+                    firewall.update(*firewall.parse("udp 5060 192.168.0.101 192.168.0.254"))
+                    self.assertTrue(run.call_args.kwargs["input"].startswith("add table inet whatssip_sip\ndelete table inet whatssip_sip\n"))
+    # one-time move: end
+
     def test_home_network(self):
         with tempfile.TemporaryDirectory() as directory:
             config = Path(directory) / "config"

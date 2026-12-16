@@ -3,6 +3,7 @@
 import fcntl
 import ipaddress
 import os
+import shutil
 import socket
 import struct
 import subprocess
@@ -11,6 +12,26 @@ from pathlib import Path
 
 STATE = Path("/var/lib/ringmeow-sip-firewall")
 CONFIG = Path("/etc/ringmeow-sip-firewall.conf")
+# one-time move: begin
+# Docker hosts set up before 1.0.5 keep this helper's files and nftables table
+# under the product's earlier name. Remove once every host has run 1.0.5.
+EARLIER = ((Path("/var/lib/whatssip-sip-firewall"), "STATE"), (Path("/etc/whatssip-sip-firewall.conf"), "CONFIG"))
+EARLIER_TABLE = "add table inet whatssip_sip\ndelete table inet whatssip_sip\n"
+
+
+def move_earlier_files():
+    """Give the earlier files their current names, or drop them when current ones exist."""
+    for old, name in EARLIER:
+        new = globals()[name]
+        if old.is_symlink():
+            old.unlink()
+        elif not old.exists():
+            continue
+        elif new.exists() or new.is_symlink():
+            shutil.rmtree(old) if old.is_dir() else old.unlink()
+        else:
+            old.rename(new)
+# one-time move: end
 APP_UID = 10001
 CREDENTIALS = struct.Struct("3i")
 PRIVATE = tuple(ipaddress.IPv4Network(v) for v in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8"))
@@ -63,7 +84,7 @@ def serialise(protocol, port, bind, peers):
 
 def update(protocol, port, bind, peers, check_only=False):
     addresses = ", ".join(map(str, peers))
-    rules = f"""add table inet ringmeow_sip
+    rules = EARLIER_TABLE + f"""add table inet ringmeow_sip
 flush table inet ringmeow_sip
 add chain inet ringmeow_sip input {{ type filter hook input priority -10; policy accept; }}
 add rule inet ringmeow_sip input ip daddr {bind} {protocol} dport {port} ip saddr != {{ {addresses} }} counter drop
@@ -113,6 +134,7 @@ def serve():
 
 
 if __name__ == "__main__":
+    move_earlier_files()
     if sys.argv[1:] == ["--restore"]:
         update(*parse((STATE / "port").read_text()))
     else:
