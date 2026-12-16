@@ -2,9 +2,7 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -80,26 +78,22 @@ func indexCallers(configured []caller) (map[string]caller, error) {
 // administrator) is imported and then deleted.
 const callerListsTable = `CREATE TABLE IF NOT EXISTS ringmeow_caller_lists (name TEXT PRIMARY KEY CHECK(name IN ('allow', 'block')), value BLOB NOT NULL)`
 
-// A plain file that cannot be deleted (a read-only folder) is remembered by
-// its SHA-256, so it is imported only when its content changes and does not
-// undo Dashboard changes at every start.
-const callerListImportsTable = `CREATE TABLE IF NOT EXISTS ringmeow_caller_list_imports (name TEXT PRIMARY KEY CHECK(name IN ('allow', 'block')), sha256 TEXT NOT NULL)`
-
 type allowedCallers struct {
 	blocked *allowedCallers
 	invalid bool
-	mu      sync.RWMutex
-	db      *sql.DB
-	name    string // "allow" or "block"
-	legacy  string // plain file imported at startup
-	entries map[string]caller
+	// ignoredFile: a plain list file is present but was not imported
+	// because Ringmeow could not delete it.
+	ignoredFile bool
+	mu          sync.RWMutex
+	db          *sql.DB
+	name        string // "allow" or "block"
+	legacy      string // plain file imported at startup
+	entries     map[string]caller
 }
 
 func openCallerLists(ctx context.Context, db *sql.DB, config string) (*allowedCallers, error) {
-	for _, table := range []string{callerListsTable, callerListImportsTable} {
-		if _, err := db.ExecContext(ctx, table); err != nil {
-			return nil, err
-		}
+	if _, err := db.ExecContext(ctx, callerListsTable); err != nil {
+		return nil, err
 	}
 	allow, err := openCallerList(ctx, db, "allow", filepath.Join(config, "allowlist.json"))
 	if err != nil {
@@ -120,31 +114,33 @@ func openCallerList(ctx context.Context, db *sql.DB, name, legacy string) (*allo
 		l.invalid = true
 		return l, nil
 	} else {
-		digest, digestErr := fileDigest(legacy)
-		var seen string
-		if digestErr == nil {
-			err = db.QueryRowContext(ctx, "SELECT sha256 FROM ringmeow_caller_list_imports WHERE name = ?", name).Scan(&seen)
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
-				return nil, err
-			}
+		var stored int
+		if err := db.QueryRowContext(ctx, "SELECT count(*) FROM ringmeow_caller_lists WHERE name = ?", name).Scan(&stored); err != nil {
+			return nil, err
 		}
-		if digestErr == nil && seen == digest {
-			// Already imported; the Dashboard holds any later changes.
-			log.Printf("Ignored %s: it was imported before and has not changed.", filepath.Base(legacy))
-		} else {
+		base := filepath.Base(legacy)
+		if stored == 0 {
+			// The first import, from an older version's file: save, then delete.
 			if err := l.store(ctx, uniqueCallers(imported)); err != nil {
 				return nil, err
 			}
-			if err := removeLegacyFile(legacy); err == nil {
-				_, _ = db.ExecContext(ctx, "DELETE FROM ringmeow_caller_list_imports WHERE name = ?", name)
-			} else {
-				log.Printf("Imported %s into the encrypted database but could not delete it. It is read again only if it changes.", filepath.Base(legacy))
-				if digestErr == nil {
-					if _, err := db.ExecContext(ctx, "INSERT INTO ringmeow_caller_list_imports (name, sha256) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET sha256 = excluded.sha256", name, digest); err != nil {
-						return nil, err
-					}
-				}
+			if err := removeLegacyFile(legacy); err != nil {
+				l.ignoredFile = true
+				log.Printf("Imported %s into the encrypted database but could not delete it. Ringmeow will not read it again; delete the file.", base)
 			}
+		} else if raw, readErr := os.ReadFile(legacy); readErr != nil {
+			l.ignoredFile = true
+			log.Printf("Ignored %s: %v", base, readErr)
+		} else if err := removeLegacyFile(legacy); err != nil {
+			// The database already holds this list. A file that cannot be
+			// deleted may be an old copy left in a read-only folder, and
+			// importing it would undo changes made in the Dashboard.
+			l.ignoredFile = true
+			log.Printf("Ignored %s: Ringmeow cannot delete it and the list is already in the encrypted database. Make changes in the Dashboard, or delete the file.", base)
+		} else if err := l.store(ctx, uniqueCallers(imported)); err != nil {
+			// Put the administrator's file back so the replacement is not lost.
+			_ = os.WriteFile(legacy, raw, 0o600)
+			return nil, err
 		}
 	}
 	var blob []byte
@@ -169,19 +165,6 @@ func openCallerList(ctx context.Context, db *sql.DB, name, legacy string) (*allo
 // removeLegacyFile is replaced in tests to simulate a read-only folder.
 var removeLegacyFile = os.Remove
 
-func fileDigest(path string) (string, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer file.Close()
-	hash := sha256.New()
-	if _, err := io.Copy(hash, io.LimitReader(file, 65537)); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(hash.Sum(nil)), nil
-}
-
 func (l *allowedCallers) store(ctx context.Context, rows []caller) error {
 	if rows == nil {
 		rows = []caller{}
@@ -205,6 +188,10 @@ func (l *allowedCallers) pendingFileError() error {
 	}
 	_, err := loadAllowList(l.legacy)
 	return err
+}
+
+func (l *allowedCallers) fileIgnored() bool {
+	return l != nil && l.ignoredFile
 }
 
 func (l *allowedCallers) invalidFile() bool {

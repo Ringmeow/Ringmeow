@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -90,14 +91,21 @@ func TestUndeletableCallerFileDoesNotUndoDashboardChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	removeLegacyFile = func(string) error { return os.ErrPermission }
+	readOnly := func(string) error { return os.ErrPermission }
 	t.Cleanup(func() { removeLegacyFile = os.Remove })
 	blockFile := filepath.Join(root, "blocklist.json")
-	if err := os.WriteFile(blockFile, []byte(`[{"phone":"+447700900101"}]`), 0o600); err != nil {
-		t.Fatal(err)
+	writeBlocks := func(content string) {
+		t.Helper()
+		if err := os.WriteFile(blockFile, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
+
+	// First import in a read-only folder: the file is used once.
+	removeLegacyFile = readOnly
+	writeBlocks(`[{"phone":"+447700900101"}]`)
 	lists, err := openCallerLists(t.Context(), db, root)
-	if err != nil || len(lists.blocked.entries) != 1 {
+	if err != nil || len(lists.blocked.entries) != 1 || !lists.blocked.fileIgnored() {
 		t.Fatalf("first import: %v", err)
 	}
 	// A caller blocked in the Dashboard stays blocked after a restart.
@@ -105,16 +113,75 @@ func TestUndeletableCallerFileDoesNotUndoDashboardChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	again, err := openCallerLists(t.Context(), db, root)
-	if err != nil || len(again.blocked.entries) != 2 {
+	if err != nil || len(again.blocked.entries) != 2 || !again.blocked.fileIgnored() {
 		t.Fatalf("Dashboard block lost after restart: %d entries, %v", len(again.blocked.entries), err)
 	}
-	// Changing the file still replaces the list, as documented.
-	if err := os.WriteFile(blockFile, []byte(`[]`), 0o600); err != nil {
+	// Upgrading from 1.0.1-1.0.3: the database already holds the lists
+	// (with Dashboard changes) and an old file is still in a read-only
+	// folder. Changing the file does not undo the Dashboard either.
+	writeBlocks(`[]`)
+	again, err = openCallerLists(t.Context(), db, root)
+	if err != nil || len(again.blocked.entries) != 2 {
+		t.Fatalf("undeletable file replaced the list: %d entries, %v", len(again.blocked.entries), err)
+	}
+	if _, err := os.Stat(blockFile); err != nil {
+		t.Fatal("the administrator's file should be left in place")
+	}
+
+	// Once the folder is writable the file replaces the list and is deleted.
+	removeLegacyFile = os.Remove
+	again, err = openCallerLists(t.Context(), db, root)
+	if err != nil || len(again.blocked.entries) != 0 || again.blocked.fileIgnored() {
+		t.Fatalf("writable replacement: %d entries, %v", len(again.blocked.entries), err)
+	}
+	// A start without a file, then the same file put back, still replaces
+	// the list (nothing about earlier files is remembered).
+	if err := again.blocked.change("", &caller{Phone: "+447700900103"}); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := openCallerLists(t.Context(), db, root); err != nil {
+		t.Fatal(err)
+	}
+	writeBlocks(`[]`)
 	again, err = openCallerLists(t.Context(), db, root)
 	if err != nil || len(again.blocked.entries) != 0 {
-		t.Fatalf("changed file not imported: %d entries, %v", len(again.blocked.entries), err)
+		t.Fatalf("same file put back was not imported: %d entries, %v", len(again.blocked.entries), err)
+	}
+	if _, err := os.Stat(blockFile); !os.IsNotExist(err) {
+		t.Fatal("imported file was not deleted")
+	}
+}
+
+func TestReplacementAllowListRevokesAccess(t *testing.T) {
+	root := t.TempDir()
+	db, err := openSessionDB(filepath.Join(root, "session.db"), strings.Repeat("1234", 16))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	allowFile := filepath.Join(root, "allowlist.json")
+	if err := os.WriteFile(allowFile, []byte(`[{"phone":"+447700900100"},{"phone":"+447700900104"}]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := openCallerLists(t.Context(), db, root); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(allowFile, []byte(`[{"phone":"+447700900100"}]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lists, err := openCallerLists(t.Context(), db, root)
+	if _, still := lists.lookup("447700900104@s.whatsapp.net"); err != nil || still || len(lists.entries) != 1 {
+		t.Fatalf("replacement allow list did not revoke access: %v", err)
+	}
+}
+
+func TestIgnoredCallerFileIsShownOnTheDashboard(t *testing.T) {
+	var buf bytes.Buffer
+	if err := dashboardTemplate.Execute(&buf, dashboardView{Version: "1.0.4-1", CallerFileIgnored: true}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(buf.String(), "could not delete it, so it was not used") {
+		t.Fatal("ignored caller file notice missing")
 	}
 }
 
