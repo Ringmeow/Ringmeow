@@ -7,6 +7,15 @@ set -eu
 # installation has run 1.0.5.
 tidy_earlier_name() {
   old=whatssip
+  # Setup's reboot policy, kept under its earlier file name.
+  policy=/etc/apt/apt.conf.d/99$old-reboot
+  if [ -f "$policy" ] && [ ! -L "$policy" ] && grep -qx '// Managed by WhatsSIP Setup' "$policy"; then
+    if [ -e /etc/apt/apt.conf.d/99ringmeow-reboot ] || [ -L /etc/apt/apt.conf.d/99ringmeow-reboot ]; then
+      rm -f -- "$policy" # the newer file is read last and already wins
+    else
+      mv -T -- "$policy" /etc/apt/apt.conf.d/99ringmeow-reboot
+    fi
+  fi
   for marker in '# Managed by WhatsSIP Setup' '// Managed by WhatsSIP Setup'; do
     for file in /etc/fail2ban/jail.d/ringmeow-dashboard.local /etc/apt/apt.conf.d/99ringmeow-reboot; do
       if [ -f "$file" ] && [ ! -L "$file" ] && grep -qx "$marker" "$file"; then
