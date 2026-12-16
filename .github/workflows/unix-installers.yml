@@ -845,7 +845,29 @@ jobs:
           (cd dist && printf '%s  Ringmeow.deb\n' "$(cat Ringmeow.deb.sha256)" | sha256sum -c -)
           tag="v$(dpkg-deb -f dist/Ringmeow.deb Version)"
           cat > release-notes.md <<'NOTES'
-          ### Fixes
+          ### After updating: two quick steps
+
+          1. **Enter your SIP passwords again.** SIP passwords are now stored in a new way. The Dashboard lists the logins that need it: enter the **same** password again under **Passwords → SIP credentials**, and for a WhatsApp account with its own SIP login, under that account's **SIP settings**. Your phones keep the same password; until you do this they cannot log in.
+          2. **Make a new backup.** Backups made before 1.0.5 cannot be restored.
+
+          Your accounts, callers, phones and other settings are kept.
+
+          ### Adding a phone is easier
+
+          You no longer need to know your phone's IP address. Under **SIP devices**, choose how phones may connect:
+
+          - **Any device on my home network:** any phone on your home network can log in with the SIP username and password. Phones that get a new address from your router keep working.
+          - **Only these devices:** as before, only the addresses you save. Press **Add a phone**, then log the phone in within ten minutes: Ringmeow saves the address of the first phone that logs in.
+
+          Ringmeow keeps the firewall in step either way. Upgrades keep **Only these devices** until you change it.
+
+          ### Tidier behind the scenes
+
+          The last traces of Ringmeow's earlier name are gone from the code, settings and installers.
+
+          This release was published by owner decision before the independent review it normally gets; that review follows.
+
+          ### Earlier in 1.0.4: fixes
 
           - The quick check's **WhatsApp accounts** link on the About page now opens the accounts page.
           - Docker: an old `allowlist.json` or `blocklist.json` left in a folder Ringmeow cannot change could undo callers you had blocked or removed in the Dashboard after a restart. Ringmeow now reads these files **only once, to start a list**. Once your lists are saved, a file placed in the settings folder is no longer read; change your lists in the Dashboard instead. If a file is there, the Dashboard says so and you can delete it. A backup restore also finishes now if such a file cannot be deleted.

@@ -104,6 +104,7 @@ const backupReminderAge = 90 * 24 * time.Hour
 // an entry get a plain "updated" note with a link to the release notes.
 func whatsNew(version string) string {
 	notes := map[string]string{
+		"1.0.5":  "Adding a phone is easier: choose Any device on my home network under SIP devices, or press Add a phone and log in from the phone within ten minutes. Enter your SIP passwords again once, the same ones your phones use, and make a new backup: backups from before 1.0.5 cannot be restored.",
 		"1.0.4":  "A few fixes: the quick check’s WhatsApp accounts link now opens the right page, and Docker setups can no longer have caller changes undone by an old list file.",
 		"1.0.3":  "Ringmeow is now a trade mark: you will see Ringmeow™ on the sign-in page, the About page and the setup script.",
 		"1.0.2":  "The About page now has a two-minute quick check to run after each update: ring your phones, take a WhatsApp call and make one.",
