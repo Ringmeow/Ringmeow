@@ -329,8 +329,11 @@ jobs:
           grep -Eq '443/tcp +ALLOW IN +Anywhere +# Ringmeow \(Dashboard\)$' <<< "$status"
           if grep -Eq '8443/tcp.*# Ringmeow' <<< "$status"; then exit 1; fi
           # Home-network mode: one rule for the network replaces the addresses inside it.
-          sudo tee /run/ringmeow/connection.json >/dev/null <<'JSON'
-          {"pid":1,"bind":"192.168.50.10","sipNetwork":"192.168.50.0/24","additionalPeers":["192.168.50.21"],"sipPort":5060,"sipProtocol":"udp","webPort":443}
+          # --refresh only acts while the service runs: a stand-in process plays it.
+          sleep 600 &
+          service=$!
+          sudo tee /run/ringmeow/connection.json >/dev/null <<JSON
+          {"pid":$service,"bind":"192.168.50.10","sipNetwork":"192.168.50.0/24","additionalPeers":["192.168.50.21"],"sipPort":5060,"sipProtocol":"udp","webPort":443}
           JSON
           sudo python3 installers/linux/firewall.py --refresh
           status=$(sudo ufw status numbered)
@@ -338,6 +341,7 @@ jobs:
           test "$(grep -c '192\.168\.50\.0/24 .*# Ringmeow (SIP)$' <<< "$status")" -eq 1
           test "$(grep -c '192\.168\.50\.0/24 .*# Ringmeow (RTP media)$' <<< "$status")" -eq 1
           if grep -Eq '192\.168\.50\.2[01] .*# Ringmeow' <<< "$status"; then exit 1; fi
+          kill "$service"
           sudo python3 installers/linux/firewall.py --remove
           status=$(sudo ufw status numbered)
           printf '%s\n' "$status"
