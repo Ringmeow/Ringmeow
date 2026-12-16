@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -465,8 +466,10 @@ func restoreCallerFiles(ctx context.Context, db *sql.DB, config string) error {
 	// The restored lists replace any plain files (activateRestore kept a copy
 	// of those beside the previous database).
 	for _, name := range []string{"allowlist.json", "blocklist.json"} {
-		if err := os.Remove(filepath.Join(config, name)); err != nil && !os.IsNotExist(err) {
-			return err
+		if err := removeLegacyFile(filepath.Join(config, name)); err != nil && !os.IsNotExist(err) {
+			// Saved lists are never replaced by a file, so a file that
+			// cannot be deleted is left unread instead of stopping the restore.
+			log.Printf("Could not delete %s while restoring; it will not be read.", name)
 		}
 	}
 	tx, err := db.BeginTx(ctx, nil)

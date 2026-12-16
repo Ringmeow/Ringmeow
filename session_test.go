@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -232,5 +233,68 @@ func TestInvalidCallerFileBlocksUntilCorrected(t *testing.T) {
 	kept, _ := filepath.Glob(allowFile + "-invalid-*")
 	if len(kept) != 1 {
 		t.Fatal("the invalid file was not kept for the administrator")
+	}
+}
+
+// Codex, 1.0.4 review: a dangling symlink must not save an empty list.
+func TestBrokenCallerFileLinkDoesNotSaveAnEmptyList(t *testing.T) {
+	root := t.TempDir()
+	db, err := openSessionDB(filepath.Join(root, "session.db"), strings.Repeat("1234", 16))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	target, blockFile := filepath.Join(root, "real-blocklist.json"), filepath.Join(root, "blocklist.json")
+	if err := os.Symlink(target, blockFile); err != nil {
+		t.Fatal(err)
+	}
+	lists, err := openCallerLists(t.Context(), db, root)
+	if err != nil || !lists.blocked.invalidFile() {
+		t.Fatalf("broken link should be reported as an invalid list: %v", err)
+	}
+	var saved int
+	if err := db.QueryRow("SELECT count(*) FROM ringmeow_caller_lists WHERE name = 'block'").Scan(&saved); err != nil || saved != 0 {
+		t.Fatalf("a broken link saved a block list (%d rows): %v", saved, err)
+	}
+	// Once the link works, its list is imported.
+	if err := os.WriteFile(target, []byte(`[{"phone":"+447700900101"}]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lists, err = openCallerLists(t.Context(), db, root)
+	if err != nil || len(lists.blocked.entries) != 1 || lists.blocked.invalidFile() {
+		t.Fatalf("repaired link: %v", err)
+	}
+}
+
+// Codex, 1.0.4 review: a file Ringmeow cannot delete must not stop a backup
+// restore; the restored lists are saved, so the file is not read.
+func TestRestoreFinishesBesideAnUndeletableCallerFile(t *testing.T) {
+	root := t.TempDir()
+	db, err := openSessionDB(filepath.Join(root, "session.db"), strings.Repeat("1234", 16))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	t.Cleanup(func() { removeLegacyFile = os.Remove })
+	removeLegacyFile = func(string) error { return os.ErrPermission }
+	if err := os.WriteFile(filepath.Join(root, "blocklist.json"), []byte(`[]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	staged, err := json.Marshal(backupLists{Allow: []caller{}, Block: []caller{{Phone: "+447700900101"}, {Phone: "+447700900102"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("CREATE TABLE whatssip_restore_lists (value BLOB NOT NULL)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO whatssip_restore_lists VALUES (?)", staged); err != nil {
+		t.Fatal(err)
+	}
+	if err := restoreCallerFiles(t.Context(), db, root); err != nil {
+		t.Fatalf("restore stopped by an undeletable file: %v", err)
+	}
+	lists, err := openCallerLists(t.Context(), db, root)
+	if err != nil || len(lists.blocked.entries) != 2 || !lists.blocked.fileIgnored() {
+		t.Fatalf("restored lists: %v", err)
 	}
 }

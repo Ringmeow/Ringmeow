@@ -119,7 +119,7 @@ func openCallerList(ctx context.Context, db *sql.DB, name, legacy string) (*allo
 		if stored > 0 {
 			log.Printf("Ignored %s: the %s list is already in the encrypted database. Make changes in the Dashboard and delete the file.", filepath.Base(legacy), name)
 			l.ignoredFile = true
-		} else if imported, err := loadAllowList(legacy); err != nil {
+		} else if imported, err := loadCallerFile(legacy); err != nil {
 			// Keep an invalid file for the administrator and block
 			// forwarding until the list is corrected, as before.
 			l.invalid = true
@@ -181,8 +181,18 @@ func (l *allowedCallers) pendingFileError() error {
 	if stored > 0 {
 		return nil
 	}
-	_, err := loadAllowList(l.legacy)
+	_, err := loadCallerFile(l.legacy)
 	return err
+}
+
+// loadCallerFile reads a list file that is known to be present. Unlike
+// loadAllowList, a path that cannot be opened, such as a broken link, is an
+// error rather than an empty list.
+func loadCallerFile(path string) (map[string]caller, error) {
+	if _, err := os.Stat(path); err != nil {
+		return nil, err
+	}
+	return loadAllowList(path)
 }
 
 func (l *allowedCallers) fileIgnored() bool {
