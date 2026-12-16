@@ -34,6 +34,33 @@ function showState(element, value) {
   element.dataset.state = value;
 }
 
+const addPhone = document.querySelector("[data-add-phone]");
+
+// showAddPhone follows the Add a phone window: waiting, then the phone found.
+function showAddPhone(state) {
+  const parts = [];
+  if (state.Active && state.Until) {
+    const until = new Date(state.Until);
+    parts.push("Waiting for a phone until " + until.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + ".");
+  }
+  if (state.Found) parts.push("Found number " + state.Found.User + " at " + state.Found.Address + ". Reload the page to see it in the list.");
+  addPhone.querySelector("[data-add-phone-status]").textContent = parts.join(" ");
+  addPhone.querySelector("[data-add-phone-start]").hidden = !!state.Active;
+  addPhone.querySelector("[data-add-phone-stop]").hidden = !state.Active;
+}
+
+// The address fields matter only for "Only these addresses".
+const sipAccessForm = document.querySelector(".sip-access-form");
+function showSIPAccess() {
+  const home = sipAccessForm.querySelector('input[name="sip-access"][value="home"]').checked;
+  for (const field of sipAccessForm.querySelectorAll("[data-sip-exact]")) field.hidden = home;
+  for (const field of sipAccessForm.querySelectorAll("[data-sip-home]")) field.hidden = !home;
+}
+if (sipAccessForm) {
+  sipAccessForm.addEventListener("change", showSIPAccess);
+  showSIPAccess();
+}
+
 async function refreshStatus() {
   try {
     const response = await fetch("/status", { cache: "no-store", credentials: "same-origin" });
@@ -84,6 +111,7 @@ async function refreshStatus() {
         }
         list.replaceChildren(...rows);
       }
+      if (addPhone && status.AddPhone) showAddPhone(status.AddPhone);
       showHealth(status);
       if (linkWarning && linkWarningList) {
         const offline = status.Accounts.filter(account => account.LinkWarning);

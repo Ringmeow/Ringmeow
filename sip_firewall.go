@@ -18,16 +18,24 @@ func syncSIPFirewall(ctx context.Context, path, protocol string, port int, check
 	return sendSIPFirewall(ctx, path, protocol, port, checkOnly, "")
 }
 
-func (c dashboardConnection) syncDeviceFirewall(ctx context.Context, protocol string, port int, checkOnly bool, bind, peer netip.Addr, extra []netip.Addr) error {
+// syncDeviceFirewall admits the SIP devices: peer, the extra addresses and,
+// when valid, every address on network (home-network mode, or while Add a
+// phone waits for a new phone).
+func (c dashboardConnection) syncDeviceFirewall(ctx context.Context, protocol string, port int, checkOnly bool, bind, peer netip.Addr, extra []netip.Addr, network netip.Prefix) error {
 	if !c.managedHostFirewall {
 		return syncSIPFirewall(ctx, c.firewallSocket, protocol, port, checkOnly)
 	}
 	if bind != c.address {
 		return errors.New("The Docker host SIP listening address is fixed.")
 	}
-	addresses := []string{bind.String(), peer.String()}
-	for _, p := range extra {
-		addresses = append(addresses, p.String())
+	addresses := []string{bind.String()}
+	if network.IsValid() {
+		addresses = append(addresses, network.String())
+	}
+	for _, p := range append([]netip.Addr{peer}, extra...) {
+		if p.IsValid() && !network.Contains(p) {
+			addresses = append(addresses, p.String())
+		}
 	}
 	return sendSIPFirewall(ctx, c.firewallSocket, protocol, port, checkOnly, strings.Join(addresses, " "))
 }

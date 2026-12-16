@@ -22,7 +22,8 @@ func (p *adminPasswords) sipDeviceStatuses(shared *registrar) []sipDeviceStatus 
 	if shared == nil {
 		return nil
 	}
-	addresses := append([]netip.Addr{shared.peer}, shared.approvedPeers...)
+	primary, extra := shared.devices()
+	addresses := append([]netip.Addr{primary}, extra...)
 	rows := make([]sipDeviceStatus, 0, len(addresses))
 	index := make(map[netip.Addr]int, len(addresses))
 	for i, addr := range addresses {
@@ -48,9 +49,19 @@ func (p *adminPasswords) sipDeviceStatuses(shared *registrar) []sipDeviceStatus 
 	}
 	p.mu.RUnlock()
 	for _, route := range routes {
-		i, exists := index[route.peer]
+		device := route.device()
+		i, exists := index[device]
 		if !exists {
-			continue
+			// In home-network mode a phone joins the list when it logs in.
+			if home, _ := shared.access.homeNetwork(); !home.IsValid() || !device.IsValid() {
+				continue
+			}
+			i = len(rows)
+			index[device] = i
+			rows = append(rows, sipDeviceStatus{IP: device.String(), State: "No SIP extension assigned", Extensions: []sipExtensionStatus{}})
+			p.mu.RLock()
+			rows[i].Name = p.values.SIPDeviceNames[rows[i].IP]
+			p.mu.RUnlock()
 		}
 		target, state := route.registrationStatus()
 		if target.User == "" {

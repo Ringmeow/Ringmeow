@@ -134,6 +134,10 @@ type dashboardView struct {
 	SIPDeviceStatuses     []sipDeviceStatus
 	SIPBrowserIP          string
 	SIPLocalOnly          bool
+	SIPHomeMode           bool   // any phone on the home network may log in
+	SIPHomeNetwork        string // the home network, shown in the SIP setup choices
+	AddPhoneAvailable     bool
+	AddPhone              addPhoneStatus
 	SIPPeer               string
 	AdditionalSIPPeers    []netip.Addr
 	SIPDeviceNames        map[string]string
@@ -180,7 +184,7 @@ func dashboardSection(path, dndID string) string {
 		return "outgoing"
 	case "/alerts":
 		return "alerts"
-	case "/sip-devices", "/shared-line", "/sip-device-name", "/sip-devices/test-ring":
+	case "/sip-devices", "/shared-line", "/sip-device-name", "/sip-devices/test-ring", "/sip-devices/add-phone":
 		return "sip-setup"
 	case "/password":
 		return "passwords"
@@ -437,16 +441,26 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			view.SIPAddress = registry.listenAddress
 			view.SIPHost, view.SIPListenPort, _ = net.SplitHostPort(registry.listenAddress)
 			view.SIPLocalOnly = connection.address.IsLoopback()
-			view.SIPPeer = registry.peer.String()
-			if !registry.peer.IsLoopback() {
+			primary, approved := registry.devices()
+			if primary.IsValid() {
+				view.SIPPeer = primary.String()
+			}
+			if primary.IsValid() && !primary.IsLoopback() {
 				view.SIPDeviceIP = view.SIPPeer
 			}
 			if view.SIPLocalOnly && connection.canConfigureSIP() && connection.lanAddress.IsValid() {
 				view.SIPNetworkAddress = netip.AddrPortFrom(connection.lanAddress, uint16(connection.ports.SIP)).String()
 			}
-			view.AdditionalSIPPeers = registry.approvedPeers
+			view.AdditionalSIPPeers = approved
 			view.SIPDeviceNames = passwords.snapshot().SIPDeviceNames
 			view.ManagedSIPDevices = connection.canConfigureSIP()
+			if home, _ := registry.access.homeNetwork(); home.IsValid() {
+				view.SIPHomeMode, view.SIPHomeNetwork = true, home.String()
+			} else if network, err := homeNetworkFor(connection); err == nil {
+				view.SIPHomeNetwork = network.String()
+			}
+			view.AddPhoneAvailable = registry.access != nil && !connection.address.IsLoopback() && (view.SIPHomeMode || view.SIPHomeNetwork != "")
+			view.AddPhone = registry.access.addPhoneStatus(time.Now())
 			if view.ManagedSIPDevices {
 				if remote, err := netip.ParseAddrPort(r.RemoteAddr); err == nil {
 					ip := remote.Addr().Unmap()
@@ -455,8 +469,8 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 					}
 				}
 			}
-			peers := make([]string, len(registry.approvedPeers))
-			for i, addr := range registry.approvedPeers {
+			peers := make([]string, len(approved))
+			for i, addr := range approved {
 				peers[i] = addr.String()
 			}
 			view.AdditionalSIPPeerText = strings.Join(peers, ", ")
@@ -639,7 +653,8 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			LinkedAccounts    int
 			SIPDevices        []sipDeviceStatus
 			SharedLineEnabled bool
-		}{appVersion, overview, rows, dndOverview(passwords.snapshot().DND[allAccountsDND], rows, time.Now()), linkedAccountCount(rows), passwords.sipDeviceStatuses(registry), !passwords.snapshot().SharedSIPDisabled})
+			AddPhone          *addPhoneStatus `json:",omitempty"`
+		}{appVersion, overview, rows, dndOverview(passwords.snapshot().DND[allAccountsDND], rows, time.Now()), linkedAccountCount(rows), passwords.sipDeviceStatuses(registry), !passwords.snapshot().SharedSIPDisabled, addPhoneJSON(registry)})
 	})
 	assets, _ := fs.Sub(dashboardFiles, "admin_assets")
 	for _, filename := range []string{"dashboard.css", "dashboard.js", "setup.js", "login-cartoon.webp", "login-christmas.webp", "ringmeow-logo.svg", "ringmeow-icon.svg", "favicon.svg"} {
@@ -917,6 +932,28 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 	})
 	mux.HandleFunc("POST /sip-devices/test-ring", phoneTest)
+	mux.HandleFunc("POST /sip-devices/add-phone", func(w http.ResponseWriter, r *http.Request) {
+		if registry == nil || registry.access == nil || connection.address.IsLoopback() {
+			render(w, r, http.StatusConflict, "Set up SIP on your home network first: choose how phones connect under Set up a SIP device.", false)
+			return
+		}
+		if r.PostForm.Get("action") == "stop" {
+			registry.access.stopAddPhone()
+			render(w, r, http.StatusOK, "Stopped waiting for a new phone.", false)
+			return
+		}
+		network, _ := homeNetworkFor(connection)
+		until, err := registry.access.startAddPhone(network, time.Now())
+		if err != nil {
+			render(w, r, http.StatusBadRequest, err.Error(), false)
+			return
+		}
+		message := "Waiting for a new phone until " + until.Local().Format("15:04") + ". On the phone, enter the Server, Port, Username and SIP password shown in Phone settings."
+		if home, _ := registry.access.homeNetwork(); !home.IsValid() {
+			message += " Ringmeow keeps the first phone that logs in with a correct password."
+		}
+		render(w, r, http.StatusOK, message, false)
+	})
 	mux.HandleFunc("POST /alerts", func(w http.ResponseWriter, r *http.Request) {
 		port, _ := strconv.Atoi(strings.TrimSpace(r.PostForm.Get("alert-port")))
 		minutes, _ := strconv.Atoi(r.PostForm.Get("alert-minutes"))
@@ -1275,9 +1312,14 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			return
 		}
 		deviceIP := strings.TrimSpace(r.PostForm.Get("default-peer"))
+		home := r.PostForm.Get("sip-access") == "home"
 		bind := connection.address
 		var err error
-		if !connection.managedHostFirewall {
+		switch {
+		case connection.managedHostFirewall:
+		case home && deviceIP == "":
+			bind, err = homeSIPBind(connection)
+		default:
 			bind, err = selectSIPListeningAddress(deviceIP, connection.ports.SIP)
 		}
 		if err != nil {
@@ -1285,6 +1327,9 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			return
 		}
 		devices := sipDevices{Bind: bind.String(), Default: deviceIP, Additional: strings.TrimSpace(r.PostForm.Get("additional-peers"))}
+		if home {
+			devices.Additional, devices.Home = "", true
+		}
 		if err := passwords.saveSIPDevices(r.Context(), connection, devices, r.PostForm.Get("password")); err != nil {
 			render(w, r, 400, err.Error(), false)
 			return

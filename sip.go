@@ -22,20 +22,62 @@ import (
 
 type registrar struct {
 	listenAddress            string
-	peer                     netip.Addr
+	peer                     netip.Addr // the device for this line; learned at registration in home-network mode
 	approvedPeers            []netip.Addr
+	access                   *sipAccess // shared by every line; nil keeps the exact address list only
 	user, password, protocol string
 	sip256, sipMD5           string
 	mu                       sync.Mutex
-	nonce                    string
-	nonceExpiry              time.Time
+	nonces                   map[netip.Addr]sipNonce
 	address                  netip.AddrPort
 	bindingExpiry            time.Time
 	disabled                 bool
 }
 
+type sipNonce struct {
+	value   string
+	expires time.Time
+}
+
+// maxPendingNonces bounds challenges kept per line, one per device address,
+// so a device cannot disturb another device's registration by asking for a
+// new challenge.
+const maxPendingNonces = 64
+
 func (r *registrar) permitsPeer(addr netip.Addr) bool {
-	return addr.IsValid() && (addr == r.peer || slices.Contains(r.approvedPeers, addr))
+	if !addr.IsValid() {
+		return false
+	}
+	if home, bind := r.access.homeNetwork(); home.IsValid() {
+		return home.Contains(addr) && addr != bind
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return addr == r.peer || slices.Contains(r.approvedPeers, addr)
+}
+
+// device returns the address of this line's phone or PBX.
+func (r *registrar) device() netip.Addr {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.peer
+}
+
+// acceptsRegister reports whether a REGISTER from addr may be authenticated:
+// from the line's own device, from the home network in home-network mode,
+// or from the home network while Add a phone is waiting.
+func (r *registrar) acceptsRegister(addr netip.Addr) bool {
+	if !addr.IsValid() {
+		return false
+	}
+	if addr == r.device() {
+		return true
+	}
+	if home, bind := r.access.homeNetwork(); home.IsValid() {
+		return home.Contains(addr) && addr != bind
+	}
+	learn, bind, ok := r.access.learning(time.Now())
+	return ok && learn.Contains(addr) && addr != bind
 }
 
 func parseApprovedPeers(raw string, primary, bind netip.Addr) ([]netip.Addr, error) {
@@ -94,6 +136,9 @@ func (r *registrar) registrationStatus() (sip.Uri, string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	target := sip.Uri{User: r.user, Host: r.peer.String(), Port: int(r.address.Port())}
+	if !r.peer.IsValid() {
+		target.Host = ""
+	}
 	if r.disabled {
 		return target, "Disabled"
 	}
@@ -118,9 +163,11 @@ func sipDigestAlgorithm(protocol string) string {
 
 func (r *registrar) register(req *sip.Request, tx sip.ServerTransaction) {
 	source, err := netip.ParseAddrPort(req.Source())
-	if err != nil || source.Addr().Unmap() != r.peer {
+	if err != nil || !r.acceptsRegister(source.Addr().Unmap()) {
 		return
 	}
+	source = netip.AddrPortFrom(source.Addr().Unmap(), source.Port())
+	from := source.Addr()
 	r.note("REGISTER reached registrar")
 	reply := func(code int, reason string) {
 		r.note(reason)
@@ -139,9 +186,10 @@ func (r *registrar) register(req *sip.Request, tx sip.ServerTransaction) {
 	}
 	now := time.Now()
 	algorithm := sipDigestAlgorithm(r.protocol)
-	challenge := digest.Challenge{Realm: sipRealm, Algorithm: algorithm, QOP: []string{"auth"}, Nonce: r.nonce}
+	pending := r.nonces[from]
+	challenge := digest.Challenge{Realm: sipRealm, Algorithm: algorithm, QOP: []string{"auth"}, Nonce: pending.value}
 	auth := req.GetHeader("Authorization")
-	if auth == nil || !now.Before(r.nonceExpiry) || r.nonce == "" {
+	if auth == nil || !now.Before(pending.expires) || pending.value == "" {
 		var token [24]byte
 		if _, err := rand.Read(token[:]); err != nil {
 			reply(500, "Server Error")
@@ -149,7 +197,7 @@ func (r *registrar) register(req *sip.Request, tx sip.ServerTransaction) {
 		}
 		challenge.Nonce = hex.EncodeToString(token[:])
 		challenge.Stale = auth != nil
-		r.nonce, r.nonceExpiry = challenge.Nonce, now.Add(time.Minute)
+		r.storeNonce(from, sipNonce{value: challenge.Nonce, expires: now.Add(time.Minute)}, now)
 		r.note("Digest challenge sent (" + algorithm + ")")
 		res := sip.NewResponseFromRequest(req, 401, "Unauthorized", nil)
 		res.AppendHeader(sip.NewHeader("WWW-Authenticate", challenge.String()))
@@ -167,7 +215,7 @@ func (r *registrar) register(req *sip.Request, tx sip.ServerTransaction) {
 		reason = "Digest username does not match extension"
 	case supplied.Realm != challenge.Realm:
 		reason = "Digest realm does not match challenge"
-	case supplied.Nonce != r.nonce:
+	case supplied.Nonce != pending.value:
 		reason = "Digest nonce does not match challenge"
 	case !strings.EqualFold(suppliedAlgorithm, challenge.Algorithm):
 		reason = "Digest algorithm does not match challenge"
@@ -194,7 +242,7 @@ func (r *registrar) register(req *sip.Request, tx sip.ServerTransaction) {
 		return
 	}
 	r.note("Digest authenticated")
-	r.nonce = ""
+	delete(r.nonces, from)
 	contact := req.Contact()
 	maxExpiry := 3600
 	if r.protocol == "udp" {
@@ -221,6 +269,14 @@ func (r *registrar) register(req *sip.Request, tx sip.ServerTransaction) {
 	res := sip.NewResponseFromRequest(req, 200, "OK", nil)
 	if contact != nil {
 		res.AppendHeader(sip.NewHeader("Expires", strconv.Itoa(expires)))
+		if expires > 0 && from != r.peer {
+			// A new address for this line: learned in home-network mode, or
+			// the phone found by Add a phone.
+			r.peer = from
+			if access := r.access; access != nil {
+				defer func() { go access.joined(r, from) }()
+			}
+		}
 		r.address, r.bindingExpiry = source, now.Add(time.Duration(expires)*time.Second)
 		if expires > 0 {
 			result := contact.Clone()
@@ -229,6 +285,26 @@ func (r *registrar) register(req *sip.Request, tx sip.ServerTransaction) {
 		}
 	}
 	_ = tx.Respond(res)
+}
+
+func (r *registrar) storeNonce(from netip.Addr, nonce sipNonce, now time.Time) {
+	if r.nonces == nil {
+		r.nonces = make(map[netip.Addr]sipNonce)
+	}
+	if _, exists := r.nonces[from]; !exists && len(r.nonces) >= maxPendingNonces {
+		for addr, old := range r.nonces {
+			if !now.Before(old.expires) {
+				delete(r.nonces, addr)
+			}
+		}
+		for addr := range r.nonces {
+			if len(r.nonces) < maxPendingNonces {
+				break
+			}
+			delete(r.nonces, addr)
+		}
+	}
+	r.nonces[from] = nonce
 }
 
 func (r *registrar) note(status string) {

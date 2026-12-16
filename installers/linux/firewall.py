@@ -39,6 +39,27 @@ def remove_saved_rules(saved):
             ufw("--force", "delete", *command.split())
 
 
+def current_connection():
+    """Return the running service's status, or None when it is not running."""
+    try:
+        fd = os.open(RUNTIME, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return None
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= 16384:
+            raise ValueError("Invalid Ringmeow connection status file.")
+        config = json.loads(stream.read(16385))
+    pid = config.get("pid")
+    if type(pid) is not int or pid < 2:
+        raise ValueError("Invalid Ringmeow connection status file.")
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return None
+    return config
+
+
 def connection(pid=None):
     for _ in range(100):
         if pid is not None:
@@ -76,13 +97,22 @@ def rules(config):
     address = ipaddress.IPv4Address(config["bind"])
     if address.is_loopback:
         return
+    listed = [config["peer"]] if config.get("peer") else []
     peers = list(dict.fromkeys(
-        ipaddress.IPv4Address(item) for item in [config["peer"], *config.get("additionalPeers", [])]
+        ipaddress.IPv4Address(item) for item in [*listed, *(config.get("additionalPeers") or [])]
     ))
     if len(peers) > 33 or not all(
         any(ip in network for network in PRIVATE_NETWORKS) for ip in [address, *peers]
     ):
         raise ValueError("Ringmeow firewall requires private IPv4 addresses.")
+    if config.get("sipNetwork"):
+        # Any phone on the home network may log in, or Add a phone is waiting.
+        home = ipaddress.IPv4Network(config["sipNetwork"])
+        if not 16 <= home.prefixlen <= 30 or address not in home or not any(home.subnet_of(n) for n in PRIVATE_NETWORKS):
+            raise ValueError("Ringmeow firewall requires a private home network that contains the SIP address.")
+        peers = [home, *(peer for peer in peers if peer not in home)]
+    if not peers:
+        raise ValueError("Ringmeow firewall has no SIP device to allow.")
     port = config["sipPort"]
     if type(port) is not int or not 1024 <= port <= 65535 or 17000 <= port <= 17015:
         raise ValueError("Invalid SIP port.")
@@ -99,6 +129,8 @@ def main():
         if len(args) != 2 or not args[1].isdigit() or int(args[1]) < 2:
             raise ValueError("Ringmeow exited before startup could be checked.")
         config = connection(int(args[1]))
+    elif args not in ([], ["--remove"], ["--refresh"]):
+        raise ValueError("Unknown option.")
     if not os.path.isfile(UFW):
         return
     with open("/run/ringmeow-ufw.lock", "a") as lock:
@@ -108,6 +140,12 @@ def main():
         if args == ["--remove"]:
             remove_saved_rules(saved)
             return
+        if args == ["--refresh"]:
+            # The service changed its SIP devices while running. If it has
+            # stopped, its stop step already removed the rules.
+            config = current_connection()
+            if config is None:
+                return
         config = config if config is not None else connection()
         desired = list(rules(config))
         existing = {command for command, comment in saved if comment not in MANAGED_TAGS}

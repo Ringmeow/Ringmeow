@@ -336,7 +336,7 @@
             <input type="hidden" name="id" value="{{.ID}}">
             {{if not $.SharedLineEnabled}}<p class="detail">The shared SIP line is currently disabled. Dedicated SIP accounts can still register.</p>{{end}}
             <p class="detail">Use a unique SIP username and password for this account. To move an existing SIP login to a different device, keep the username and leave both SIP password fields blank.</p>
-            {{if or $.AdditionalSIPPeers .AccountSIPPeer}}
+            {{if and (not $.SIPHomeMode) (or $.AdditionalSIPPeers .AccountSIPPeer)}}
             <label>SIP device address
               <select name="sip-peer">
                 <option value="">Default device ({{with index $.SIPDeviceNames $.SIPPeer}}{{.}}, {{end}}{{$.SIPPeer}})</option>
@@ -427,12 +427,12 @@
       <summary class="password-summary"><h2>Phones</h2></summary>
       {{if .CanScheduleUpdates}}
       <div id="sip-walkthrough" hidden>
-        <h2>1. Allow your phone or PBX</h2>
-        <p>Find the phone’s IPv4 address under Status or Network. For a softphone use the computer or mobile’s Wi-Fi address. For a PBX or FRITZ!Box use the box’s LAN address. Only approve devices you trust.</p>
-        <p>Enter that address below, not the Ringmeow server address. Reserve it in your router so it stays the same. Save and restart if you change it, then sign back in.</p>
+        <h2>1. Choose which phones may connect</h2>
+        <p>Most homes should choose <strong>Any phone on my home network</strong>. Phones log in with a SIP username and password, so you never need their IP address, and they keep working if the router gives them a new one.</p>
+        <p>Choose <strong>Only these addresses</strong> for a PBX or FRITZ!Box with a fixed address, or if people you do not trust share your network. Then enter the device’s IPv4 address from its Status or Network page, not the Ringmeow server address, and reserve it in your router. Save and restart, then sign back in.</p>
         <div data-slot="device"></div>
         <h2>2. Choose who should ring</h2>
-        <p><strong>Dedicated</strong> gives one WhatsApp account its own extension and device. Leave the shared line off. Choose Next to link WhatsApp, open that account’s SIP settings, select the approved device and save a unique login. Return with Back to check registration.</p>
+        <p><strong>Dedicated</strong> gives one WhatsApp account its own extension and device. Leave the shared line off. Choose Next to link WhatsApp, open that account’s SIP settings{{if not .SIPHomeMode}}, select the approved device{{end}} and save a unique login. Return with Back to check registration.</p>
         <p><strong>Shared</strong> rings the primary device for accounts without a dedicated login. To test a phone before pairing, set the shared credentials below and explicitly enable the line. It starts off on new installations.</p>
         <details class="sip-login"><summary>Set or replace the shared login</summary><div data-slot="login"></div></details>
         <div data-slot="shared"></div>
@@ -520,20 +520,38 @@
 
       <p class="detail"><a href="https://github.com/Ringmeow/Ringmeow/blob/main/docs/SETUP.md#6-configure-a-desk-phone-or-softphone" target="_blank" rel="noopener noreferrer">Open the SIP device setup guide ↗ (Yealink, FRITZ!Box, Zoiper and more)</a></p>
       {{if .ManagedSIPDevices}}
-        {{if .SIPLocalOnly}}<p class="detail">SIP currently accepts registrations on this server only. To connect a phone or PBX over the network, enter the device’s IP address below and save. Use the loopback address for a softphone running on this server.</p>
-        {{else}}<p class="detail">This installation accepts SIP registrations from {{.SIPPeer}}. To use a device at another address, enter its IP below. Ringmeow updates the listening address and firewall rules.</p>{{end}}
+        {{if .SIPLocalOnly}}<p class="detail">SIP currently accepts registrations on this server only. To connect phones over your network, choose how they connect below and save.</p>
+        {{else if .SIPHomeMode}}<p class="detail">Any phone on your home network ({{.SIPHomeNetwork}}) can log in with a SIP username and password. You do not need to know its IP address.</p>
+        {{else}}<p class="detail">This installation accepts SIP registrations from {{.SIPPeer}}{{if .AdditionalSIPPeerText}} and {{.AdditionalSIPPeerText}}{{end}}. Use <strong>Add a phone</strong> below, or choose how phones connect and save. Ringmeow updates the listening address and firewall rules.</p>{{end}}
       {{else}}<p class="detail">The primary SIP device is {{.SIPPeer}}. To add another approved device, update the host or Docker configuration and its firewall rules, then restart Ringmeow.</p>{{end}}
       {{if .ManagedSIPDevices}}
-      <form action="/sip-devices" method="post" class="add">
+      <form action="/sip-devices" method="post" class="add sip-access-form">
         <input type="hidden" name="token" value="{{.FormToken}}">
+        <fieldset class="sip-access">
+          <legend>Which phones may connect?</legend>
+          <label class="inline-choice"><input type="radio" name="sip-access" value="home"{{if or .SIPHomeMode .SIPLocalOnly}} checked{{end}}> <span><strong>Any phone on my home network{{if .SIPHomeNetwork}} ({{.SIPHomeNetwork}}){{end}}</strong> · recommended<br><span class="detail">Phones still need a SIP username and password. Keeps working when your router gives a phone a new address.</span></span></label>
+          <label class="inline-choice"><input type="radio" name="sip-access" value="exact"{{if not (or .SIPHomeMode .SIPLocalOnly)}} checked{{end}}> <span><strong>Only these addresses</strong> · stricter<br><span class="detail">For a PBX or phones with fixed addresses, or if people you do not trust share your network.</span></span></label>
+        </fieldset>
         <div class="fields">
-          <label>SIP device or PBX IP address<input name="default-peer" value="{{.SIPDeviceIP}}" required></label>
-          <label>Additional SIP device IPs<input name="additional-peers" value="{{.AdditionalSIPPeerText}}" aria-describedby="additional-sip-help" placeholder="192.168.1.25, 10.20.30.40"></label>
+          <label data-sip-exact>SIP device or PBX IP address<input name="default-peer" value="{{.SIPDeviceIP}}" aria-describedby="default-sip-help"></label>
+          <label data-sip-exact>Additional SIP device IPs<input name="additional-peers" value="{{.AdditionalSIPPeerText}}" aria-describedby="additional-sip-help" placeholder="192.168.1.25, 10.20.30.40"></label>
           <label>Current admin password<input name="password" type="password" autocomplete="current-password" required></label>
         </div>
-        <p id="additional-sip-help" class="detail">Enter the IP addresses of any extra phones, softphones, or PBXs, separated by commas. For VPN connections, use the IP that Ringmeow sees.{{if .SIPBrowserIP}} This browser connects from <strong>{{.SIPBrowserIP}}</strong>. Use that IP if your softphone is on this device and uses the same network route.{{end}} Save and restart, then open <strong>SIP settings</strong> on the linked WhatsApp account to assign an added device to a dedicated SIP extension. The shared extension uses the primary SIP device.</p>
+        <p id="default-sip-help" class="detail" data-sip-home>With <strong>Any phone on my home network</strong>, leave the addresses empty. To connect from another network, such as a VPN, choose <strong>Only these addresses</strong>.</p>
+        <p id="additional-sip-help" class="detail" data-sip-exact>Enter the IP addresses of any extra phones, softphones, or PBXs, separated by commas. For VPN connections, use the IP that Ringmeow sees.{{if .SIPBrowserIP}} This browser connects from <strong>{{.SIPBrowserIP}}</strong>. Use that IP if your softphone is on this device and uses the same network route.{{end}} Save and restart, then open <strong>SIP settings</strong> on the linked WhatsApp account to assign an added device to a dedicated SIP extension. The shared extension uses the primary SIP device.</p>
         <button>Save SIP devices and restart</button>
       </form>
+      {{end}}
+      {{if .AddPhoneAvailable}}
+      <div class="add-phone" data-add-phone>
+        <h3>Add a phone</h3>
+        <p class="detail">Press <strong>Add a phone</strong>, then enter the Server, Port, Username and SIP password from Phone settings on the new phone. {{if .SIPHomeMode}}Ringmeow shows the phone here when it logs in.{{else}}For 10 minutes Ringmeow accepts a login from any address on your home network ({{.SIPHomeNetwork}}). It keeps the first phone that logs in with a correct password and saves its address.{{end}}</p>
+        <p class="add-phone-status" data-add-phone-status role="status" aria-live="polite">{{if .AddPhone.Active}}Waiting for a phone until {{.AddPhone.Until.Local.Format "15:04"}}.{{end}}{{with .AddPhone.Found}} Found number {{.User}} at {{.Address}}.{{end}}</p>
+        <form action="/sip-devices/add-phone" method="post" class="inline-actions"><input type="hidden" name="token" value="{{.FormToken}}">
+          <button name="action" value="start" data-add-phone-start{{if .AddPhone.Active}} hidden{{end}}>＋ Add a phone</button>
+          <button name="action" value="stop" class="danger" data-add-phone-stop{{if not .AddPhone.Active}} hidden{{end}}>Stop waiting</button>
+        </form>
+      </div>
       {{end}}
       <details class="advanced"><summary>Detailed steps</summary>
       <ol class="sip-steps">

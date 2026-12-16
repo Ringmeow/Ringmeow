@@ -27,6 +27,6 @@ func (p *adminPasswords) setSharedLineEnabled(ctx context.Context, shared *regis
 	shared.disabled = !enabled
 	shared.address = netip.AddrPort{}
 	shared.bindingExpiry = time.Time{}
-	shared.nonce = ""
+	shared.nonces = nil
 	return nil
 }

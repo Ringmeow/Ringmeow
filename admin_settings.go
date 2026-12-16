@@ -57,6 +57,7 @@ type adminPasswords struct {
 	db              *sql.DB
 	values          passwordValues
 	routes          map[string]*registrar
+	learnedDevices  *sipDevices // saved by Add a phone since the service started
 	setupCredential [32]byte
 	setupCodePath   string
 }
@@ -178,7 +179,7 @@ func (r *registrar) applyPassword(values passwordValues) {
 	r.sip256, r.sipMD5 = values.SIP256, values.SIPMD5
 	r.address = netip.AddrPort{}
 	r.bindingExpiry = time.Time{}
-	r.nonce = ""
+	r.nonces = nil
 }
 
 func saveAdminFile(path string, value any) error {

@@ -210,6 +210,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 	}
 	savedDevices := saved.SIPDevices
 	sipRecovery := false
+	var homeNetwork netip.Prefix // set in home-network mode
 	peersSetting := setting("ADDITIONAL_SIP_PEERS")
 	if savedDevices != nil {
 		bind, err = savedDevices.bindAddress(bind)
@@ -226,6 +227,9 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 				return err
 			}
 			peersSetting = savedDevices.Additional
+			if homeNetwork, err = savedDevices.homeNetwork(bind); err != nil {
+				return err
+			}
 		}
 	}
 	webPort, err := strconv.Atoi(adminPort)
@@ -314,8 +318,19 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 	}
 	if connection.canConfigureSIP() {
 		connection.backup.activeDevices = snapshotSIPDevices(bind, peer, approvedPeers)
+		if homeNetwork.IsValid() {
+			connection.backup.activeDevices = &sipDevices{Bind: bind.String(), Default: savedDevices.Default, Home: true}
+		}
 	}
 	registry := &registrar{approvedPeers: approvedPeers, listenAddress: net.JoinHostPort(bind.String(), strconv.Itoa(sipPort)), peer: peer, user: user, protocol: protocol}
+	if !sipRecovery && (homeNetwork.IsValid() || connection.canConfigureSIP()) {
+		registry.access = &sipAccess{home: homeNetwork, bind: bind}
+	}
+	network := &sipNetworkState{ctx: ctx, connection: connection, passwords: passwords, shared: registry, access: registry.access, protocol: protocol, port: sipPort, bind: bind}
+	if registry.access != nil {
+		registry.access.changed = network.addPhoneChanged
+		registry.access.learned = network.keep
+	}
 	if saved := passwords.snapshot(); saved.SIPUser != "" {
 		registry.applyPassword(saved)
 	}
@@ -521,7 +536,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		}
 	}
 	admin.Handler = accounts.entries[0].dashboardHandler(passwords, callers, registry, accounts, connection)
-	if err := connection.syncDeviceFirewall(ctx, protocol, sipPort, false, bind, peer, approvedPeers); err != nil {
+	if err := connection.syncDeviceFirewall(ctx, protocol, sipPort, false, bind, peer, approvedPeers, homeNetwork); err != nil {
 		return err
 	}
 	if !sipRecovery {
@@ -536,27 +551,23 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		log.Printf("Default SIP port 5060 is in use. Ringmeow will use %d.", sipPort)
 	}
 	if runtimeFile := setting("RUNTIME_FILE"); runtimeFile != "" {
-		status := struct {
-			PID              int          `json:"pid"`
-			Bind             string       `json:"bind"`
-			Peer             string       `json:"peer"`
-			AdditionalPeers  []netip.Addr `json:"additionalPeers,omitempty"`
-			WebPort          int          `json:"webPort"`
-			WebSecondaryPort int          `json:"webSecondaryPort,omitempty"`
-			SIPPort          int          `json:"sipPort"`
-			SIPProtocol      string       `json:"sipProtocol"`
-			AdminMode        string       `json:"adminMode"`
-			AdminLAN         string       `json:"adminLan,omitempty"`
-		}{
-			PID: os.Getpid(), Bind: bind.String(), Peer: peer.String(), AdditionalPeers: approvedPeers,
+		status := runtimeStatus{
+			PID: os.Getpid(), Bind: bind.String(), AdditionalPeers: approvedPeers,
 			WebPort: ports.Web, WebSecondaryPort: connection.secondaryWebPort, SIPPort: ports.SIP, SIPProtocol: protocol, AdminMode: connection.mode,
 		}
+		status.setDevices(peer, approvedPeers, homeNetwork)
 		if lanAddress.IsValid() {
 			status.AdminLAN = lanAddress.String()
 		}
 		if err := saveAdminFile(runtimeFile, status); err != nil {
 			return fmt.Errorf("could not record service readiness: %w", err)
 		}
+		// The firewall helper follows later changes to this file: Add a
+		// phone opening or closing, and a new phone being kept.
+		network.setRuntime(func(peer netip.Addr, extra []netip.Addr, sipNetwork netip.Prefix) error {
+			status.setDevices(peer, extra, sipNetwork)
+			return saveAdminFile(runtimeFile, status)
+		})
 		defer os.Remove(runtimeFile)
 		if linuxSetup && runtimeFile == "/run/ringmeow/connection.json" {
 			// Expose only the local protocol and port to unprivileged desktop users.

@@ -35,14 +35,15 @@ func (v accountSIP) valid() bool {
 }
 
 func (v accountSIP) registrar(shared *registrar) *registrar {
-	peer := shared.peer
-	if v.PeerIP != "" {
+	peer := shared.device()
+	// In home-network mode the line learns its phone's address at login.
+	if home, _ := shared.access.homeNetwork(); v.PeerIP != "" && !home.IsValid() {
 		peer, _ = netip.ParseAddr(v.PeerIP)
 		if !shared.permitsPeer(peer) {
 			peer = netip.Addr{}
 		}
 	}
-	return &registrar{peer: peer, protocol: shared.protocol, user: v.User, sip256: v.SHA256, sipMD5: v.MD5}
+	return &registrar{peer: peer, access: shared.access, protocol: shared.protocol, user: v.User, sip256: v.SHA256, sipMD5: v.MD5}
 }
 
 func (p *adminPasswords) initializeRoutes(shared *registrar) {
@@ -104,7 +105,7 @@ func (p *adminPasswords) changeAccountSIP(ctx context.Context, shared *registrar
 				return errors.New("Choose an approved device in the SIP settings.")
 			}
 			peerIP = peer.String()
-			if peer == shared.peer {
+			if peer == shared.device() {
 				peerIP = ""
 			}
 		}
@@ -193,7 +194,7 @@ func (p *adminPasswords) pruneAccountSIP(ctx context.Context, remove func(string
 				route.disabled = true
 				route.address = netip.AddrPort{}
 				route.bindingExpiry = time.Time{}
-				route.nonce = ""
+				route.nonces = nil
 				route.mu.Unlock()
 			}
 			delete(p.routes, identity)

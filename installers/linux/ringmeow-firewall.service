@@ -1,0 +1,7 @@
+[Unit]
+Description=Update Ringmeow's firewall rules after Add a phone
+After=ringmeow.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/ringmeow/firewall.py --refresh

@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch for Ringmeow SIP device changes made while it runs
+
+[Path]
+PathChanged=/run/ringmeow/connection.json
+Unit=ringmeow-firewall.service
+
+[Install]
+WantedBy=multi-user.target

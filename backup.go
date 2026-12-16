@@ -296,9 +296,12 @@ func (b *backupManager) prepareRestore(ctx context.Context, blob []byte, passphr
 			}
 			peer, err := localIP(values.SIPDevices.Default)
 			bind := netip.MustParseAddr("127.0.0.1")
-			if err == nil && !peer.IsLoopback() {
+			switch {
+			case err == nil && !peer.IsLoopback():
 				bind, err = selectSIPListeningAddress(values.SIPDevices.Default, sipPort)
-			} else if connection.address.IsLoopback() {
+			case values.SIPDevices.Home && values.SIPDevices.Default == "":
+				bind, err = homeRestoreBind(values.SIPDevices, connection, fallbackDevice, sipPort)
+			case connection.address.IsLoopback():
 				bind = connection.address
 			}
 			if err != nil {
@@ -363,7 +366,11 @@ func (b *backupManager) prepareRestore(ctx context.Context, blob []byte, passphr
 			if err != nil {
 				return servicePorts{}, netip.Addr{}, err
 			}
-			if err := connection.syncDeviceFirewall(ctx, connection.sipProtocol, selected.SIP, true, targetBind, peer, extra); err != nil {
+			network, err := values.SIPDevices.homeNetwork(targetBind)
+			if err != nil {
+				return servicePorts{}, netip.Addr{}, err
+			}
+			if err := connection.syncDeviceFirewall(ctx, connection.sipProtocol, selected.SIP, true, targetBind, peer, extra, network); err != nil {
 				return servicePorts{}, netip.Addr{}, err
 			}
 		} else if err := syncSIPFirewall(ctx, connection.firewallSocket, connection.sipProtocol, selected.SIP, true); err != nil {
@@ -534,4 +541,22 @@ func parseRestoreForm(r *http.Request) (*http.Request, error) {
 	}
 	r.PostForm = fields
 	return r.WithContext(context.WithValue(r.Context(), restoreDataKey{}, data)), nil
+}
+
+// homeRestoreBind picks the SIP address for a restored home-network setup
+// that names no device: the address of an entered device's route, the saved
+// address if this PC still has it, or this PC's network address.
+func homeRestoreBind(devices *sipDevices, connection dashboardConnection, fallbackDevice string, sipPort int) (netip.Addr, error) {
+	if fallbackDevice != "" {
+		return selectSIPListeningAddress(fallbackDevice, sipPort)
+	}
+	if bind, err := devices.bindAddress(connection.address); err == nil && devices.Bind != "" && !bind.IsLoopback() {
+		return bind, nil
+	}
+	for _, bind := range []netip.Addr{connection.lanAddress, connection.address} {
+		if bind.IsValid() && bind.Is4() && bind.IsPrivate() {
+			return bind, nil
+		}
+	}
+	return netip.Addr{}, errors.New("No home network address was found for this restore. Enter the phone or PBX IP address or select Keep SIP local to this PC.")
 }

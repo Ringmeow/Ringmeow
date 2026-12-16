@@ -508,7 +508,8 @@ var errUnexpectedMedia = errors.New("the SIP phone answered with an unexpected m
 // was declined or was busy is a success: the phones rang, which is the alert.
 func ringForAlert(ctx context.Context, phone *diago.Diago, dialogs *sipDialogPeers, route *registrar, ringFor time.Duration, caller string) error {
 	target, ok := route.target()
-	if !ok {
+	peer, _ := netip.ParseAddr(target.Host) // this call's device, even if the line learns a new address meanwhile
+	if !ok || !peer.IsValid() {
 		return errors.New("no SIP phone is registered for this account")
 	}
 	from := &sip.FromHeader{DisplayName: caller, Address: sip.Uri{User: "ringmeow", Host: "ringmeow.local"}}
@@ -519,7 +520,7 @@ func ringForAlert(ctx context.Context, phone *diago.Diago, dialogs *sipDialogPee
 	defer stopRing()
 	callID := sip.CallIDHeader(rand.Text() + "@ringmeow.local")
 	if dialogs != nil {
-		dialogs.active.Store(callID.Value(), route.peer)
+		dialogs.active.Store(callID.Value(), peer)
 		defer dialogs.active.Delete(callID.Value())
 	}
 	secure := route.protocol == "tls"
@@ -539,7 +540,7 @@ func ringForAlert(ctx context.Context, phone *diago.Diago, dialogs *sipDialogPee
 			// names anything else is replaced by an empty description, which
 			// diago refuses before creating any RTP session: it then sends ACK
 			// and BYE itself, so the phone is not left with an open call.
-			body, valid := normalizeSIPAudioSDP(response.Body(), route.peer, secure)
+			body, valid := normalizeSIPAudioSDP(response.Body(), peer, secure)
 			if !valid {
 				rejected.Store(true)
 				response.SetBody([]byte{})
@@ -569,7 +570,7 @@ func ringForAlert(ctx context.Context, phone *diago.Diago, dialogs *sipDialogPee
 	}
 	// The same checks as a bridged call, after diago has applied the answer.
 	remote, ok := netip.AddrFromSlice(med.MediaSession().Raddr.IP)
-	if !ok || remote.Unmap() != route.peer || !validAnswer(dialog.InviteResponse.Body(), route.peer, secure) {
+	if !ok || remote.Unmap() != peer || !validAnswer(dialog.InviteResponse.Body(), peer, secure) {
 		bye()
 		return errUnexpectedMedia
 	}

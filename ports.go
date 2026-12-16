@@ -111,7 +111,7 @@ func (p *adminPasswords) savePorts(ctx context.Context, connection dashboardConn
 	if !next.matchesAdmin(password) {
 		return errors.New("The current admin password is incorrect.")
 	}
-	if (next.Ports != (servicePorts{}) && next.Ports != connection.ports) || next.SIPTransport != connection.savedSIPTransport || next.SIPDevices != connection.savedDevices || next.HTTPDisabled != connection.savedHTTPDisabled {
+	if (next.Ports != (servicePorts{}) && next.Ports != connection.ports) || next.SIPTransport != connection.savedSIPTransport || next.SIPDevices != p.runningDevices(connection) || next.HTTPDisabled != connection.savedHTTPDisabled {
 		return errors.New("A network settings change is already waiting for restart.")
 	}
 	next.Ports = requested

@@ -76,13 +76,13 @@ func TestManagedDockerFirewallDevices(t *testing.T) {
 		request <- line
 		_, _ = conn.Write([]byte("OK\n"))
 	}()
-	if err := c.syncDeviceFirewall(t.Context(), "udp", 5060, true, bind, primary, extra); err != nil {
+	if err := c.syncDeviceFirewall(t.Context(), "udp", 5060, true, bind, primary, extra, netip.Prefix{}); err != nil {
 		t.Fatal(err)
 	}
 	if got := <-request; got != "check-devices udp 5060 192.168.0.101 192.168.0.254 192.168.0.118\n" {
 		t.Fatal(got)
 	}
-	if err := c.syncDeviceFirewall(t.Context(), "udp", 5060, true, primary, bind, nil); err == nil {
+	if err := c.syncDeviceFirewall(t.Context(), "udp", 5060, true, primary, bind, nil, netip.Prefix{}); err == nil {
 		t.Fatal("host bind address change accepted")
 	}
 }

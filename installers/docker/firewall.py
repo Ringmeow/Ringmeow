@@ -26,6 +26,15 @@ def private(value):
     return addr
 
 
+def home_network(value, bind):
+    """A private home network of /16 to /30 that contains the host address."""
+    network = ipaddress.IPv4Network(value)
+    if bind.is_loopback or not 16 <= network.prefixlen <= 30 or bind not in network or not any(
+            network.subnet_of(n) for n in PRIVATE[:3]):
+        raise ValueError("invalid SIP home network")
+    return network
+
+
 def parse(value):
     protocol, raw_port, *devices = value.split()
     port = int(raw_port)
@@ -33,12 +42,18 @@ def parse(value):
         raise ValueError("invalid SIP firewall request")
     bind, primary = map(private, CONFIG.read_text().split())
     if devices:
-        if not 2 <= len(devices) <= 22 or private(devices[0]) != bind:
+        if not 2 <= len(devices) <= 23 or private(devices[0]) != bind:
             raise ValueError("invalid or changed host address")
-        peers = list(dict.fromkeys(map(private, devices[1:])))
+        networks = [home_network(d, bind) for d in devices[1:] if "/" in d]
+        if len(networks) > 1:
+            raise ValueError("only one SIP home network supported")
+        peers = list(dict.fromkeys(private(d) for d in devices[1:] if "/" not in d))
+        if networks:
+            # Addresses inside the network are already admitted; nft refuses overlaps.
+            peers = [networks[0], *(p for p in peers if p not in networks[0])]
     else:
         peers = [primary]
-    if any(p.is_loopback != bind.is_loopback or (p == bind and not bind.is_loopback) for p in peers):
+    if any(isinstance(p, ipaddress.IPv4Address) and (p.is_loopback != bind.is_loopback or (p == bind and not bind.is_loopback)) for p in peers):
         raise ValueError("incompatible SIP peer")
     if bind.is_loopback and len(peers) != 1:
         raise ValueError("only one loopback peer supported")

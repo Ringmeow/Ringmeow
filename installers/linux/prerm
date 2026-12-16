@@ -26,6 +26,7 @@ if [ -d /run/systemd/system ]; then
     remove)
       systemctl disable --now ringmeow-update.timer
       systemctl disable --now ringmeow-power.path
+      systemctl disable --now ringmeow-firewall.path
       # Never stop the updater while it acts on its own behalf (replacing
       # or rolling back this package); stopping it would abandon its rollback.
       if [ "${2:-}" != in-favour ] && [ "$updater" != yes ]; then

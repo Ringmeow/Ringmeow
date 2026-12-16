@@ -136,6 +136,8 @@ jobs:
           python3 -m py_compile installers/linux/firewall.py
           python3 .github/scripts/test-debian-updater.py
           python3 .github/scripts/test-power-action.py
+          python3 .github/scripts/test-linux-firewall.py
+          (cd installers/docker && python3 -B test_firewall.py)
           sh -n install.sh
           bash -n install.sh
           python3 - <<'PY'
@@ -331,6 +333,16 @@ jobs:
           status=$(sudo ufw status numbered)
           grep -Eq '443/tcp +ALLOW IN +Anywhere +# Ringmeow \(Dashboard\)$' <<< "$status"
           if grep -Eq '8443/tcp.*# Ringmeow' <<< "$status"; then exit 1; fi
+          # Home-network mode: one rule for the network replaces the addresses inside it.
+          sudo tee /run/ringmeow/connection.json >/dev/null <<'JSON'
+          {"pid":1,"bind":"192.168.50.10","sipNetwork":"192.168.50.0/24","additionalPeers":["192.168.50.21"],"sipPort":5060,"sipProtocol":"udp","webPort":443}
+          JSON
+          sudo python3 installers/linux/firewall.py --refresh
+          status=$(sudo ufw status numbered)
+          printf '%s\n' "$status"
+          test "$(grep -c '192\.168\.50\.0/24 .*# Ringmeow (SIP)$' <<< "$status")" -eq 1
+          test "$(grep -c '192\.168\.50\.0/24 .*# Ringmeow (RTP media)$' <<< "$status")" -eq 1
+          if grep -Eq '192\.168\.50\.2[01] .*# Ringmeow' <<< "$status"; then exit 1; fi
           sudo python3 installers/linux/firewall.py --remove
           status=$(sudo ufw status numbered)
           printf '%s\n' "$status"
@@ -389,6 +401,7 @@ jobs:
           sudo systemctl is-enabled ringmeow.service
           systemctl is-enabled --quiet ringmeow-update.timer
           systemctl is-enabled --quiet ringmeow-power.path
+          systemctl is-enabled --quiet ringmeow-firewall.path
           # A request the consumer must refuse: consumed once, logged, nothing powered off.
           sudo runuser -u ringmeow -- sh -c 'printf "halt\n" > /run/ringmeow/power-request'
           for _ in $(seq 1 20); do [ ! -e /run/ringmeow/power-request ] && break; sleep 0.5; done

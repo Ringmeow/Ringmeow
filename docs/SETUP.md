@@ -54,19 +54,30 @@ https://192.168.50.10:8443/
 
 HTTP is also available on the default port 8443. Under **Connection and ports**, selecting 80 or 443 also enables the other standard web port if available. The selected port continues working if the other is busy. Custom ports share HTTP and HTTPS. **Allow HTTP access** is on by default on Debian; to disable it, sign in over HTTPS first. Use HTTPS on a trusted network and verify the server certificate if prompted.
 
-Keep the unconfigured Dashboard off the internet. The first visitor to finish setup controls the installation. Select **New installation** and create a unique admin password of 24 to 128 characters. No setup code is required. Sign in to start the guide. Set up two-step verification and save your recovery codes, review the network address and ports, approve a SIP device and pair WhatsApp. Save each change before selecting **Next**. After sign-in, **Skip for now** advances without saving and **Go to Dashboard** leaves the guide. Leaving the pairing step cancels a pending scan started there. Choose **Finish** to see the Dashboard. To return later, including after a change of browser or server address, choose **Help → Open setup guide**. Finish or dismiss the reminder to hide it permanently. Use **Show SIP password** to record a new SIP login before saving. Existing SIP passwords cannot be recovered. Existing installations do not start the guide automatically. To migrate instead, choose **Restore from backup**, submit the encrypted file and passphrase and sign in after restart with the restored password and MFA. You will use this password for Dashboard sign-in and for administrator-only settings changes.
+Keep the unconfigured Dashboard off the internet. The first visitor to finish setup controls the installation. Select **New installation** and create a unique admin password of 24 to 128 characters. No setup code is required. Sign in to start the guide. Set up two-step verification and save your recovery codes, review the network address and ports, choose which phones may connect and pair WhatsApp. Save each change before selecting **Next**. After sign-in, **Skip for now** advances without saving and **Go to Dashboard** leaves the guide. Leaving the pairing step cancels a pending scan started there. Choose **Finish** to see the Dashboard. To return later, including after a change of browser or server address, choose **Help → Open setup guide**. Finish or dismiss the reminder to hide it permanently. Use **Show SIP password** to record a new SIP login before saving. Existing SIP passwords cannot be recovered. Existing installations do not start the guide automatically. To migrate instead, choose **Restore from backup**, submit the encrypted file and passphrase and sign in after restart with the restored password and MFA. You will use this password for Dashboard sign-in and for administrator-only settings changes.
 
 ## 3. Add a SIP device
 
-Find the IP address of your desk phone, PBX, or softphone. On a Yealink phone, its IP address is shown in the phone's status screen.
+Open **Set up a SIP device** in the Ringmeow Dashboard and choose which phones may connect.
 
-Open **Set up a SIP device** in the Ringmeow Dashboard.
+**Any phone on my home network** (recommended):
 
-1. Enter the IP address of your primary SIP device.
-2. If you have more devices, enter the other IP addresses under **Additional SIP device IPs**, separating them with commas. For example, `192.168.50.21, 192.168.50.22`.
-3. Enter the current admin password, save, and allow Ringmeow to restart.
+1. Select **Any phone on my home network**. The Dashboard shows the network, for example `192.168.50.0/24`.
+2. Enter the current admin password, save, and allow Ringmeow to restart.
+3. Enter the server, port, username and SIP password on each phone (see section 6). Ringmeow learns each phone's address when it logs in, so you never need to find it, and a phone keeps working if your router gives it a new address.
+
+Phones still need a valid SIP username and password, and devices outside your home network are refused. Give each phone its own SIP login under the linked account's **SIP settings**. Phones that share one login take turns as that line's phone.
+
+**Only these addresses** (stricter). Use this for a PBX or FRITZ!Box with a fixed address, a VPN, or a network shared with people you do not trust:
+
+1. Find the IP address of your desk phone, PBX, or softphone. On a Yealink phone, its IP address is shown in the phone's status screen. Reserve it in your router so it stays the same.
+2. Select **Only these addresses** and enter the IP address of your primary SIP device.
+3. If you have more devices, enter the other IP addresses under **Additional SIP device IPs**, separating them with commas. For example, `192.168.50.21, 192.168.50.22`.
+4. Enter the current admin password, save, and allow Ringmeow to restart.
 
 For a VPN connection, enter the source IP address Ringmeow sees for the SIP device. The local Wi-Fi IP may differ. If your browser and softphone run on the same device using the same route, the Dashboard shows the browser's connection address as a hint.
+
+**Add a phone without its IP address.** Select **Add a phone**, then enter the details from **Phone settings** on the new phone within 10 minutes. In strict mode, Ringmeow accepts a login from anywhere on your home network during those 10 minutes, saves the first phone that logs in with a correct password, and closes again. The Dashboard shows the phone it found. Select **Stop waiting** to close early.
 
 Ringmeow displays its SIP server address and port in the registration card. This is the address your SIP phone connects to.
 

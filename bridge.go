@@ -257,7 +257,8 @@ func (b *bridge) forward(parent context.Context, call *meowcaller.Call, identity
 		return
 	}
 	target, ok := route.target()
-	if !ok {
+	peer, _ := netip.ParseAddr(target.Host) // this call's device, even if the line learns a new address meanwhile
+	if !ok || !peer.IsValid() {
 		return
 	}
 	number := identity.Phone
@@ -269,7 +270,7 @@ func (b *bridge) forward(parent context.Context, call *meowcaller.Call, identity
 	b.note("Sending SIP INVITE to the SIP device")
 	callID := sip.CallIDHeader(rand.Text() + "@ringmeow.local")
 	if b.dialogs != nil {
-		b.dialogs.active.Store(callID.Value(), route.peer)
+		b.dialogs.active.Store(callID.Value(), peer)
 		defer b.dialogs.active.Delete(callID.Value())
 	}
 	dialog, med, err := b.phone.Invite(ring, target, diago.InviteOptions{
@@ -281,7 +282,7 @@ func (b *bridge) forward(parent context.Context, call *meowcaller.Call, identity
 			// Normalize the final SDP before diago initializes RTP from it.
 			// The registered peer remains the only permitted media destination.
 			if response.IsSuccess() {
-				if body, valid := normalizeSIPAudioSDP(response.Body(), route.peer, route.protocol == "tls"); valid {
+				if body, valid := normalizeSIPAudioSDP(response.Body(), peer, route.protocol == "tls"); valid {
 					response.SetBody(body)
 				}
 			}
@@ -300,10 +301,10 @@ func (b *bridge) forward(parent context.Context, call *meowcaller.Call, identity
 		_ = dialog.Hangup(bye)
 	}()
 	remote, ok := netip.AddrFromSlice(med.MediaSession().Raddr.IP)
-	if !ok || remote.Unmap() != route.peer || ctx.Err() != nil || call.State() != meowcaller.CallPhaseRinging {
+	if !ok || remote.Unmap() != peer || ctx.Err() != nil || call.State() != meowcaller.CallPhaseRinging {
 		return
 	}
-	if !validAnswer(dialog.InviteResponse.Body(), route.peer, route.protocol == "tls") {
+	if !validAnswer(dialog.InviteResponse.Body(), peer, route.protocol == "tls") {
 		return
 	}
 	if !answer() {

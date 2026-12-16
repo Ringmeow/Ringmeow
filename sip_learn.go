@@ -1,0 +1,219 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"log"
+	"net/netip"
+	"strings"
+	"sync"
+	"time"
+)
+
+// sipNetworkState keeps the firewall and the runtime status in step with the
+// SIP devices while Ringmeow runs: after Add a phone opens or closes, and
+// after it keeps a new phone.
+type sipNetworkState struct {
+	ctx        context.Context
+	connection dashboardConnection
+	passwords  *adminPasswords
+	shared     *registrar
+	access     *sipAccess
+	protocol   string
+	port       int
+	bind       netip.Addr
+
+	mu      sync.Mutex
+	runtime func(peer netip.Addr, extra []netip.Addr, network netip.Prefix) error
+}
+
+func (s *sipNetworkState) setRuntime(update func(peer netip.Addr, extra []netip.Addr, network netip.Prefix) error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.runtime = update
+}
+
+// network is the home network in home-network mode, or the network Add a
+// phone opened, or none.
+func (s *sipNetworkState) network() netip.Prefix {
+	if home, _ := s.access.homeNetwork(); home.IsValid() {
+		return home
+	}
+	if learn, _, ok := s.access.learning(time.Now()); ok {
+		return learn
+	}
+	return netip.Prefix{}
+}
+
+// refresh applies the current SIP devices to the firewall.
+func (s *sipNetworkState) refresh() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	peer, extra := s.shared.devices()
+	network := s.network()
+	if err := s.connection.syncDeviceFirewall(s.ctx, s.protocol, s.port, false, s.bind, peer, extra, network); err != nil {
+		return err
+	}
+	if s.runtime != nil {
+		return s.runtime(peer, extra, network)
+	}
+	return nil
+}
+
+// addPhoneChanged runs when Add a phone opens or closes in strict mode.
+func (s *sipNetworkState) addPhoneChanged(bool) {
+	if err := s.refresh(); err != nil {
+		log.Printf("Could not update the SIP firewall for Add a phone: %v", err)
+	}
+}
+
+// keep saves the address of a phone that Add a phone found, so it keeps
+// working after a restart, and lets it through the firewall.
+func (s *sipNetworkState) keep(route *registrar, addr netip.Addr) {
+	saved, err := s.passwords.keepLearnedPhone(s.ctx, s.connection, s.shared, route, addr)
+	if err != nil {
+		log.Printf("Add a phone could not save the new phone's address: %v", err)
+	} else if saved != nil {
+		log.Printf("Add a phone saved a new SIP phone at %s.", addr)
+		// Backups made from now on keep the new phone. Taken after the
+		// settings lock: a running backup reads the settings.
+		if backup := s.connection.backup; backup != nil {
+			backup.mu.Lock()
+			if backup.activeDevices != nil {
+				backup.activeDevices = saved
+			}
+			backup.mu.Unlock()
+		}
+	}
+	if err := s.refresh(); err != nil {
+		log.Printf("Could not update the SIP firewall for the new phone: %v", err)
+	}
+}
+
+// runtimeStatus is the service's runtime file. On Debian the firewall
+// helper reads it to admit the SIP devices.
+type runtimeStatus struct {
+	PID              int          `json:"pid"`
+	Bind             string       `json:"bind"`
+	Peer             string       `json:"peer,omitempty"`
+	AdditionalPeers  []netip.Addr `json:"additionalPeers,omitempty"`
+	SIPNetwork       string       `json:"sipNetwork,omitempty"` // every phone on this network may connect
+	WebPort          int          `json:"webPort"`
+	WebSecondaryPort int          `json:"webSecondaryPort,omitempty"`
+	SIPPort          int          `json:"sipPort"`
+	SIPProtocol      string       `json:"sipProtocol"`
+	AdminMode        string       `json:"adminMode"`
+	AdminLAN         string       `json:"adminLan,omitempty"`
+}
+
+func (s *runtimeStatus) setDevices(peer netip.Addr, extra []netip.Addr, network netip.Prefix) {
+	s.Peer, s.SIPNetwork = "", ""
+	if peer.IsValid() {
+		s.Peer = peer.String()
+	}
+	s.AdditionalPeers = extra
+	if network.IsValid() {
+		s.SIPNetwork = network.String()
+	}
+}
+
+// runningDevices is the SIP devices setting the running service uses: the
+// one it started with, or the one Add a phone saved since. Call with p.mu.
+func (p *adminPasswords) runningDevices(connection dashboardConnection) *sipDevices {
+	if p.learnedDevices != nil {
+		return p.learnedDevices
+	}
+	return connection.savedDevices
+}
+
+func (p *adminPasswords) keepLearnedPhone(ctx context.Context, connection dashboardConnection, shared, route *registrar, addr netip.Addr) (*sipDevices, error) {
+	if !addr.IsValid() {
+		return nil, errors.New("no address")
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.values.SIPDevices != p.runningDevices(connection) {
+		// A saved change waits for a restart. The phone works until then.
+		return nil, errors.New("a network settings change is waiting for restart")
+	}
+	_, extra := shared.devices()
+	bind := connection.address
+	var devices sipDevices
+	if p.values.SIPDevices != nil {
+		devices = *p.values.SIPDevices
+	} else {
+		devices = *snapshotSIPDevices(bind, netip.Addr{}, extra)
+	}
+	if devices.Home {
+		return nil, nil
+	}
+	oldDefault, _ := localIP(devices.Default)
+	account := ""
+	if route != shared {
+		for key, r := range p.routes {
+			if r == route {
+				account = key
+				break
+			}
+		}
+		if account == "" {
+			return nil, errors.New("the SIP account is no longer set up")
+		}
+	}
+	additional := extra
+	if route == shared {
+		devices.Default = addr.String()
+		if oldDefault.IsValid() && !oldDefault.IsLoopback() && oldDefault != addr && !containsAddr(additional, oldDefault) {
+			additional = append(additional, oldDefault)
+		}
+	} else if addr != oldDefault && !containsAddr(additional, addr) {
+		additional = append(additional, addr)
+	}
+	kept := make([]string, 0, len(additional))
+	for _, a := range additional {
+		if a != addr || route != shared {
+			kept = append(kept, a.String())
+		}
+	}
+	devices.Additional = strings.Join(kept, ", ")
+	if devices.Bind == "" {
+		devices.Bind = bind.String()
+	}
+	resolveBind, err := devices.bindAddress(bind)
+	if err != nil {
+		return nil, err
+	}
+	if _, _, err := devices.resolve(resolveBind); err != nil {
+		return nil, err
+	}
+	next := p.values
+	next.SIPDevices = &devices
+	if account != "" {
+		entry := next.AccountSIP[account]
+		entry.PeerIP = addr.String()
+		if addr == oldDefault {
+			entry.PeerIP = ""
+		}
+		next.AccountSIP = cloneAccountSIP(next.AccountSIP)
+		next.AccountSIP[account] = entry
+	}
+	if err := p.persist(ctx, next); err != nil {
+		return nil, errors.New("could not save SIP devices")
+	}
+	p.values = next
+	p.learnedDevices = next.SIPDevices
+	if route != shared {
+		shared.approve(addr)
+	} else if !oldDefault.IsLoopback() {
+		shared.approve(oldDefault)
+	}
+	return next.SIPDevices, nil
+}
+
+func cloneAccountSIP(in map[string]accountSIP) map[string]accountSIP {
+	out := make(map[string]accountSIP, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
+}
