@@ -590,3 +590,8 @@ html.christmas { background-color: #fff8e6; --accent: #027a82; --muted: #4b5d70;
 @media (max-width: 720px) {
   .dashboard-sidebar { border-right: 0; border-bottom: 2px solid var(--rm-navy); }
 }
+
+/* About: the after-update quick check */
+#about #quick-check { margin: 26px 0 4px; }
+#about .quick-check { margin: 12px 0 14px; padding-left: 1.4em; }
+#about .quick-check li { margin: 6px 0; }

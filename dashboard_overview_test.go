@@ -47,13 +47,13 @@ func TestOverviewReflectsLinkedAccountsAndDND(t *testing.T) {
 	if !strings.Contains(html, `<footer class="detail sidebar-footer"><span>Ringmeow v0.1.50-1</span><span>© Ringmeow.com</span></footer></aside>`) {
 		t.Fatal("sidebar footer missing or in wrong order")
 	}
-	for _, part := range []string{`data-initial-view="updates"`, `data-dashboard-view="overview"`, `data-dashboard-view="system"`, `data-dashboard-view="about"`, `data-title="About Ringmeow" data-description="">
+	for _, part := range []string{`data-initial-view="updates"`, `data-dashboard-view="overview"`, `data-dashboard-view="system"`, `data-dashboard-view="about"`, `After an update: quick check`, `Press <strong>Ring my phones</strong>`, `data-title="About Ringmeow" data-description="">
       <img class="brand-image" src="/ringmeow-logo.svg" alt="Ringmeow" width="420" height="112">
       <p>Ringmeow version: <strong>0.1.50-1</strong></p>
       <p>Copyright: <strong>© Ringmeow.com</strong></p>
       <p>Licence: <strong>Free and open source · GPL-3.0</strong></p>
       <p>Chief Ringing Officer: <strong>Misty the Cat 🐾</strong></p>
-    </section>`, `data-dashboard-view="updates"`, `data-dashboard-view="backup"`, `data-dashboard-view="sip-setup"`, `1 linked account`, `SIP server 192.168.50.10:5060`, `docs/SETUP.md#6-configure-a-desk-phone-or-softphone`, `action="/restore"`, `action="/backup"`} {
+      <h3 id="quick-check">After an update: quick check</h3>`, `data-dashboard-view="updates"`, `data-dashboard-view="backup"`, `data-dashboard-view="sip-setup"`, `1 linked account`, `SIP server 192.168.50.10:5060`, `docs/SETUP.md#6-configure-a-desk-phone-or-softphone`, `action="/restore"`, `action="/backup"`} {
 		if !strings.Contains(html, part) {
 			t.Errorf("missing %s", part)
 		}
