@@ -872,7 +872,7 @@ jobs:
 
           You no longer need to know your phone's IP address. Under **SIP devices**, choose how phones may connect:
 
-          - **Any device on my home network:** any phone on your home network can log in with the SIP username and password. Phones that get a new address from your router keep working.
+          - **Any phone on my home network:** any phone on your home network can log in with the SIP username and password. Phones that get a new address from your router keep working.
           - **Only these devices:** as before, only the addresses you save. Press **Add a phone**, then log the phone in within ten minutes: Ringmeow saves the address of the first phone that logs in.
 
           Ringmeow keeps the firewall in step either way. Upgrades keep **Only these devices** until you change it.

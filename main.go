@@ -228,7 +228,14 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 			}
 			peersSetting = savedDevices.Additional
 			if homeNetwork, err = savedDevices.homeNetwork(bind); err != nil {
-				return err
+				if !linuxSetup {
+					return err
+				}
+				// Keep the Dashboard reachable so the setting can be changed.
+				sipRecovery = true
+				log.Printf("Saved home network no longer fits this PC's network (%v). SIP paused until the SIP devices are saved again.", err)
+				bind, homeNetwork = netip.MustParseAddr("127.0.0.1"), netip.Prefix{}
+				peer, peersSetting = bind, ""
 			}
 		}
 	}

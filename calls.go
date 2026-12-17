@@ -1,7 +1,9 @@
 package main
 
 import (
+	"cmp"
 	"context"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -106,7 +108,7 @@ func whatsNew(version string) string {
 	notes := map[string]string{
 		"1.0.7":  "A small fix: under SIP devices, Add a phone now hides as soon as you tick Any phone on my home network, without saving first.",
 		"1.0.6":  "Add a phone now appears only with Only these addresses, where it saves the phone’s address. With Any phone on my home network, every phone on your network can already log in, so there is nothing to add.",
-		"1.0.5":  "Adding a phone is easier: choose Any device on my home network under SIP devices, or press Add a phone and log in from the phone within ten minutes. Enter your SIP passwords again once, the same ones your phones use, and make a new backup: backups from before 1.0.5 cannot be restored.",
+		"1.0.5":  "Adding a phone is easier: choose Any phone on my home network under SIP devices, or press Add a phone and log in from the phone within ten minutes. Enter your SIP passwords again once, the same ones your phones use, and make a new backup: backups from before 1.0.5 cannot be restored.",
 		"1.0.4":  "A few fixes: the quick check’s WhatsApp accounts link now opens the right page, and Docker setups can no longer have caller changes undone by an old list file.",
 		"1.0.3":  "Ringmeow is now a trade mark: you will see Ringmeow™ on the sign-in page, the About page and the setup script.",
 		"1.0.2":  "The About page now has a two-minute quick check to run after each update: ring your phones, take a WhatsApp call and make one.",
@@ -123,4 +125,44 @@ func whatsNew(version string) string {
 		return note
 	}
 	return "Ringmeow was updated to version " + version + "."
+}
+
+// whatsNewSince joins the notes of every version after seen, up to version,
+// newest first, so a skipped release's note is not lost.
+func whatsNewSince(seen, version string) string {
+	seenBase, _, _ := strings.Cut(seen, "-")
+	base, _, _ := strings.Cut(version, "-")
+	notes := []string{whatsNew(version)}
+	if seenBase == "" {
+		return notes[0]
+	}
+	for _, earlier := range noteVersions {
+		if len(notes) == 3 {
+			break
+		}
+		if compareVersions(earlier, base) < 0 && compareVersions(earlier, seenBase) > 0 {
+			notes = append(notes, whatsNew(earlier))
+		}
+	}
+	return strings.Join(notes, "\n\n")
+}
+
+// noteVersions lists the versions with a note, newest first.
+var noteVersions = []string{"1.0.7", "1.0.6", "1.0.5", "1.0.4", "1.0.3", "1.0.2", "1.0.1", "1.0.0"}
+
+func compareVersions(a, b string) int {
+	as, bs := strings.Split(a, "."), strings.Split(b, ".")
+	for i := 0; i < len(as) || i < len(bs); i++ {
+		var x, y int
+		if i < len(as) {
+			x, _ = strconv.Atoi(as[i])
+		}
+		if i < len(bs) {
+			y, _ = strconv.Atoi(bs[i])
+		}
+		if x != y {
+			return cmp.Compare(x, y)
+		}
+	}
+	return 0
 }

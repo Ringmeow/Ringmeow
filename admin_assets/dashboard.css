@@ -11,7 +11,7 @@
 }
 html { scroll-padding-top: var(--navigation-height, 72px); }
 * { box-sizing: border-box; }
-.sip-access-form [hidden], .add-phone [hidden] { display: none !important; }
+[hidden] { display: none !important; }
 body { margin: 0; }
 a { color: var(--accent); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
@@ -601,4 +601,3 @@ html.christmas { background-color: #fff8e6; --accent: #027a82; --muted: #4b5d70;
 .add-phone { border: 1px solid var(--line); border-radius: 9px; padding: 12px 14px; margin: 14px 0; }
 .add-phone h3 { margin: 0 0 6px; }
 .add-phone-status:empty { display: none; }
-.sip-access-form [hidden], .add-phone [hidden] { display: none !important; }

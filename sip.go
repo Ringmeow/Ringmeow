@@ -77,7 +77,23 @@ func (r *registrar) acceptsRegister(addr netip.Addr) bool {
 		return home.Contains(addr) && addr != bind
 	}
 	learn, bind, ok := r.access.learning(time.Now())
-	return ok && learn.Contains(addr) && addr != bind
+	if !ok || !learn.Contains(addr) || addr == bind {
+		return false
+	}
+	// Add a phone never takes a login away from a phone that is using it.
+	current := r.registeredFrom(time.Now())
+	return !current.IsValid() || current == addr
+}
+
+// registeredFrom is the address of the phone logged in on this line, if its
+// login has not run out.
+func (r *registrar) registeredFrom(now time.Time) netip.Addr {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.address.IsValid() && now.Before(r.bindingExpiry) {
+		return r.address.Addr().Unmap()
+	}
+	return netip.Addr{}
 }
 
 func parseApprovedPeers(raw string, primary, bind netip.Addr) ([]netip.Addr, error) {
@@ -297,11 +313,14 @@ func (r *registrar) storeNonce(from netip.Addr, nonce sipNonce, now time.Time) {
 				delete(r.nonces, addr)
 			}
 		}
-		for addr := range r.nonces {
-			if len(r.nonces) < maxPendingNonces {
-				break
+		for len(r.nonces) >= maxPendingNonces {
+			var oldest netip.Addr
+			for addr, pending := range r.nonces {
+				if !oldest.IsValid() || pending.expires.Before(r.nonces[oldest].expires) {
+					oldest = addr
+				}
 			}
-			delete(r.nonces, addr)
+			delete(r.nonces, oldest)
 		}
 	}
 	r.nonces[from] = nonce

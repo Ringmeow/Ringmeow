@@ -347,7 +347,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		}
 		view.BackupDue = connection.backup != nil && p.restart != nil && (saved.LastBackup.IsZero() || time.Since(saved.LastBackup) > backupReminderAge)
 		if saved.SeenVersion != appVersion && !passwords.setupPending() {
-			view.WhatsNew = whatsNew(appVersion)
+			view.WhatsNew = whatsNewSince(saved.SeenVersion, appVersion)
 		}
 		if r.URL.Path == "/password" && r.PostForm.Get("account") == "sip" && r.PostForm.Get("guide") == "sip" {
 			view.InitialView = "sip-setup"
@@ -1310,11 +1310,15 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		}
 		deviceIP := strings.TrimSpace(r.PostForm.Get("default-peer"))
 		home := r.PostForm.Get("sip-access") == "home"
+		if home {
+			// The address fields are hidden in home-network mode but still sent.
+			deviceIP = ""
+		}
 		bind := connection.address
 		var err error
 		switch {
 		case connection.managedHostFirewall:
-		case home && deviceIP == "":
+		case home:
 			bind, err = homeSIPBind(connection)
 		default:
 			bind, err = selectSIPListeningAddress(deviceIP, connection.ports.SIP)

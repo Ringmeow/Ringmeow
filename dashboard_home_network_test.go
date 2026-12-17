@@ -100,7 +100,7 @@ func TestDashboardHomeNetworkAndAddAPhone(t *testing.T) {
 		t.Fatal("Add a phone still waiting after Stop")
 	}
 	// Choosing the home network needs no device address.
-	got := do(http.MethodPost, "/sip-devices", url.Values{"token": {form}, "sip-access": {"home"}, "default-peer": {""}, "additional-peers": {"192.168.1.31"}, "password": {password}}, cookies)
+	got := do(http.MethodPost, "/sip-devices", url.Values{"token": {form}, "sip-access": {"home"}, "default-peer": {"10.8.0.5"}, "additional-peers": {"192.168.1.31"}, "password": {password}}, cookies)
 	if got.Code != http.StatusAccepted {
 		t.Fatalf("saving home-network mode returned %d: %s", got.Code, got.Body.String())
 	}

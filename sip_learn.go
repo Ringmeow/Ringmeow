@@ -61,10 +61,33 @@ func (s *sipNetworkState) refresh() error {
 }
 
 // addPhoneChanged runs when Add a phone opens or closes in strict mode.
-func (s *sipNetworkState) addPhoneChanged(bool) {
-	if err := s.refresh(); err != nil {
-		log.Printf("Could not update the SIP firewall for Add a phone: %v", err)
+func (s *sipNetworkState) addPhoneChanged(open bool) {
+	err := s.refresh()
+	if err == nil {
+		return
 	}
+	log.Printf("Could not update the SIP firewall for Add a phone: %v", err)
+	if open {
+		return
+	}
+	// The home network must not stay open: keep trying to close it.
+	go func() {
+		for attempt := 0; attempt < 20; attempt++ {
+			select {
+			case <-s.ctx.Done():
+				return
+			case <-time.After(30 * time.Second):
+			}
+			if _, _, open := s.access.learning(time.Now()); open {
+				return // Add a phone opened again; its close retries.
+			}
+			if err := s.refresh(); err == nil {
+				log.Print("SIP firewall closed to the home network again.")
+				return
+			}
+		}
+		log.Print("Could not close the SIP firewall to the home network. Restart Ringmeow.")
+	}()
 }
 
 // keep saves the address of a phone that Add a phone found, so it keeps
@@ -73,6 +96,9 @@ func (s *sipNetworkState) keep(route *registrar, addr netip.Addr) {
 	saved, err := s.passwords.keepLearnedPhone(s.ctx, s.connection, s.shared, route, addr)
 	if err != nil {
 		log.Printf("Add a phone could not save the new phone's address: %v", err)
+		if route != s.shared {
+			s.shared.approve(addr) // works until the next restart
+		}
 	} else if saved != nil {
 		log.Printf("Add a phone saved a new SIP phone at %s.", addr)
 		// Backups made from now on keep the new phone. Taken after the
@@ -142,7 +168,7 @@ func (p *adminPasswords) keepLearnedPhone(ctx context.Context, connection dashbo
 	if p.values.SIPDevices != nil {
 		devices = *p.values.SIPDevices
 	} else {
-		devices = *snapshotSIPDevices(bind, netip.Addr{}, extra)
+		devices = *snapshotSIPDevices(bind, shared.device(), extra)
 	}
 	if devices.Home {
 		return nil, nil
@@ -188,6 +214,16 @@ func (p *adminPasswords) keepLearnedPhone(ctx context.Context, connection dashbo
 	}
 	next := p.values
 	next.SIPDevices = &devices
+	if route == shared && oldDefault.IsValid() && !oldDefault.IsLoopback() && oldDefault != addr {
+		// Dedicated logins that used the old default device stay with it.
+		next.AccountSIP = cloneAccountSIP(next.AccountSIP)
+		for key, entry := range next.AccountSIP {
+			if entry.PeerIP == "" {
+				entry.PeerIP = oldDefault.String()
+				next.AccountSIP[key] = entry
+			}
+		}
+	}
 	if account != "" {
 		entry := next.AccountSIP[account]
 		entry.PeerIP = addr.String()
