@@ -88,9 +88,13 @@ unchanged() {
   login check
 }
 
-# 1. The new version cannot start: the previous one is put back.
+# 1. The new version cannot start: the previous one is put back. Only the
+# new version is stopped from starting, so the rollback can succeed.
+printf '#!/bin/sh\ntest "$(dpkg-query -W -f=%s ringmeow)" != %s\n' "'\${Version}'" "$version" |
+  sudo tee /usr/local/sbin/ringmeow-test-failure >/dev/null
+sudo chmod 0755 /usr/local/sbin/ringmeow-test-failure
 sudo install -d /etc/systemd/system/ringmeow.service.d
-printf '[Service]\nExecStartPre=/bin/false\n' | sudo tee /etc/systemd/system/ringmeow.service.d/test-failure.conf >/dev/null
+printf '[Service]\nExecStartPre=/usr/local/sbin/ringmeow-test-failure\n' | sudo tee /etc/systemd/system/ringmeow.service.d/test-failure.conf >/dev/null
 sudo systemctl daemon-reload
 if upgrade_from_file; then exit 1; fi
 test "$(dpkg-query -W -f='${db:Status-Abbrev}|${Version}' ringmeow)" = "ii |${previous#v}"
