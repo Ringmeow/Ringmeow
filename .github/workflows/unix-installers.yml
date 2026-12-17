@@ -849,7 +849,13 @@ jobs:
           (cd dist && printf '%s  Ringmeow.deb\n' "$(cat Ringmeow.deb.sha256)" | sha256sum -c -)
           tag="v$(dpkg-deb -f dist/Ringmeow.deb Version)"
           cat > release-notes.md <<'NOTES'
-          ### After updating: two quick steps
+          ### Add a phone, only where it is needed
+
+          **Add a phone** now appears only with **Only these addresses**, where it saves the address of the phone that logs in. With **Any phone on my home network**, every phone on your network can already log in with the SIP username and password, so there is nothing to add.
+
+          This release was published by owner decision before the independent review it normally gets; that review follows.
+
+          ### Updating from 1.0.4 or earlier: two quick steps
 
           1. **Enter your SIP passwords again.** SIP passwords are now stored in a new way. The Dashboard lists the logins that need it: enter the **same** password again under **Passwords → SIP credentials**, and for a WhatsApp account with its own SIP login, under that account's **SIP settings**. Your phones keep the same password; until you do this they cannot log in.
           2. **Make a new backup.** Backups made before 1.0.5 cannot be restored. New backups are saved as `.ringmeow-backup` files.
