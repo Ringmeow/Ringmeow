@@ -54,6 +54,7 @@ before_settings=$(settings)
 account="$(id -u ringmeow):$(id -g ringmeow)"
 jail=/etc/fail2ban/jail.d/ringmeow-dashboard.local
 sudo install -d /etc/fail2ban/jail.d
+sudo install -d -m700 /var/lib/ringmeow-updater
 # one-time move: begin
 # Leftovers Setup and earlier versions wrote under the product's earlier name.
 printf '# Managed by WhatsSIP Setup\n[ringmeow-dashboard]\nenabled = false\n' | sudo tee "$jail" >/dev/null
