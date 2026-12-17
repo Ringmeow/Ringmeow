@@ -10,7 +10,7 @@ Use the web Dashboard to link your WhatsApp account, set up your SIP device, and
 
 If Ringmeow is useful to you, a donation helps fund development, installer maintenance, and testing on Debian Linux and Raspberry Pi.
 
-[**Donate to support Ringmeow**](https://monzo.me/johnwaller/40.00?h=rSeSxn&d=Ringmeow&account_type=personal)
+[**Donate to support Ringmeow**](https://ko-fi.com/ringmeow)
 
 [Share feedback about Ringmeow](https://github.com/Ringmeow/Ringmeow/discussions/1).
 
