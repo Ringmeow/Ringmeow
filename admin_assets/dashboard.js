@@ -55,6 +55,8 @@ function showSIPAccess() {
   const home = sipAccessForm.querySelector('input[name="sip-access"][value="home"]').checked;
   for (const field of sipAccessForm.querySelectorAll("[data-sip-exact]")) field.hidden = home;
   for (const field of sipAccessForm.querySelectorAll("[data-sip-home]")) field.hidden = !home;
+  // Add a phone saves an address, so it belongs to "Only these addresses".
+  if (addPhone) addPhone.hidden = home;
 }
 if (sipAccessForm) {
   sipAccessForm.addEventListener("change", showSIPAccess);
