@@ -849,7 +849,11 @@ jobs:
           (cd dist && printf '%s  Ringmeow.deb\n' "$(cat Ringmeow.deb.sha256)" | sha256sum -c -)
           tag="v$(dpkg-deb -f dist/Ringmeow.deb Version)"
           cat > release-notes.md <<'NOTES'
-          ### Fixes
+          ### A meow
+
+          - Answer a **Ring my phones** test call and you now hear a cat meow instead of beeps. The meow is made by Ringmeow itself, so no sound file is downloaded.
+
+          ### Earlier in 1.0.8: Fixes
 
           - Dashboard buttons that do not apply, such as **Use shared line**, **Fix** and **Open setup guide**, are hidden again.
           - **Add a phone** never takes a SIP login away from a phone that is logged in with it. WhatsApp accounts with their own SIP login stay on their own phone when Add a phone gives the shared line a new one.

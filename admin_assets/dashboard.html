@@ -104,7 +104,7 @@
           <span class="health-icon" aria-hidden="true">{{if $health}}!{{else}}✓{{end}}</span>
           <div><h2 id="health-title">{{if not $health}}Everything is working{{else if eq (len $health) 1}}1 thing needs attention{{else}}{{len $health}} things need attention{{end}}</h2>
           <p class="detail" id="health-detail">{{if $health}}Fix these so WhatsApp calls can ring your phones.{{else}}WhatsApp calls will ring your phones.{{end}}</p></div>
-          {{if .SIPDeviceStatuses}}<form action="/test-ring" method="post" class="health-test"><input type="hidden" name="token" value="{{.FormToken}}"><button title="Rings each connected phone for 20 seconds, showing Ringmeow test. Answer to hear a short tone.">☎ Ring my phones</button></form>{{end}}
+          {{if .SIPDeviceStatuses}}<form action="/test-ring" method="post" class="health-test"><input type="hidden" name="token" value="{{.FormToken}}"><button title="Rings each connected phone for 20 seconds, showing Ringmeow test. Answer to hear a cat meow.">☎ Ring my phones</button></form>{{end}}
         </div>
         <ul id="health-list"{{if not $health}} hidden{{end}}>{{range $health}}<li{{if .Static}} data-static{{end}}><a href="{{.Link}}">{{.Text}} <span aria-hidden="true">›</span></a></li>{{end}}</ul>
         {{if and .BackupDue (linkedAccountCount .Accounts)}}<p class="backup-reminder"><span aria-hidden="true">▤</span> {{if .LastBackup}}Your last backup was on {{.LastBackup}}.{{else}}You have not downloaded a backup yet.{{end}} A backup lets you restore your accounts and settings if this machine fails. <a href="#backup">Back up now <span aria-hidden="true">›</span></a></p>{{end}}
@@ -201,7 +201,7 @@
       <h3 id="quick-check">After an update: quick check</h3>
       <p class="detail">About two minutes. It covers what the automatic release tests cannot: real WhatsApp calls on your own phones.</p>
       <ol class="quick-check">
-        <li>Press <strong>Ring my phones</strong> on the Dashboard. Every phone should ring, and you should hear the test tone when you answer.</li>
+        <li>Press <strong>Ring my phones</strong> on the Dashboard. Every phone should ring, and you should hear a cat meow when you answer.</li>
         <li>Call your WhatsApp number from another phone. Your phone should ring, and you should be able to talk both ways.</li>
         <li>If you use outgoing calls, call a WhatsApp number from your phone.</li>
       </ol>
@@ -496,7 +496,7 @@
           <span class="overview-badge" data-sip-device-state data-state="{{.State}}" title="{{.State}}">{{badgeText .State}}</span>
         </div>{{end}}
       </div>
-      <form action="/sip-devices/test-ring" method="post" class="phone-test"><input type="hidden" name="token" value="{{.FormToken}}"><button>☎ Ring my phones</button> <span class="detail">Rings each connected phone for 20 seconds, showing <strong>Ringmeow test</strong>. Answer it to hear a short tone, which checks the sound too.</span></form>
+      <form action="/sip-devices/test-ring" method="post" class="phone-test"><input type="hidden" name="token" value="{{.FormToken}}"><button>☎ Ring my phones</button> <span class="detail">Rings each connected phone for 20 seconds, showing <strong>Ringmeow test</strong>. Answer it to hear a cat meow, which checks the sound too.</span></form>
       {{else}}<p class="detail">No phones have been set up yet.</p>{{end}}
       <details class="device-guides">
         <summary>How to enter these settings on your phone</summary>

@@ -486,9 +486,9 @@ func startPhoneTest(pairs []*pairing, route func(*pairing) (*registrar, error), 
 		phoneTestActive.Store(false)
 	}()
 	if len(lines) == 1 {
-		return "Your phone should ring now for 20 seconds, showing " + testCallerName + ". Answer it to hear a short tone, or let it ring.", true
+		return "Your phone should ring now for 20 seconds, showing " + testCallerName + ". Answer it to hear a cat meow, or let it ring.", true
 	}
-	return fmt.Sprintf("Your phones on %d lines should ring now for 20 seconds, showing %s. Answer one to hear a short tone, or let them ring.", len(lines), testCallerName), true
+	return fmt.Sprintf("Your phones on %d lines should ring now for 20 seconds, showing %s. Answer one to hear a cat meow, or let them ring.", len(lines), testCallerName), true
 }
 
 // errAlertSilenced marks a ring alert skipped on purpose, such as during Do Not Disturb.
@@ -625,7 +625,8 @@ func testTone(sampleRate, channels int) []byte {
 		seconds float64
 		pitch   float64 // 0 is a pause; otherwise scales the meow's pitch
 	}
-	pattern := []part{{0.9, 1}, {0.45, 0}, {0.75, 1.12}, {0.45, 0}, {1.0, 0.94}, {0.4, 0}}
+	// "Meow", a short "mew?", then a long "meeoow".
+	pattern := []part{{0.75, 1}, {0.4, 0}, {0.45, 1.15}, {0.45, 0}, {1.2, 0.9}, {0.4, 0}}
 	var samples []float64
 	for _, p := range pattern {
 		n := int(p.seconds * float64(sampleRate))
@@ -633,7 +634,7 @@ func testTone(sampleRate, channels int) []byte {
 			samples = append(samples, make([]float64, n)...)
 			continue
 		}
-		samples = append(samples, meow(n, sampleRate, p.pitch)...)
+		samples = append(samples, meow(n, sampleRate, p.pitch, uint32(len(samples)+1))...)
 	}
 	var peak float64
 	for _, v := range samples {
@@ -649,8 +650,10 @@ func testTone(sampleRate, channels int) []byte {
 	return out
 }
 
-// meow returns n samples of one meow, before scaling.
-func meow(n, sampleRate int, pitch float64) []float64 {
+// meow returns n samples of one meow, before scaling. It is made the way a
+// cat makes one: a buzzing voice with a little breath in it, shaped by a
+// small mouth that opens ("mi-aa") and then closes ("-ow").
+func meow(n, sampleRate int, pitch float64, seed uint32) []float64 {
 	// glide moves smoothly through (time, value) points, time from 0 to 1.
 	glide := func(t float64, points ...[2]float64) float64 {
 		for i := 1; i < len(points); i++ {
@@ -663,29 +666,48 @@ func meow(n, sampleRate int, pitch float64) []float64 {
 		}
 		return points[len(points)-1][1]
 	}
-	// resonance is how strongly the mouth shape passes frequency f.
-	resonance := func(f, centre, width float64) float64 {
-		d := (f - centre) / width
-		return 1 / (1 + d*d)
+	// noise is repeatable, so every call sounds the same.
+	noise := func() float64 {
+		seed = seed*1664525 + 1013904223
+		return float64(seed>>8)/float64(1<<23) - 1
 	}
+	rate := float64(sampleRate)
+	// A resonator is one resonance of the mouth (a Klatt resonator).
+	type resonator struct{ y1, y2 float64 }
+	resonate := func(r *resonator, x, centre, width float64) float64 {
+		centre = min(centre, 0.42*rate)
+		c := -math.Exp(-2 * math.Pi * width / rate)
+		b := 2 * math.Exp(-math.Pi*width/rate) * math.Cos(2*math.Pi*centre/rate)
+		y := (1-b-c)*x + b*r.y1 + c*r.y2
+		r.y2, r.y1 = r.y1, y
+		return y
+	}
+	var r1, r2, r3 resonator
 	out := make([]float64, n)
-	phase := 0.0
+	phase, wobble := 0.0, 0.0
 	for i := range out {
 		t := float64(i) / float64(n)
-		seconds := float64(i) / float64(sampleRate)
-		f0 := pitch * glide(t, [2]float64{0, 560}, [2]float64{0.35, 820}, [2]float64{1, 470})
-		f0 *= 1 + 0.012*math.Sin(2*math.Pi*6*seconds) // a little vibrato
-		// Vowel: m, ee, a, o, w.
-		f1 := glide(t, [2]float64{0, 350}, [2]float64{0.15, 500}, [2]float64{0.45, 850}, [2]float64{0.8, 600}, [2]float64{1, 450})
-		f2 := glide(t, [2]float64{0, 1500}, [2]float64{0.15, 2300}, [2]float64{0.45, 1500}, [2]float64{0.8, 1000}, [2]float64{1, 800})
-		level := glide(t, [2]float64{0, 0}, [2]float64{0.06, 0.45}, [2]float64{0.16, 1}, [2]float64{0.7, 0.9}, [2]float64{1, 0})
-		phase += 2 * math.Pi * f0 / float64(sampleRate)
-		var v float64
-		for k := 1; float64(k)*f0 < 0.45*float64(sampleRate); k++ {
-			f := float64(k) * f0
-			gain := resonance(f, f1, 120) + 0.7*resonance(f, f2, 180) + 0.04
-			v += gain / math.Pow(float64(k), 0.8) * math.Sin(float64(k)*phase)
+		// Pitch rises on "mi", holds through "aa" and falls on "ow".
+		f0 := pitch * glide(t, [2]float64{0, 620}, [2]float64{0.25, 900}, [2]float64{0.55, 820}, [2]float64{1, 480})
+		wobble = 0.995*wobble + 0.005*noise() // a cat's voice is never perfectly steady
+		f0 *= 1 + 0.4*wobble + 0.01*math.Sin(2*math.Pi*5.5*float64(i)/rate)
+		phase += 2 * math.Pi * f0 / rate
+		// The voice: harmonics up to the limit of the line, softer as they rise.
+		var voice float64
+		for k := 1; float64(k)*f0 < 0.45*rate; k++ {
+			voice += math.Sin(float64(k)*phase) / float64(k)
 		}
+		breath := glide(t, [2]float64{0, 0.35}, [2]float64{0.2, 0.12}, [2]float64{0.75, 0.15}, [2]float64{1, 0.5})
+		source := voice*(1-breath) + 2.5*breath*noise()
+		// The mouth: a cat's is small, so its resonances sit higher than a person's.
+		// m, ee, aa, ow, w.
+		f1 := glide(t, [2]float64{0, 500}, [2]float64{0.12, 750}, [2]float64{0.45, 1250}, [2]float64{0.8, 950}, [2]float64{1, 700})
+		f2 := glide(t, [2]float64{0, 1500}, [2]float64{0.12, 2600}, [2]float64{0.45, 2100}, [2]float64{0.8, 1500}, [2]float64{1, 1200})
+		f3 := glide(t, [2]float64{0, 3000}, [2]float64{0.12, 3600}, [2]float64{0.45, 3400}, [2]float64{1, 3000})
+		v := resonate(&r1, source, f1, 130)
+		v = resonate(&r2, v, f2, 170)
+		v = 0.6*v + 0.4*resonate(&r3, v, f3, 260)
+		level := glide(t, [2]float64{0, 0}, [2]float64{0.05, 0.35}, [2]float64{0.15, 1}, [2]float64{0.65, 0.85}, [2]float64{1, 0})
 		out[i] = level * v
 	}
 	return out

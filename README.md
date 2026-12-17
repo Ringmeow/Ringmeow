@@ -231,7 +231,7 @@ Open **Software updates**, select **Check for updates**, then choose **Install u
    - **Only these addresses** (stricter): enter the private IPs of the phones or PBX. Choose this for a PBX with a fixed address, a VPN, or a network shared with people you do not trust. Existing installations keep this mode until you change it.
 
    With **Only these addresses**, **Add a phone** accepts a login from anywhere on the home network for 10 minutes, then saves the first phone that logs in with a correct password and closes again. On Debian and with the managed Docker firewall, Ringmeow updates the firewall itself. Apply matching host firewall rules if your installation manages them manually.
-5. Wait for the phone to show **Online**, pair the receiving WhatsApp account, press **Ring my phones** on the Dashboard to check it rings (answer it to hear a short tone), then make a voice call from an allowed caller. Check ringing and audio both ways.
+5. Wait for the phone to show **Online**, pair the receiving WhatsApp account, press **Ring my phones** on the Dashboard to check it rings (answer it to hear a cat meow), then make a voice call from an allowed caller. Check ringing and audio both ways.
 
 ## Outgoing WhatsApp calls
 
