@@ -449,7 +449,7 @@ change_hostname() {
 }
 
 change_linux_password() {
-  printf '\nChange a Linux account password\n'
+  printf '\nChange your Linux user password\n'
   printf 'This is the password you use to log in to this computer (on its screen or over SSH).\n'
   printf 'It is not your Ringmeow Dashboard password. Ringmeow does not see or store it.\n'
   default_user=${SUDO_USER:-}
@@ -515,7 +515,7 @@ while [ "$#" -eq 0 ]; do
   printf '============================================\n\n'
   printf 'Bring your WhatsApp calls to your SIP phones.\n\n'
   printf 'This setup assistant will help you install,\nupdate and maintain Ringmeow.\n\n'
-  printf '  1) Install, upgrade or repair\n  2) Back up your settings\n  3) Restore a backup\n  4) Uninstall Ringmeow\n  5) Run health diagnostics\n  6) Configure operating system updates\n  7) Review network / static IP address\n  8) Check firewall\n  9) Change the computer name (hostname)\n 10) Change a Linux account password\n  0) Exit\n\n'
+  printf '  1) Install, upgrade or repair\n  2) Back up your settings\n  3) Restore a backup\n  4) Uninstall Ringmeow\n  5) Run health diagnostics\n  6) Configure operating system updates\n  7) Review network / static IP address\n  8) Check firewall\n  9) Change the computer name (hostname)\n 10) Change your Linux user password\n  0) Exit\n\n'
   printf '© Ringmeow.com · Ringmeow™ is a trade mark of the Ringmeow project\nChoose an option: '
   IFS= read -r choice || { printf '\nInput closed; setup cancelled.\n' >&2; exit 1; }
   choice=$(printf '%s' "$choice" | LC_ALL=C sed 's/^[[:space:]]*//;s/[[:space:]]*$//')

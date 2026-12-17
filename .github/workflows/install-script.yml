@@ -33,7 +33,7 @@ jobs:
           grep -F 'Welcome to Ringmeow' menu.txt
           grep -F '1) Install, upgrade or repair' menu.txt
           grep -F '9) Change the computer name (hostname)' menu.txt
-          grep -F '10) Change a Linux account password' menu.txt
+          grep -F '10) Change your Linux user password' menu.txt
           grep -F '0) Exit' menu.txt
       - name: Scan the setup script
         run: |
