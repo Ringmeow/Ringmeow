@@ -56,15 +56,13 @@ jail=/etc/fail2ban/jail.d/ringmeow-dashboard.local
 sudo install -d /etc/fail2ban/jail.d
 sudo install -d -m700 /var/lib/ringmeow-updater
 # one-time move: begin
-# Leftovers Setup and earlier versions wrote under the product's earlier name.
+# Leftovers Setup wrote under the product's earlier name.
 printf '# Managed by WhatsSIP Setup\n[ringmeow-dashboard]\nenabled = false\n' | sudo tee "$jail" >/dev/null
 printf '// Managed by WhatsSIP Setup\nUnattended-Upgrade::Automatic-Reboot "true";\nUnattended-Upgrade::Automatic-Reboot-Time "04:00";\nUnattended-Upgrade::Automatic-Reboot-WithUsers "true";\n' |
   sudo tee /etc/apt/apt.conf.d/99whatssip-reboot >/dev/null
 printf 'APT::Periodic::AutocleanInterval "7";\n' | sudo tee /etc/apt/apt.conf.d/52whatssip-os-maintenance >/dev/null
-sudo install -d /etc/fail2ban/filter.d /var/lib/whatssip-updater
+sudo install -d /etc/fail2ban/filter.d
 echo old | sudo tee /etc/fail2ban/filter.d/whatssip-dashboard.conf >/dev/null
-sudo touch /var/lib/whatssip-call.lock
-sudo ln -sfn ringmeow-update-settings /var/lib/whatssip-update-settings
 earlier_left() { sudo find /etc /var /usr /opt -xdev -iname '*whatssip*' -print | grep .; }
 # one-time move: end
 
