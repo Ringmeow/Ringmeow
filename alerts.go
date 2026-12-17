@@ -613,37 +613,80 @@ func playTestTone(ctx context.Context, med *diago.DialogMedia) {
 }
 
 // testTone returns about four seconds of 16-bit little-endian PCM: three
-// rounds of a low then high beep, softened at each edge to avoid clicks.
+// cat meows ("mee-ow"), made here rather than recorded, so no sound file is
+// shipped. Each meow is a rising then falling voice whose vowel slides from
+// "ee" to "ow", softened at each edge to avoid clicks. The loudest sample is
+// about a third of full scale, like the earlier beeps.
 func testTone(sampleRate, channels int) []byte {
 	if sampleRate <= 0 {
 		sampleRate = 8000
 	}
 	type part struct {
-		hz float64
-		ms int
+		seconds float64
+		pitch   float64 // 0 is a pause; otherwise scales the meow's pitch
 	}
-	var pattern []part
-	for range 3 {
-		pattern = append(pattern, part{880, 250}, part{0, 120}, part{1320, 250}, part{0, 650})
-	}
-	var out []byte
-	fade := sampleRate / 100 // 10 ms
+	pattern := []part{{0.9, 1}, {0.45, 0}, {0.75, 1.12}, {0.45, 0}, {1.0, 0.94}, {0.4, 0}}
+	var samples []float64
 	for _, p := range pattern {
-		n := sampleRate * p.ms / 1000
-		for i := range n {
-			var value float64
-			if p.hz > 0 {
-				gain := 1.0
-				if edge := min(i, n-1-i); edge < fade {
-					gain = float64(edge) / float64(fade)
-				}
-				value = 0.3 * gain * math.Sin(2*math.Pi*p.hz*float64(i)/float64(sampleRate))
-			}
-			sample := int16(value * math.MaxInt16)
-			for range channels {
-				out = append(out, byte(sample), byte(uint16(sample)>>8))
+		n := int(p.seconds * float64(sampleRate))
+		if p.pitch == 0 {
+			samples = append(samples, make([]float64, n)...)
+			continue
+		}
+		samples = append(samples, meow(n, sampleRate, p.pitch)...)
+	}
+	var peak float64
+	for _, v := range samples {
+		peak = max(peak, math.Abs(v))
+	}
+	out := make([]byte, 0, len(samples)*2*channels)
+	for _, v := range samples {
+		sample := int16(0.3 * v / peak * math.MaxInt16)
+		for range channels {
+			out = append(out, byte(sample), byte(uint16(sample)>>8))
+		}
+	}
+	return out
+}
+
+// meow returns n samples of one meow, before scaling.
+func meow(n, sampleRate int, pitch float64) []float64 {
+	// glide moves smoothly through (time, value) points, time from 0 to 1.
+	glide := func(t float64, points ...[2]float64) float64 {
+		for i := 1; i < len(points); i++ {
+			if t <= points[i][0] {
+				a, b := points[i-1], points[i]
+				x := (t - a[0]) / (b[0] - a[0])
+				x = (1 - math.Cos(math.Pi*x)) / 2
+				return a[1] + (b[1]-a[1])*x
 			}
 		}
+		return points[len(points)-1][1]
+	}
+	// resonance is how strongly the mouth shape passes frequency f.
+	resonance := func(f, centre, width float64) float64 {
+		d := (f - centre) / width
+		return 1 / (1 + d*d)
+	}
+	out := make([]float64, n)
+	phase := 0.0
+	for i := range out {
+		t := float64(i) / float64(n)
+		seconds := float64(i) / float64(sampleRate)
+		f0 := pitch * glide(t, [2]float64{0, 560}, [2]float64{0.35, 820}, [2]float64{1, 470})
+		f0 *= 1 + 0.012*math.Sin(2*math.Pi*6*seconds) // a little vibrato
+		// Vowel: m, ee, a, o, w.
+		f1 := glide(t, [2]float64{0, 350}, [2]float64{0.15, 500}, [2]float64{0.45, 850}, [2]float64{0.8, 600}, [2]float64{1, 450})
+		f2 := glide(t, [2]float64{0, 1500}, [2]float64{0.15, 2300}, [2]float64{0.45, 1500}, [2]float64{0.8, 1000}, [2]float64{1, 800})
+		level := glide(t, [2]float64{0, 0}, [2]float64{0.06, 0.45}, [2]float64{0.16, 1}, [2]float64{0.7, 0.9}, [2]float64{1, 0})
+		phase += 2 * math.Pi * f0 / float64(sampleRate)
+		var v float64
+		for k := 1; float64(k)*f0 < 0.45*float64(sampleRate); k++ {
+			f := float64(k) * f0
+			gain := resonance(f, f1, 120) + 0.7*resonance(f, f2, 180) + 0.04
+			v += gain / math.Pow(float64(k), 0.8) * math.Sin(float64(k)*phase)
+		}
+		out[i] = level * v
 	}
 	return out
 }
