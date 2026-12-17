@@ -850,7 +850,16 @@ jobs:
           (cd dist && printf '%s  Ringmeow.deb\n' "$(cat Ringmeow.deb.sha256)" | sha256sum -c -)
           tag="v$(dpkg-deb -f dist/Ringmeow.deb Version)"
           cat > release-notes.md <<'NOTES'
-          ### Stronger WhatsApp encryption
+          ### Remove a phone
+
+          - Each phone under **Phones** now has a **Remove** button.
+          - With **Any phone on my home network**, Ringmeow forgets the phone straight away, without a restart. If the phone still has the SIP account set up, it comes back the next time it logs in: delete the account on the phone, or change its SIP password under **Passwords**, to remove it for good.
+          - With **Only these addresses**, Remove deletes the phone's saved address and Ringmeow restarts to update its firewall rules. It asks for your admin password and confirmation first. Removing the main phone makes the next phone the main phone; the last phone cannot be removed.
+          - A removed phone's name is deleted too.
+
+          This release was published by owner decision before the independent review it normally gets; that review follows.
+
+          ### Earlier in 1.0.10: Stronger WhatsApp encryption
 
           - Ringmeow now uses the updated WhatsApp library with the post-quantum encryption WhatsApp is introducing, for message keys and for the connection to WhatsApp's servers. It is designed to stay secure even against future quantum computers.
           - The library update also brings more reliable reconnects and fixes that keep your linked device's encryption sessions safe after a reset. Calls work as before.
