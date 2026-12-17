@@ -849,7 +849,13 @@ jobs:
           (cd dist && printf '%s  Ringmeow.deb\n' "$(cat Ringmeow.deb.sha256)" | sha256sum -c -)
           tag="v$(dpkg-deb -f dist/Ringmeow.deb Version)"
           cat > release-notes.md <<'NOTES'
-          ### Add a phone, only where it is needed
+          ### Fix
+
+          - Under **SIP devices**, **Add a phone** now hides as soon as you tick **Any phone on my home network**, without saving first, and comes back if you tick **Only these addresses** again.
+
+          This release was published by owner decision before the independent review it normally gets; that review follows.
+
+          ### Earlier in 1.0.6: Add a phone, only where it is needed
 
           **Add a phone** now appears only with **Only these addresses**, where it saves the address of the phone that logs in. With **Any phone on my home network**, every phone on your network can already log in with the SIP username and password, so there is nothing to add.
 
