@@ -157,7 +157,7 @@ Add a SIP account with the same credentials. If automatic configuration fails, e
 
 For TLS, first select TLS in the Ringmeow Dashboard under **Connection and ports**, configure the SIP device for TLS and SRTP, and configure trust for the SIP server certificate. TLS uses SHA-256 Digest, while Debian UDP uses MD5 Digest by default for legacy SIP device compatibility.
 
-Save the account and wait for the phone to show **Online** on the Ringmeow Dashboard. Then press **Ring my phones** to check that it rings; the call shows **Ringmeow test** and stops after 20 seconds. Answer it to hear a short beeping tone: if you hear it, sound from Ringmeow reaches your phone. Open **Phone settings** under a phone to see and copy the exact server, port and username to enter.
+Save the account and wait for the phone to show **Online** on the Ringmeow Dashboard. Then press **Ring my phones** to check that it rings; the call shows **Ringmeow test** and stops after 20 seconds. Answer it to hear a cat meow: if you hear it, sound from Ringmeow reaches your phone. Open **Phone settings** under a phone to see and copy the exact server, port and username to enter.
 
 ## 7. Allow incoming calls
 
