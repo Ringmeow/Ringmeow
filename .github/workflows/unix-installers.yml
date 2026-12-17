@@ -520,7 +520,7 @@ jobs:
                       break
                   time.sleep(2 ** attempt)
           assert any(message in update for message in (b"latest public release", b"matches the latest release", b"new Ringmeow update is calling", b"Could not check GitHub for a Ringmeow update"))
-          fields = {"token": token, "default-peer": "192.168.53.2", "password": password}
+          fields = {"token": token, "default-peer": "192.168.53.2", "password": password, "restart-confirmed": "yes"}
           with browser.open(base + "/sip-devices", urlencode(fields).encode()) as result:
               assert result.status == 202
           PY
@@ -579,7 +579,7 @@ jobs:
               token = re.search(rb'name="token" value="([^"]+)"', login)[1].decode()
               client.open(base + "/login", urlencode({"token": token, "password": password}).encode()).close()
               settings = {"token": token, "password": password, "web": web_port,
-                          "sip": config["sipPort"], "sip-transport": protocol}
+                          "sip": config["sipPort"], "sip-transport": protocol, "restart-confirmed": "yes"}
               with client.open(base + "/ports", urlencode(settings).encode()) as result:
                   assert result.status == 202
               for _ in range(60):
@@ -620,7 +620,7 @@ jobs:
                       return base,browser,token
                   def toggle(scheme, port, enabled):
                       base, browser, token = authenticated(scheme, port)
-                      form = {"token":token,"password":password,"web":443,"sip":config["sipPort"],"http-setting":"1"}
+                      form = {"token":token,"password":password,"web":443,"sip":config["sipPort"],"http-setting":"1","restart-confirmed":"yes"}
                       if enabled: form["allow-http"] = "yes"
                       return browser.open(base + "/ports", urlencode(form).encode())
                   try:
