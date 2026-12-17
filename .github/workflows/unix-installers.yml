@@ -132,9 +132,13 @@ jobs:
           grep -Fq "./usr/share/applications/ringmeow.desktop" /tmp/ringmeow-files
           grep -Fq "./usr/share/icons/hicolor/scalable/apps/ringmeow.svg" /tmp/ringmeow-files
           grep -Fq "./usr/share/metainfo/ringmeow.metainfo.xml" /tmp/ringmeow-files
+          grep -Fq "./etc/update-motd.d/60-ringmeow" /tmp/ringmeow-files
+          grep -Fq "./usr/lib/ringmeow/login-message" /tmp/ringmeow-files
+          dpkg-deb --ctrl-tarfile "$package" | tar -xOf - ./conffiles | grep -Fxq /etc/update-motd.d/60-ringmeow
           python3 -m py_compile installers/linux/firewall.py
           python3 .github/scripts/test-debian-updater.py
           python3 .github/scripts/test-power-action.py
+          python3 .github/scripts/test-login-message.py
           python3 .github/scripts/test-linux-firewall.py
           (cd installers/docker && python3 -B test_firewall.py)
           sh -n install.sh
@@ -531,6 +535,9 @@ jobs:
           ss -Hlun | grep -Fq "192.168.53.1:$sip_port"
           curl --retry 10 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8443/login -o /tmp/ringmeow-lan.html
           lan_address=$(sudo python3 -c 'import json; print(json.load(open("/run/ringmeow/connection.json"))["adminLan"])')
+          sudo /etc/update-motd.d/60-ringmeow | tee /tmp/ringmeow-motd
+          grep -Fq "is running." /tmp/ringmeow-motd
+          grep -Fq "https://$lan_address:8443" /tmp/ringmeow-motd
           sudo openssl x509 -in /var/lib/ringmeow/tls/dashboard-lan.pem -out /tmp/ringmeow-web.crt
           curl --noproxy "*" --cacert /tmp/ringmeow-web.crt -fsS "https://$lan_address:8443/login" -o /tmp/ringmeow-https.html
           grep -qi 'sign in' /tmp/ringmeow-https.html
@@ -850,14 +857,20 @@ jobs:
           (cd dist && printf '%s  Ringmeow.deb\n' "$(cat Ringmeow.deb.sha256)" | sha256sum -c -)
           tag="v$(dpkg-deb -f dist/Ringmeow.deb Version)"
           cat > release-notes.md <<'NOTES'
-          ### Remove a phone
+          ### Dashboard address when you log in
+
+          - When you log in to the Ringmeow computer on its own screen or over SSH, it now shows whether Ringmeow is running and the address to open the Dashboard, for example `https://192.168.1.50:8443`.
+          - If Ringmeow is not running, the message says so and shows the command to check it.
+          - To turn the message off, delete `/etc/update-motd.d/60-ringmeow`. Upgrades leave it deleted.
+
+          This release was published by owner decision before the independent review it normally gets; that review follows.
+
+          ### Earlier in 1.0.11: Remove a phone
 
           - Each phone under **Phones** now has a **Remove** button.
           - With **Any phone on my home network**, Ringmeow forgets the phone straight away, without a restart. If the phone still has the SIP account set up, it comes back the next time it logs in: delete the account on the phone, or change its SIP password under **Passwords**, to remove it for good.
           - With **Only these addresses**, Remove deletes the phone's saved address and Ringmeow restarts to update its firewall rules. It asks for your admin password and confirmation first. Removing the main phone makes the next phone the main phone; the last phone cannot be removed.
           - A removed phone's name is deleted too.
-
-          This release was published by owner decision before the independent review it normally gets; that review follows.
 
           ### Earlier in 1.0.10: Stronger WhatsApp encryption
 

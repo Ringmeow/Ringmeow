@@ -1,0 +1,5 @@
+#!/bin/sh
+# Shows where to find the Ringmeow Dashboard at each console or SSH login.
+# To turn this message off, delete this file: upgrades leave it deleted.
+[ -x /usr/lib/ringmeow/login-message ] && /usr/lib/ringmeow/login-message
+exit 0

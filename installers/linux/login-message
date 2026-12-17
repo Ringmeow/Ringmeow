@@ -1,0 +1,72 @@
+#!/usr/bin/python3 -I
+"""Login message: tells whoever logs in where to find the Ringmeow Dashboard.
+
+Run by /etc/update-motd.d/60-ringmeow at each console or SSH login. It only
+prints values it has checked (an IPv4 address, a port number and a version),
+so a damaged runtime file cannot put other text on the terminal, and it never
+stops a login: any problem prints nothing.
+"""
+import ipaddress
+import json
+import re
+import subprocess
+from pathlib import Path
+
+RUNTIME = Path("/run/ringmeow/connection.json")
+
+
+def running(run=subprocess.run):
+    try:
+        return run(["systemctl", "is-active", "--quiet", "ringmeow.service"], timeout=3).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def installed_version(run=subprocess.run):
+    try:
+        out = run(["dpkg-query", "-W", "-f=${Version}", "ringmeow"], capture_output=True, text=True, timeout=3).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return out if re.fullmatch(r"[0-9][0-9A-Za-z.+~-]{0,40}", out or "") else ""
+
+
+def dashboard_address(status):
+    """The Dashboard address from the runtime file, or "" if it is not valid."""
+    if not isinstance(status, dict):
+        return ""
+    port = status.get("webPort")
+    if type(port) is not int or not 1 <= port <= 65535:
+        return ""
+    scheme = "http" if status.get("adminMode") == "http" else "https"
+    host = "localhost"
+    try:
+        lan = ipaddress.ip_address(status.get("adminLan") or "")
+        if lan.version == 4 and lan.is_private and not lan.is_loopback:
+            host = str(lan)
+    except ValueError:
+        pass
+    standard = (scheme, port) in (("https", 443), ("http", 80))
+    return f"{scheme}://{host}" if standard else f"{scheme}://{host}:{port}"
+
+
+def message(runtime=RUNTIME, run=subprocess.run):
+    if not running(run):
+        return "\n  Ringmeow is installed but not running.\n  Check it with: sudo systemctl status ringmeow\n"
+    version = installed_version(run)
+    name = f"Ringmeow {version.split('-')[0]}" if version else "Ringmeow"
+    try:
+        with open(runtime, "rb") as handle:
+            status = json.loads(handle.read(65536))
+    except (OSError, ValueError):
+        status = None
+    address = dashboard_address(status)
+    if not address:
+        return f"\n  {name} is running.\n"
+    return f"\n  {name} is running.\n  Open the Dashboard in your browser: {address}\n"
+
+
+if __name__ == "__main__":
+    try:
+        print(message())
+    except Exception:  # never stop a login
+        pass
