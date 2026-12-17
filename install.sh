@@ -381,13 +381,18 @@ change_hostname() {
   current=$(hostname 2>/dev/null || cat /etc/hostname 2>/dev/null || :)
   printf 'Current name: %s\n' "${current:-unknown}"
   container_type=$(systemd-detect-virt --container 2>/dev/null || :)
+  if [ "$container_type" = wsl ] || grep -qiE 'microsoft|wsl' /proc/sys/kernel/osrelease 2>/dev/null; then
+    container_type=wsl
+    printf 'This is WSL on Windows. WSL normally names Linux after the Windows computer;\n'
+    printf 'Ringmeow can save your own name in /etc/wsl.conf, used each time WSL starts.\n'
+  fi
   case "$container_type" in
     lxc)
       printf 'This is a Proxmox LXC container: change its hostname in Proxmox (container, DNS, Hostname).\n'
       printf 'No changes have been made.\n'
       return 0
       ;;
-    ''|none) ;;
+    ''|none|wsl) ;;
     *)
       printf 'This system runs in a container. Change its hostname where the container is managed.\n'
       printf 'No changes have been made.\n'
@@ -414,6 +419,43 @@ change_hostname() {
   printf 'Rename this computer from %s to %s? [y/N] ' "${current:-unknown}" "$new_name"
   IFS= read -r confirm || return 0
   case "$confirm" in y|Y|yes|YES) ;; *) printf 'No changes have been made.\n'; return 0 ;; esac
+  if [ "$container_type" = wsl ]; then
+    # Set [network] hostname in /etc/wsl.conf, keeping every other setting.
+    if run_as_root sh -c '
+      set -eu
+      new=$1 conf=/etc/wsl.conf
+      [ ! -L "$conf" ] || exit 1
+      [ ! -e "$conf" ] || cp -p "$conf" "$conf.ringmeow-before-rename"
+      temporary=$(mktemp /etc/.wsl.conf.XXXXXX)
+      trap "rm -f -- \"$temporary\"" EXIT
+      { [ ! -e "$conf" ] || cat "$conf"; } | awk -v new="$new" '"'"'
+        function put() { if (!done) print "hostname = " new; done = 1 }
+        /^[[:space:]]*\[/ {
+          if (section) put()
+          section = ($0 ~ /^[[:space:]]*\[network\][[:space:]]*$/)
+          print; next
+        }
+        section && /^[[:space:]]*hostname[[:space:]]*=/ { put(); next }
+        { print }
+        END {
+          if (section) put()
+          if (!done) { if (NR > 0) print ""; print "[network]"; print "hostname = " new }
+        }
+      '"'"' > "$temporary"
+      chmod 0644 "$temporary"
+      mv -f -- "$temporary" "$conf"
+    ' sh "$new_name"; then
+      printf 'Saved: this Linux will be called %s from the next time WSL starts.\n' "$new_name"
+      printf 'To use it now, open PowerShell in Windows and run: wsl --shutdown\n'
+      printf 'then open your Linux terminal again. Ringmeow starts again with WSL if systemd is enabled.\n'
+      if [ -e /etc/wsl.conf.ringmeow-before-rename ]; then
+        printf 'The previous settings were saved as /etc/wsl.conf.ringmeow-before-rename.\n'
+      fi
+    else
+      printf 'The name could not be saved in /etc/wsl.conf.\n' >&2
+    fi
+    return 0
+  fi
   # One root step: keep /etc/hosts resolving the new name so sudo keeps working.
   if run_as_root sh -c '
     set -eu
