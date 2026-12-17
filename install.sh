@@ -381,13 +381,18 @@ change_hostname() {
   current=$(hostname 2>/dev/null || cat /etc/hostname 2>/dev/null || :)
   printf 'Current name: %s\n' "${current:-unknown}"
   container_type=$(systemd-detect-virt --container 2>/dev/null || :)
+  if [ "$container_type" = wsl ] || grep -qiE 'microsoft|wsl' /proc/sys/kernel/osrelease 2>/dev/null; then
+    container_type=wsl
+    printf 'This is WSL on Windows. WSL normally names Linux after the Windows computer;\n'
+    printf 'Ringmeow can save your own name in /etc/wsl.conf, used each time WSL starts.\n'
+  fi
   case "$container_type" in
     lxc)
       printf 'This is a Proxmox LXC container: change its hostname in Proxmox (container, DNS, Hostname).\n'
       printf 'No changes have been made.\n'
       return 0
       ;;
-    ''|none) ;;
+    ''|none|wsl) ;;
     *)
       printf 'This system runs in a container. Change its hostname where the container is managed.\n'
       printf 'No changes have been made.\n'
@@ -414,6 +419,43 @@ change_hostname() {
   printf 'Rename this computer from %s to %s? [y/N] ' "${current:-unknown}" "$new_name"
   IFS= read -r confirm || return 0
   case "$confirm" in y|Y|yes|YES) ;; *) printf 'No changes have been made.\n'; return 0 ;; esac
+  if [ "$container_type" = wsl ]; then
+    # Set [network] hostname in /etc/wsl.conf, keeping every other setting.
+    if run_as_root sh -c '
+      set -eu
+      new=$1 conf=/etc/wsl.conf
+      [ ! -L "$conf" ] || exit 1
+      [ ! -e "$conf" ] || cp -p "$conf" "$conf.ringmeow-before-rename"
+      temporary=$(mktemp /etc/.wsl.conf.XXXXXX)
+      trap "rm -f -- \"$temporary\"" EXIT
+      { [ ! -e "$conf" ] || cat "$conf"; } | awk -v new="$new" '"'"'
+        function put() { if (!done) print "hostname = " new; done = 1 }
+        /^[[:space:]]*\[/ {
+          if (section) put()
+          section = ($0 ~ /^[[:space:]]*\[network\][[:space:]]*$/)
+          print; next
+        }
+        section && /^[[:space:]]*hostname[[:space:]]*=/ { put(); next }
+        { print }
+        END {
+          if (section) put()
+          if (!done) { if (NR > 0) print ""; print "[network]"; print "hostname = " new }
+        }
+      '"'"' > "$temporary"
+      chmod 0644 "$temporary"
+      mv -f -- "$temporary" "$conf"
+    ' sh "$new_name"; then
+      printf 'Saved: this Linux will be called %s from the next time WSL starts.\n' "$new_name"
+      printf 'To use it now, open PowerShell in Windows and run: wsl --shutdown\n'
+      printf 'then open your Linux terminal again. Ringmeow starts again with WSL if systemd is enabled.\n'
+      if [ -e /etc/wsl.conf.ringmeow-before-rename ]; then
+        printf 'The previous settings were saved as /etc/wsl.conf.ringmeow-before-rename.\n'
+      fi
+    else
+      printf 'The name could not be saved in /etc/wsl.conf.\n' >&2
+    fi
+    return 0
+  fi
   # One root step: keep /etc/hosts resolving the new name so sudo keeps working.
   if run_as_root sh -c '
     set -eu
@@ -449,7 +491,7 @@ change_hostname() {
 }
 
 change_linux_password() {
-  printf '\nChange a Linux account password\n'
+  printf '\nChange your Linux user password\n'
   printf 'This is the password you use to log in to this computer (on its screen or over SSH).\n'
   printf 'It is not your Ringmeow Dashboard password. Ringmeow does not see or store it.\n'
   default_user=${SUDO_USER:-}
@@ -515,7 +557,7 @@ while [ "$#" -eq 0 ]; do
   printf '============================================\n\n'
   printf 'Bring your WhatsApp calls to your SIP phones.\n\n'
   printf 'This setup assistant will help you install,\nupdate and maintain Ringmeow.\n\n'
-  printf '  1) Install, upgrade or repair\n  2) Back up your settings\n  3) Restore a backup\n  4) Uninstall Ringmeow\n  5) Run health diagnostics\n  6) Configure operating system updates\n  7) Review network / static IP address\n  8) Check firewall\n  9) Change the computer name (hostname)\n 10) Change a Linux account password\n  0) Exit\n\n'
+  printf '  1) Install, upgrade or repair\n  2) Back up your settings\n  3) Restore a backup\n  4) Uninstall Ringmeow\n  5) Run health diagnostics\n  6) Configure operating system updates\n  7) Review network / static IP address\n  8) Check firewall\n  9) Change the computer name (hostname)\n 10) Change your Linux user password\n  0) Exit\n\n'
   printf '© Ringmeow.com · Ringmeow™ is a trade mark of the Ringmeow project\nChoose an option: '
   IFS= read -r choice || { printf '\nInput closed; setup cancelled.\n' >&2; exit 1; }
   choice=$(printf '%s' "$choice" | LC_ALL=C sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
