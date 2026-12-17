@@ -15,11 +15,24 @@ from pathlib import Path
 RUNTIME = Path("/run/ringmeow/connection.json")
 
 
-def running(run=subprocess.run):
-    try:
-        return run(["systemctl", "is-active", "--quiet", "ringmeow.service"], timeout=3).returncode == 0
-    except (OSError, subprocess.SubprocessError):
+def process_alive(status, proc=Path("/proc")):
+    """True if the runtime file names a live Ringmeow process."""
+    pid = status.get("pid") if isinstance(status, dict) else None
+    if type(pid) is not int or pid <= 1:
         return False
+    try:
+        return (proc / str(pid) / "comm").read_text().strip() == "ringmeow"
+    except OSError:
+        return False
+
+
+def service_state(run=subprocess.run):
+    """systemd's view: "active", "activating", other states or ""."""
+    try:
+        out = run(["systemctl", "is-active", "ringmeow.service"], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return (out or "").strip()
 
 
 def installed_version(run=subprocess.run):
@@ -49,16 +62,23 @@ def dashboard_address(status):
     return f"{scheme}://{host}" if standard else f"{scheme}://{host}:{port}"
 
 
-def message(runtime=RUNTIME, run=subprocess.run):
-    if not running(run):
-        return "\n  Ringmeow is installed but not running.\n  Check it with: sudo systemctl status ringmeow\n"
-    version = installed_version(run)
-    name = f"Ringmeow {version.split('-')[0]}" if version else "Ringmeow"
+def message(runtime=RUNTIME, run=subprocess.run, proc=Path("/proc")):
     try:
         with open(runtime, "rb") as handle:
             status = json.loads(handle.read(65536))
     except (OSError, ValueError):
         status = None
+    if process_alive(status, proc):
+        state = "active"
+    else:
+        status = None
+        state = service_state(run)
+    if state in ("activating", "reloading"):
+        return "\n  Ringmeow is starting. Log in again in a minute to see the Dashboard address.\n"
+    if state != "active":
+        return "\n  Ringmeow is installed but not running.\n  Check it with: sudo systemctl status ringmeow\n"
+    version = installed_version(run)
+    name = f"Ringmeow {version.split('-')[0]}" if version else "Ringmeow"
     address = dashboard_address(status)
     if not address:
         return f"\n  {name} is running.\n"
