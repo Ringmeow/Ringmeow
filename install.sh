@@ -103,6 +103,62 @@ reboot_supported() {
   case "$container_type" in none|lxc) return 0 ;; *) return 1 ;; esac
 }
 
+os_update_timer_dir=/etc/systemd/system/apt-daily-upgrade.timer.d
+os_update_timer_file=$os_update_timer_dir/ringmeow-os-update-time.conf
+
+set_os_update_time() {
+  # Install OS updates at 02:00, before Ringmeow's own update (03:00) and reboots (04:00).
+  run_as_root sh -c '
+    set -eu
+    dir=$1 file=$2
+    mkdir -p "$dir"
+    tmp=$(mktemp "$dir/.ringmeow.XXXXXX")
+    trap "rm -f -- \"$tmp\"" EXIT
+    printf "# Managed by Ringmeow Setup: OS updates at 02:00, before Ringmeow (03:00) and reboots (04:00).\n[Timer]\nOnCalendar=\nOnCalendar=*-*-* 02:00\nRandomizedDelaySec=15m\n" > "$tmp"
+    chmod 0644 "$tmp"
+    mv -T -- "$tmp" "$file"
+    systemctl daemon-reload
+    systemctl restart apt-daily-upgrade.timer
+  ' sh "$os_update_timer_dir" "$os_update_timer_file"
+}
+
+describe_update_times() {
+  printf '\nUpdate times on this computer\n'
+  if [ -f "$os_update_timer_file" ]; then
+    printf '  Linux security updates: daily at about 02:00\n'
+  elif ls "$os_update_timer_dir"/*.conf >/dev/null 2>&1; then
+    printf '  Linux security updates: custom schedule (see systemctl list-timers apt-daily-upgrade.timer)\n'
+  else
+    printf '  Linux security updates: daily at about 06:00 to 07:00 (Debian default)\n'
+  fi
+  ringmeow_time=$(run_as_root cat /var/lib/ringmeow-update-settings/schedule.json 2>/dev/null | LC_ALL=C sed -n 's/^"\([0-2][0-9]:[0-5][0-9]\)"$/\1/p' || :)
+  if [ -n "$ringmeow_time" ]; then
+    printf '  Ringmeow updates itself: daily at %s (change under Software updates in the Dashboard)\n' "$ringmeow_time"
+  else
+    printf '  Ringmeow updates itself: off or not installed (set under Software updates in the Dashboard)\n'
+  fi
+  reboot_now=$(apt-config shell VALUE Unattended-Upgrade::Automatic-Reboot 2>/dev/null | cut -d "'" -f 2)
+  case "$reboot_now" in
+    true|yes|1) printf '  Automatic reboots, only when an update needs one: %s\n' "$(apt-config shell VALUE Unattended-Upgrade::Automatic-Reboot-Time 2>/dev/null | cut -d "'" -f 2)" ;;
+    *) printf '  Automatic reboots: off\n' ;;
+  esac
+}
+
+offer_os_update_time() {
+  [ -f "$os_update_timer_file" ] && return 0
+  ls "$os_update_timer_dir"/*.conf >/dev/null 2>&1 && return 0
+  dpkg-query -W -f='${db:Status-Status}' unattended-upgrades 2>/dev/null | grep -qx installed || return 0
+  [ -d /run/systemd/system ] || return 0
+  printf '\nMove Linux security updates to 02:00, so they finish before Ringmeow updates (03:00) and any reboot (04:00)? [y/N] '
+  IFS= read -r time_choice || return 0
+  case "$time_choice" in y|Y|yes|YES) ;; *) return 0 ;; esac
+  if set_os_update_time; then
+    printf 'Linux security updates now run daily at about 02:00.\n'
+  else
+    printf 'Could not change the update time; the previous schedule is unchanged.\n' >&2
+  fi
+}
+
 configure_os_updates() {
   apt-config dump | grep -E 'APT::Periodic::|Unattended-Upgrade::Automatic-Reboot' || :
   if ! maintenance_supported; then
@@ -110,6 +166,8 @@ configure_os_updates() {
     return 0
   fi
   offer_os_maintenance
+  offer_os_update_time
+  describe_update_times
   if ! reboot_supported; then
     printf 'Automatic reboot configuration is unavailable on this system.\n'
     return 0
@@ -199,7 +257,11 @@ MAINTENANCE
     printf '%s\n' 'Could not enable APT timers; review systemd configuration.' >&2
     return 0
   fi
+  if ! set_os_update_time; then
+    printf '%s\n' 'Could not set the OS update time; Debian'"'"'s default (about 06:00) is used.' >&2
+  fi
   printf '%s\n' 'OS maintenance enabled using distribution update origins. Review with sudo unattended-upgrade --dry-run --debug.'
+  printf '%s\n' 'Security updates install each night at about 02:00. Ringmeow updates itself at 03:00 (change it in the Dashboard), and reboots, if allowed, happen at 04:00.'
   printf '%s\n' 'OS maintenance is independent of Ringmeow and may restart updated services.'
 }
 
