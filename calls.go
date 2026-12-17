@@ -106,6 +106,7 @@ const backupReminderAge = 90 * 24 * time.Hour
 // an entry get a plain "updated" note with a link to the release notes.
 func whatsNew(version string) string {
 	notes := map[string]string{
+		"1.0.8":  "Fixes: buttons that do not apply are hidden again, Add a phone never takes a login away from a phone that is using it, and phones keep working in more network situations.",
 		"1.0.7":  "A small fix: under SIP devices, Add a phone now hides as soon as you tick Any phone on my home network, without saving first.",
 		"1.0.6":  "Add a phone now appears only with Only these addresses, where it saves the phone’s address. With Any phone on my home network, every phone on your network can already log in, so there is nothing to add.",
 		"1.0.5":  "Adding a phone is easier: choose Any phone on my home network under SIP devices, or press Add a phone and log in from the phone within ten minutes. Enter your SIP passwords again once, the same ones your phones use, and make a new backup: backups from before 1.0.5 cannot be restored.",
@@ -148,7 +149,7 @@ func whatsNewSince(seen, version string) string {
 }
 
 // noteVersions lists the versions with a note, newest first.
-var noteVersions = []string{"1.0.7", "1.0.6", "1.0.5", "1.0.4", "1.0.3", "1.0.2", "1.0.1", "1.0.0"}
+var noteVersions = []string{"1.0.8", "1.0.7", "1.0.6", "1.0.5", "1.0.4", "1.0.3", "1.0.2", "1.0.1", "1.0.0"}
 
 func compareVersions(a, b string) int {
 	as, bs := strings.Split(a, "."), strings.Split(b, ".")

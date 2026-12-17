@@ -849,7 +849,18 @@ jobs:
           (cd dist && printf '%s  Ringmeow.deb\n' "$(cat Ringmeow.deb.sha256)" | sha256sum -c -)
           tag="v$(dpkg-deb -f dist/Ringmeow.deb Version)"
           cat > release-notes.md <<'NOTES'
-          ### Fix
+          ### Fixes
+
+          - Dashboard buttons that do not apply, such as **Use shared line**, **Fix** and **Open setup guide**, are hidden again.
+          - **Add a phone** never takes a SIP login away from a phone that is logged in with it. WhatsApp accounts with their own SIP login stay on their own phone when Add a phone gives the shared line a new one.
+          - Switching to **Any phone on my home network** ignores the hidden address fields, so the right network is always used.
+          - If the home network changes, for example after a new router, Ringmeow pauses SIP and keeps the Dashboard open so you can save the setting again, instead of failing to start.
+          - When **Add a phone** closes, Ringmeow keeps trying until the firewall is narrowed again.
+          - Updating over several releases now shows the **What's new** notes of every release skipped, including the 1.0.5 note about SIP passwords and backups.
+
+          This release was published by owner decision before the independent review it normally gets; that review follows.
+
+          ### Earlier in 1.0.7: fix
 
           - Under **SIP devices**, **Add a phone** now hides as soon as you tick **Any phone on my home network**, without saving first, and comes back if you tick **Only these addresses** again.
 
