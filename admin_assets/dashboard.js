@@ -224,6 +224,11 @@ document.addEventListener("submit", (event) => {
     event.preventDefault();
     return;
   }
+  const plainConfirm = event.target.dataset.confirm;
+  if (plainConfirm && !window.confirm(plainConfirm)) {
+    event.preventDefault();
+    return;
+  }
   const restartConfirm = event.target.dataset.restartConfirm;
   if (restartConfirm) {
     // Password managers can fill in the admin password and submit the form

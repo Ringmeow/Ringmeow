@@ -492,6 +492,21 @@
                 <p class="detail">Only displayed within Ringmeow. Leave blank to show the IP address.</p><button>Save device name</button>
               </form>
             </details>
+            {{if $.ManagedSIPDevices}}<details class="account-name-settings device-remove-settings">
+              <summary class="rename-button"><span aria-hidden="true">🗑</span> Remove</summary>
+              {{if $.SIPHomeMode}}<form action="/sip-devices/remove" method="post" data-confirm="Remove this phone from the list?">
+                <input type="hidden" name="token" value="{{$.FormToken}}"><input type="hidden" name="device" value="{{.IP}}">
+                <p class="detail">Ringmeow forgets this phone straight away. If the phone still has the SIP account set up, it comes back the next time it logs in. To remove it for good, delete the SIP account on the phone, or change its SIP password under <a href="#passwords">Passwords</a>.</p>
+                <button class="danger">Remove phone</button>
+              </form>
+              {{else if and .Primary (not $.AdditionalSIPPeers)}}<p class="detail">This is the only phone Ringmeow accepts. To replace it, enter a different address under <strong>Set up a SIP device</strong> below, or choose <strong>Any phone on my home network</strong>.</p>
+              {{else}}<form action="/sip-devices/remove" method="post" data-restart-confirm="Remove this phone and restart Ringmeow? Active calls will end.">
+                <input type="hidden" name="token" value="{{$.FormToken}}"><input type="hidden" name="device" value="{{.IP}}"><input type="hidden" name="restart-confirmed" value="">
+                <p class="detail">{{if .Primary}}The next phone in the list becomes the main phone. {{end}}Ringmeow stops accepting this phone and restarts to update its firewall rules.</p>
+                <label>Current admin password<input name="password" type="password" autocomplete="current-password" required></label>
+                <button class="danger">Remove phone and restart</button>
+              </form>{{end}}
+            </details>{{end}}
           </div>
           <span class="overview-badge" data-sip-device-state data-state="{{.State}}" title="{{.State}}">{{badgeText .State}}</span>
         </div>{{end}}

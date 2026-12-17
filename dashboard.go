@@ -1354,6 +1354,54 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		render(w, r, 202, "SIP devices saved. Ringmeow is restarting and will update its managed firewall rules.", false, destination.String())
 		time.AfterFunc(400*time.Millisecond, p.restart)
 	})
+	mux.HandleFunc("POST /sip-devices/remove", func(w http.ResponseWriter, r *http.Request) {
+		if registry == nil || !connection.canConfigureSIP() {
+			http.NotFound(w, r)
+			return
+		}
+		device := strings.TrimSpace(r.PostForm.Get("device"))
+		addr, err := netip.ParseAddr(device)
+		if err != nil || !validSIPDeviceKey(device) {
+			render(w, r, 400, errPhoneNotListed.Error(), false)
+			return
+		}
+		if home, _ := registry.access.homeNetwork(); home.IsValid() {
+			if !passwords.forgetHomePhone(r.Context(), registry, addr) {
+				render(w, r, 400, errPhoneNotListed.Error(), false)
+				return
+			}
+			render(w, r, http.StatusOK, "Phone removed. If it still has the SIP account set up, it comes back the next time it logs in. To remove it for good, delete the SIP account on the phone, or change its SIP password under Passwords.", false)
+			return
+		}
+		if !connection.address.IsValid() || p.restart == nil {
+			http.NotFound(w, r)
+			return
+		}
+		devices, err := devicesWithout(registry, connection.address, addr)
+		if err != nil {
+			render(w, r, 400, err.Error(), false)
+			return
+		}
+		if !restartConfirmed(r) {
+			render(w, r, 400, restartNotConfirmed, false)
+			return
+		}
+		if err := passwords.saveSIPDevices(r.Context(), connection, devices, r.PostForm.Get("password")); err != nil {
+			render(w, r, 400, err.Error(), false)
+			return
+		}
+		passwords.clearSIPDeviceName(r.Context(), device)
+		scheme := "http"
+		if r.TLS != nil {
+			scheme = "https"
+		}
+		destination := url.URL{Scheme: scheme, Host: net.JoinHostPort(connection.webAddress(connection.address).String(), strconv.Itoa(connection.ports.Web)), Path: "/"}
+		if connection.localAdmin {
+			destination.Host = r.Host
+		}
+		render(w, r, 202, "Phone removed. Ringmeow is restarting and will update its managed firewall rules.", false, destination.String())
+		time.AfterFunc(400*time.Millisecond, p.restart)
+	})
 	mux.HandleFunc("POST /account-sip", func(w http.ResponseWriter, r *http.Request) {
 		account := findAccount(r.PostForm.Get("id"))
 		if accounts == nil || registry == nil || account == nil || !account.statusSnapshot(nil).CanSetSIP {

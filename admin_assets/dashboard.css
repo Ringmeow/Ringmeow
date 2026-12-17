@@ -471,6 +471,8 @@ html.christmas { background: #f5f7f2; --accent: #176044; --muted: #53685d; }
 .device-settings[open] + .device-name-settings { margin-left: 0; }
 .device-settings:not([open]) { display: inline-block; }
 .device-settings[open] > .rename-button { background: var(--raised); }
+.device-remove-settings:not([open]) { display: inline-block; margin-left: 6px; }
+.device-remove-settings[open] { margin-top: 6px; }
 .copy-button { margin-left: 6px; min-height: 0; padding: 1px 8px; font-size: .72rem; }
 .phone-test { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 14px 0; }
 .device-guides { margin: 14px 0; }
