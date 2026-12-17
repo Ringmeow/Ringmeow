@@ -315,7 +315,7 @@ firewall_review() {
 }
 
 backup_file() {
-  default_file="ringmeow-$(date +%Y%m%d-%H%M%S).wsbackup"
+  default_file="ringmeow-$(date +%Y%m%d-%H%M%S).ringmeow-backup"
   printf 'Backup file [%s]: ' "$default_file" >&2
   IFS= read -r file || return 1
   printf '%s\n' "${file:-$default_file}"
@@ -463,7 +463,7 @@ def multipart(fields, data):
         for name, value in fields.items()
     ]
     parts.extend((
-        f'--{boundary}\r\nContent-Disposition: form-data; name="backup"; filename="restore.wsbackup"\r\n'
+        f'--{boundary}\r\nContent-Disposition: form-data; name="backup"; filename="restore.ringmeow-backup"\r\n'
         'Content-Type: application/octet-stream\r\n\r\n'.encode(),
         data, f'\r\n--{boundary}--\r\n'.encode(),
     ))

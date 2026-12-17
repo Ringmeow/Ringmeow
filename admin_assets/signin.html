@@ -54,7 +54,7 @@
         <form action="/restore?setup=restore" method="post" enctype="multipart/form-data">
           <input type="hidden" name="token" value="{{.FormToken}}">
           {{if not .LinuxSetup}}<input id="restore-code" name="setup-code" type="hidden">{{end}}
-          <label>Backup file<input name="backup" type="file" accept=".wsbackup" required></label>
+          <label>Backup file<input name="backup" type="file" accept=".ringmeow-backup" required></label>
           <label>Backup passphrase<input name="passphrase" type="password" autocomplete="off" maxlength="256" required></label>
           {{if .ManagedSIPDevices}}
           <label>Phone or PBX IP if missing from backup<input name="restore-sip-device" inputmode="decimal" maxlength="15"><small>Used if the backup has no LAN SIP device. A LAN device saved in the backup takes precedence.</small></label>

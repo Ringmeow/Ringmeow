@@ -233,7 +233,7 @@ jobs:
           assert not setup.exists()
           passphrase = "CI-only disposable backup passphrase"
           def command(action, inputs):
-              run(["sh", "install.sh", action, "/tmp/ci.wsbackup"],
+              run(["sh", "install.sh", action, "/tmp/ci.ringmeow-backup"],
                   input="\n".join(inputs) + "\n", text=True, check=True, start_new_session=True)
           command("backup", [password, passphrase, passphrase])
           command("restore", ["yes", password, passphrase])
@@ -249,11 +249,11 @@ jobs:
           python3 - <<'PY'
           from subprocess import run
           passphrase = "CI-only disposable backup passphrase"
-          run(["bash", "-c", 'bash <(cat install.sh) uninstall --backup /tmp/before-uninstall.wsbackup'],
+          run(["bash", "-c", 'bash <(cat install.sh) uninstall --backup /tmp/before-uninstall.ringmeow-backup'],
               input="\n".join(["CI-only disposable Dashboard password", passphrase, passphrase]) + "\n",
               text=True, check=True, start_new_session=True)
           PY
-          test -s /tmp/before-uninstall.wsbackup
+          test -s /tmp/before-uninstall.ringmeow-backup
           test -s /var/lib/ringmeow/state/session.db
           kill "$service_pid"
           wait "$service_pid" || true
@@ -602,7 +602,7 @@ jobs:
                   assert b"Sign in" in client.open(login, timeout=5).read()
               assert json.loads(Path("/run/ringmeow/dashboard").read_text()) == f"http://127.0.0.1:{web_port}/"
               if web_port == 18443:
-                  subprocess.run(["sh","/tmp/ringmeow-package/install.sh","backup","/tmp/custom.wsbackup"],input=password+"\n"+"CI backup passphrase fixture\n"*2,text=True,check=True,start_new_session=True)
+                  subprocess.run(["sh","/tmp/ringmeow-package/install.sh","backup","/tmp/custom.ringmeow-backup"],input=password+"\n"+"CI backup passphrase fixture\n"*2,text=True,check=True,start_new_session=True)
               if web_port in (80, 443):
                   assert config.get("webSecondaryPort") == (443 if web_port == 80 else 80)
                   for scheme, default_port in (("http", 80), ("https", 443)):
@@ -642,7 +642,7 @@ jobs:
                       assert b"Sign in" in client.open(f"https://{config['adminLan']}:443/login", timeout=5).read()
                       if not enabled:
                           assert json.loads(Path("/run/ringmeow/dashboard").read_text()) == "https://127.0.0.1:443/"
-                          subprocess.run(["sh","/tmp/ringmeow-package/install.sh","backup","/tmp/tls.wsbackup"],input=password+"\n"+"CI backup passphrase fixture\n"*2,text=True,check=True,start_new_session=True)
+                          subprocess.run(["sh","/tmp/ringmeow-package/install.sh","backup","/tmp/tls.ringmeow-backup"],input=password+"\n"+"CI backup passphrase fixture\n"*2,text=True,check=True,start_new_session=True)
                           from urllib.error import URLError
                           try:
                               client.open(f"http://{config['adminLan']}:80/login", timeout=2).close()
@@ -852,7 +852,7 @@ jobs:
           ### After updating: two quick steps
 
           1. **Enter your SIP passwords again.** SIP passwords are now stored in a new way. The Dashboard lists the logins that need it: enter the **same** password again under **Passwords → SIP credentials**, and for a WhatsApp account with its own SIP login, under that account's **SIP settings**. Your phones keep the same password; until you do this they cannot log in.
-          2. **Make a new backup.** Backups made before 1.0.5 cannot be restored.
+          2. **Make a new backup.** Backups made before 1.0.5 cannot be restored. New backups are saved as `.ringmeow-backup` files.
 
           Your accounts, callers, phones and other settings are kept.
 

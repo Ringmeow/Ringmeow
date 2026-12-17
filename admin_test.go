@@ -228,7 +228,7 @@ func testAdminAccess(t *testing.T, mode string) {
 				t.Fatal(err)
 			}
 		}
-		file, err := form.CreateFormFile("backup", "fixture.wsbackup")
+		file, err := form.CreateFormFile("backup", "fixture.ringmeow-backup")
 		if err != nil {
 			t.Fatal(err)
 		}

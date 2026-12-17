@@ -1121,7 +1121,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 					return
 				}
 				w.Header().Set("Content-Type", "application/octet-stream")
-				w.Header().Set("Content-Disposition", "attachment; filename=ringmeow-"+time.Now().UTC().Format("20060102-150405")+".wsbackup")
+				w.Header().Set("Content-Disposition", "attachment; filename=ringmeow-"+time.Now().UTC().Format("20060102-150405")+".ringmeow-backup")
 				if _, err := w.Write(data); err == nil {
 					if err := passwords.update(r.Context(), func(v *passwordValues) { v.LastBackup = time.Now().UTC() }); err != nil {
 						log.Print("Could not record the backup time")

@@ -137,11 +137,11 @@ Quick setup verifies the release attestation before installing and cleans its ow
 | Task | Command |
 | --- | --- |
 | Install a local package | `sh ./install.sh install ./Ringmeow.deb` |
-| Back up | `sh ./install.sh backup ringmeow.wsbackup` |
-| Restore | `sh ./install.sh restore ringmeow.wsbackup` |
-| Restore and allow a free port if a saved port is busy | `sh ./install.sh restore ringmeow.wsbackup --available-ports` |
+| Back up | `sh ./install.sh backup ringmeow.ringmeow-backup` |
+| Restore | `sh ./install.sh restore ringmeow.ringmeow-backup` |
+| Restore and allow a free port if a saved port is busy | `sh ./install.sh restore ringmeow.ringmeow-backup --available-ports` |
 | Uninstall and keep your data | `sh ./install.sh uninstall` |
-| Back up, then uninstall | `sh ./install.sh uninstall --backup ringmeow.wsbackup` |
+| Back up, then uninstall | `sh ./install.sh uninstall --backup ringmeow.ringmeow-backup` |
 | Uninstall and delete local data after confirmation | `sh ./install.sh uninstall --purge` |
 
 On supported Debian packages, interactive setup offers optional Fail2Ban protection for direct Dashboard connections. After five failed logins within ten minutes, it blocks new TCP connections from that IP to the host for 15 minutes. Leave it disabled if clients reach the Dashboard through a shared proxy. Check the jail with `sudo fail2ban-client status ringmeow-dashboard`.

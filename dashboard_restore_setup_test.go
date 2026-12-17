@@ -80,7 +80,7 @@ func TestDashboardFirstRunRestore(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		part, err := form.CreateFormFile("backup", "fixture.wsbackup")
+		part, err := form.CreateFormFile("backup", "fixture.ringmeow-backup")
 		if err != nil {
 			t.Fatal(err)
 		}
