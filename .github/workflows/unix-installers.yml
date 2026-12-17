@@ -587,7 +587,8 @@ jobs:
                       current = status()
                   except FileNotFoundError:
                       current = {}
-                  if (current.get("sipProtocol"), current.get("webPort")) == (protocol, web_port) and subprocess.run(
+                  secondary = (443 if web_port == 80 else 80) if web_port in (80, 443) else current.get("webSecondaryPort")
+                  if (current.get("sipProtocol"), current.get("webPort"), current.get("webSecondaryPort")) == (protocol, web_port, secondary) and subprocess.run(
                           ["systemctl", "is-active", "--quiet", "ringmeow.service"]).returncode == 0:
                       break
                   time.sleep(0.25)
