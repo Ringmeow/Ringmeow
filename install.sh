@@ -314,6 +314,122 @@ firewall_review() {
   fi
 }
 
+change_hostname() {
+  printf '\nChange the computer name (hostname)\n'
+  current=$(hostname 2>/dev/null || cat /etc/hostname 2>/dev/null || :)
+  printf 'Current name: %s\n' "${current:-unknown}"
+  container_type=$(systemd-detect-virt --container 2>/dev/null || :)
+  case "$container_type" in
+    lxc)
+      printf 'This is a Proxmox LXC container: change its hostname in Proxmox (container, DNS, Hostname).\n'
+      printf 'No changes have been made.\n'
+      return 0
+      ;;
+    ''|none) ;;
+    *)
+      printf 'This system runs in a container. Change its hostname where the container is managed.\n'
+      printf 'No changes have been made.\n'
+      return 0
+      ;;
+  esac
+  printf 'Use letters, numbers and hyphens, up to 63 characters, for example ringmeow or kitchen-pi.\n'
+  printf 'New name (Enter to cancel): '
+  IFS= read -r new_name || return 0
+  new_name=$(printf '%s' "$new_name" | LC_ALL=C sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | LC_ALL=C tr '[:upper:]' '[:lower:]')
+  [ -n "$new_name" ] || { printf 'No changes have been made.\n'; return 0; }
+  if [ "${#new_name}" -gt 63 ] || ! printf '%s\n' "$new_name" | LC_ALL=C grep -Eqx '[a-z0-9]([a-z0-9-]*[a-z0-9])?'; then
+    printf 'That name cannot be used. Use letters, numbers and hyphens, not starting or ending with a hyphen.\n'
+    return 0
+  fi
+  if printf '%s\n' "$new_name" | LC_ALL=C grep -Eqx '[0-9]+'; then
+    printf 'That name cannot be used. Include at least one letter.\n'
+    return 0
+  fi
+  if [ "$new_name" = "$current" ]; then
+    printf 'The computer is already called %s. No changes have been made.\n' "$new_name"
+    return 0
+  fi
+  printf 'Rename this computer from %s to %s? [y/N] ' "${current:-unknown}" "$new_name"
+  IFS= read -r confirm || return 0
+  case "$confirm" in y|Y|yes|YES) ;; *) printf 'No changes have been made.\n'; return 0 ;; esac
+  # One root step: keep /etc/hosts resolving the new name so sudo keeps working.
+  if run_as_root sh -c '
+    set -eu
+    new=$1
+    if [ -f /etc/hosts ]; then
+      cp -p /etc/hosts /etc/hosts.ringmeow-before-rename
+      temporary=$(mktemp /etc/.hosts.XXXXXX)
+      awk -v new="$new" '"'"'
+        $1 == "127.0.1.1" { if (!done) print "127.0.1.1\t" new; done = 1; next }
+        { print }
+        END { if (!done) print "127.0.1.1\t" new }
+      '"'"' /etc/hosts > "$temporary"
+      chmod 0644 "$temporary"
+      if ! mv -f "$temporary" /etc/hosts 2>/dev/null; then
+        cat "$temporary" > /etc/hosts
+        rm -f "$temporary"
+      fi
+    fi
+    if command -v hostnamectl >/dev/null 2>&1 && hostnamectl set-hostname "$new" 2>/dev/null; then
+      :
+    else
+      printf "%s\n" "$new" > /etc/hostname
+      hostname "$new"
+    fi
+  ' sh "$new_name"; then
+    printf 'This computer is now called %s.\n' "$new_name"
+    printf 'Ringmeow keeps working and its Dashboard address by IP address has not changed.\n'
+    printf 'On your home network it may now be reachable as %s.local (and no longer as %s.local).\n' "$new_name" "${current:-the old name}"
+    printf 'Open terminals show the new name after you log in again. The previous /etc/hosts was saved as /etc/hosts.ringmeow-before-rename.\n'
+  else
+    printf 'The computer name could not be changed.\n' >&2
+  fi
+}
+
+change_linux_password() {
+  printf '\nChange a Linux account password\n'
+  printf 'This is the password you use to log in to this computer (on its screen or over SSH).\n'
+  printf 'It is not your Ringmeow Dashboard password. Ringmeow does not see or store it.\n'
+  default_user=${SUDO_USER:-}
+  [ -n "$default_user" ] || default_user=$(id -un 2>/dev/null || :)
+  [ "$default_user" = root ] && default_user=
+  if [ -n "$default_user" ]; then
+    printf 'Account name [%s] (type 0 to cancel): ' "$default_user"
+  else
+    printf 'Account name (Enter to cancel): '
+  fi
+  IFS= read -r account || return 0
+  account=$(printf '%s' "$account" | LC_ALL=C sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+  [ "$account" = 0 ] && { printf 'No changes have been made.\n'; return 0; }
+  account=${account:-$default_user}
+  [ -n "$account" ] || { printf 'No changes have been made.\n'; return 0; }
+  if ! printf '%s\n' "$account" | LC_ALL=C grep -Eqx '[a-z_][a-z0-9_.-]*[$]?'; then
+    printf 'There is no account called %s.\n' "$account"
+    return 0
+  fi
+  entry=$(getent passwd -- "$account" 2>/dev/null || :)
+  if [ -z "$entry" ]; then
+    printf 'There is no account called %s.\n' "$account"
+    return 0
+  fi
+  uid=$(printf '%s\n' "$entry" | cut -d: -f3)
+  shell=$(printf '%s\n' "$entry" | cut -d: -f7)
+  case "$shell" in */nologin|*/false|'') printf '%s is a system account without a login. Choose your own account.\n' "$account"; return 0 ;; esac
+  if [ "$uid" -lt 1000 ] || [ "$uid" -ge 60000 ]; then
+    printf '%s is a system account. Choose your own account, for example the one you log in with.\n' "$account"
+    return 0
+  fi
+  printf 'Type the new password twice when asked. Nothing is shown while you type.\n'
+  if run_as_root passwd -- "$account"; then
+    printf 'The password for %s has been changed. Use it next time you log in.\n' "$account"
+    if [ -n "${SSH_CONNECTION:-}" ] || [ -n "${SSH_TTY:-}" ]; then
+      printf 'Your current SSH session stays connected.\n'
+    fi
+  else
+    printf 'The password was not changed.\n' >&2
+  fi
+}
+
 backup_file() {
   default_file="ringmeow-$(date +%Y%m%d-%H%M%S).ringmeow-backup"
   printf 'Backup file [%s]: ' "$default_file" >&2
@@ -337,7 +453,7 @@ while [ "$#" -eq 0 ]; do
   printf '============================================\n\n'
   printf 'Bring your WhatsApp calls to your SIP phones.\n\n'
   printf 'This setup assistant will help you install,\nupdate and maintain Ringmeow.\n\n'
-  printf '  1) Install, upgrade or repair\n  2) Back up your settings\n  3) Restore a backup\n  4) Uninstall Ringmeow\n  5) Run health diagnostics\n  6) Configure operating system updates\n  7) Review network / static IP address\n  8) Check firewall\n  0) Exit\n\n'
+  printf '  1) Install, upgrade or repair\n  2) Back up your settings\n  3) Restore a backup\n  4) Uninstall Ringmeow\n  5) Run health diagnostics\n  6) Configure operating system updates\n  7) Review network / static IP address\n  8) Check firewall\n  9) Change the computer name (hostname)\n 10) Change a Linux account password\n  0) Exit\n\n'
   printf '© Ringmeow.com · Ringmeow™ is a trade mark of the Ringmeow project\nChoose an option: '
   IFS= read -r choice || { printf '\nInput closed; setup cancelled.\n' >&2; exit 1; }
   choice=$(printf '%s' "$choice" | LC_ALL=C sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
@@ -386,9 +502,11 @@ while [ "$#" -eq 0 ]; do
     6) configure_os_updates ;;
     7) network_review ;;
     8) firewall_review ;;
+    9) change_hostname ;;
+    10) change_linux_password ;;
     0) printf '\nThank you for using Ringmeow. Goodbye!\n'; exit 0 ;;
     '') continue ;;
-    *) printf 'Choose an option from 0 to 8.\n' ;;
+    *) printf 'Choose an option from 0 to 10.\n' ;;
   esac
 done
 
