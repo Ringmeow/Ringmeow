@@ -586,8 +586,7 @@ func ringForAlert(ctx context.Context, phone *diago.Diago, dialogs *sipDialogPee
 	return nil
 }
 
-// playTestTone plays a few short two-note beeps into an answered test
-// call, so Ring my phones checks that sound reaches the handset as well
+// playTestTone plays the test meow into an answered test call, so Ring my phones checks that sound reaches the handset as well
 // as the ringing. It returns when the tone ends or ctx is done; ending
 // the call afterwards stops any playback still running.
 func playTestTone(ctx context.Context, med *diago.DialogMedia) {
@@ -616,7 +615,7 @@ func playTestTone(ctx context.Context, med *diago.DialogMedia) {
 // cat meows ("mee-ow"), made here rather than recorded, so no sound file is
 // shipped. Each meow is a rising then falling voice whose vowel slides from
 // "ee" to "ow", softened at each edge to avoid clicks. The loudest sample is
-// about a third of full scale, like the earlier beeps.
+// about a third of full scale.
 func testTone(sampleRate, channels int) []byte {
 	if sampleRate <= 0 {
 		sampleRate = 8000

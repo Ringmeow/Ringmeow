@@ -850,7 +850,19 @@ jobs:
           (cd dist && printf '%s  Ringmeow.deb\n' "$(cat Ringmeow.deb.sha256)" | sha256sum -c -)
           tag="v$(dpkg-deb -f dist/Ringmeow.deb Version)"
           cat > release-notes.md <<'NOTES'
-          ### A meow
+          ### Stronger WhatsApp encryption
+
+          - Ringmeow now uses the updated WhatsApp library with the post-quantum encryption WhatsApp is introducing, for message keys and for the connection to WhatsApp's servers. It is designed to stay secure even against future quantum computers.
+          - The library update also brings more reliable reconnects and fixes that keep your linked device's encryption sessions safe after a reset. Calls work as before.
+
+          ### Restarts ask first
+
+          - Saving **SIP devices** or **Connection and ports** restarts Ringmeow. It now asks you to confirm, and nothing is saved or restarted without that confirmation, so a password manager that fills in and submits the form by itself can no longer restart Ringmeow.
+          - Under **Software updates**, the **Check for updates** button no longer touches the text below it.
+
+          This release was published by owner decision before the independent review it normally gets; that review follows.
+
+          ### Earlier in 1.0.9: A meow
 
           - Answer a **Ring my phones** test call and you now hear a cat meow instead of beeps. The meow is made by Ringmeow itself, so no sound file is downloaded.
 
