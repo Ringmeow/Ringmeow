@@ -77,7 +77,7 @@ Phones still need a valid SIP username and password, and devices outside your ho
 
 For a VPN connection, enter the source IP address Ringmeow sees for the SIP device. The local Wi-Fi IP may differ. If your browser and softphone run on the same device using the same route, the Dashboard shows the browser's connection address as a hint.
 
-**Add a phone without its IP address.** Select **Add a phone**, then enter the details from **Phone settings** on the new phone within 10 minutes. In strict mode, Ringmeow accepts a login from anywhere on your home network during those 10 minutes, saves the first phone that logs in with a correct password, and closes again. The Dashboard shows the phone it found. Select **Stop waiting** to close early.
+**Add a phone without its IP address.** With **Only these addresses**, select **Add a phone**, then enter the details from **Phone settings** on the new phone within 10 minutes. Ringmeow accepts a login from anywhere on your home network during those 10 minutes, saves the first phone that logs in with a correct password, and closes again. The Dashboard shows the phone it found. Select **Stop waiting** to close early. With **Any phone on my home network** there is nothing to add, so the button is not shown.
 
 Ringmeow displays its SIP server address and port in the registration card. This is the address your SIP phone connects to.
 

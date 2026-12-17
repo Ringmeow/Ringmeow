@@ -461,7 +461,8 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			} else if network, err := homeNetworkFor(connection); err == nil {
 				view.SIPHomeNetwork = network.String()
 			}
-			view.AddPhoneAvailable = registry.access != nil && !connection.address.IsLoopback() && (view.SIPHomeMode || view.SIPHomeNetwork != "")
+			// Every phone on the home network can already log in in home-network mode.
+			view.AddPhoneAvailable = registry.access != nil && !connection.address.IsLoopback() && !view.SIPHomeMode && view.SIPHomeNetwork != ""
 			view.AddPhone = registry.access.addPhoneStatus(time.Now())
 			if view.ManagedSIPDevices {
 				if remote, err := netip.ParseAddrPort(r.RemoteAddr); err == nil {
@@ -938,17 +939,17 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			render(w, r, http.StatusOK, "Stopped waiting for a new phone.", false)
 			return
 		}
+		if home, _ := registry.access.homeNetwork(); home.IsValid() {
+			render(w, r, http.StatusConflict, "Add a phone is not needed: any phone on your home network can already log in with the SIP username and password.", false)
+			return
+		}
 		network, _ := homeNetworkFor(connection)
 		until, err := registry.access.startAddPhone(network, time.Now())
 		if err != nil {
 			render(w, r, http.StatusBadRequest, err.Error(), false)
 			return
 		}
-		message := "Waiting for a new phone until " + until.Local().Format("15:04") + ". On the phone, enter the Server, Port, Username and SIP password shown in Phone settings."
-		if home, _ := registry.access.homeNetwork(); !home.IsValid() {
-			message += " Ringmeow keeps the first phone that logs in with a correct password."
-		}
-		render(w, r, http.StatusOK, message, false)
+		render(w, r, http.StatusOK, "Waiting for a new phone until "+until.Local().Format("15:04")+". On the phone, enter the Server, Port, Username and SIP password shown in Phone settings. Ringmeow keeps the first phone that logs in with a correct password.", false)
 	})
 	mux.HandleFunc("POST /alerts", func(w http.ResponseWriter, r *http.Request) {
 		port, _ := strconv.Atoi(strings.TrimSpace(r.PostForm.Get("alert-port")))

@@ -108,4 +108,13 @@ func TestDashboardHomeNetworkAndAddAPhone(t *testing.T) {
 	if devices == nil || !devices.Home || devices.Bind != bind.String() || devices.Default != "" || devices.Additional != "" {
 		t.Fatalf("saved devices %+v, want home-network mode on %s", devices, bind)
 	}
+	// After the restart, home-network mode has no Add a phone.
+	registry.access.home = netip.MustParsePrefix("192.168.1.0/24")
+	body = do(http.MethodGet, "/", nil, cookies).Body.String()
+	if strings.Contains(body, "data-add-phone") || !strings.Contains(body, `value="home" checked`) {
+		t.Fatal("home-network mode still offers Add a phone")
+	}
+	if got := do(http.MethodPost, "/sip-devices/add-phone", url.Values{"token": {form}, "action": {"start"}}, cookies); got.Code != http.StatusConflict {
+		t.Fatalf("Add a phone in home-network mode returned %d", got.Code)
+	}
 }

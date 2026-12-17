@@ -547,7 +547,7 @@
       {{if .AddPhoneAvailable}}
       <div class="add-phone" data-add-phone>
         <h3>Add a phone</h3>
-        <p class="detail">Press <strong>Add a phone</strong>, then enter the Server, Port, Username and SIP password from Phone settings on the new phone. {{if .SIPHomeMode}}Ringmeow shows the phone here when it logs in.{{else}}For 10 minutes Ringmeow accepts a login from any address on your home network ({{.SIPHomeNetwork}}). It keeps the first phone that logs in with a correct password and saves its address.{{end}}</p>
+        <p class="detail">Press <strong>Add a phone</strong>, then enter the Server, Port, Username and SIP password from Phone settings on the new phone. For 10 minutes Ringmeow accepts a login from any address on your home network ({{.SIPHomeNetwork}}). It keeps the first phone that logs in with a correct password and saves its address.</p>
         <p class="add-phone-status" data-add-phone-status role="status" aria-live="polite">{{if .AddPhone.Active}}Waiting for a phone until {{.AddPhone.Until.Local.Format "15:04"}}.{{end}}{{with .AddPhone.Found}} Found number {{.User}} at {{.Address}}.{{end}}</p>
         <form action="/sip-devices/add-phone" method="post" class="inline-actions"><input type="hidden" name="token" value="{{.FormToken}}">
           <button name="action" value="start" data-add-phone-start{{if .AddPhone.Active}} hidden{{end}}>＋ Add a phone</button>
