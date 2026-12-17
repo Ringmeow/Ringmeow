@@ -527,8 +527,8 @@
         {{else}}<p class="detail">This installation accepts SIP registrations from {{.SIPPeer}}{{if .AdditionalSIPPeerText}} and {{.AdditionalSIPPeerText}}{{end}}. Use <strong>Add a phone</strong> below, or choose how phones connect and save. Ringmeow updates the listening address and firewall rules.</p>{{end}}
       {{else}}<p class="detail">The primary SIP device is {{.SIPPeer}}. To add another approved device, update the host or Docker configuration and its firewall rules, then restart Ringmeow.</p>{{end}}
       {{if .ManagedSIPDevices}}
-      <form action="/sip-devices" method="post" class="add sip-access-form">
-        <input type="hidden" name="token" value="{{.FormToken}}">
+      <form action="/sip-devices" method="post" class="add sip-access-form" data-restart-confirm="Save these SIP device settings and restart Ringmeow? Active calls will end.">
+        <input type="hidden" name="token" value="{{.FormToken}}"><input type="hidden" name="restart-confirmed" value="">
         <fieldset class="sip-access">
           <legend>Which phones may connect?</legend>
           <label class="inline-choice"><input type="radio" name="sip-access" value="home"{{if or .SIPHomeMode .SIPLocalOnly}} checked{{end}}> <span><strong>Any phone on my home network{{if .SIPHomeNetwork}} ({{.SIPHomeNetwork}}){{end}}</strong> · recommended<br><span class="detail">Phones still need a SIP username and password. Keeps working when your router gives a phone a new address.</span></span></label>
@@ -670,8 +670,8 @@
       {{if .SIPMode}}<p class="detail">SIP transport and media <strong>{{.SIPMode}}</strong></p>{{end}}
       {{if and .CanRestart .Ports.Web}}
       <p class="detail">Saving restarts Ringmeow. If you change the SIP port or transport, update it on your SIP device. {{if .ManagedSIPDevices}}Ringmeow updates managed SIP and RTP firewall rules during restart.{{else}}If your host firewall restricts ports, allow the new ports before changing them.{{end}}</p>
-      <form class="add" action="/ports" method="post">
-        <input type="hidden" name="token" value="{{.FormToken}}">
+      <form class="add" action="/ports" method="post" data-restart-confirm="Save these connection settings and restart Ringmeow? Active calls will end.">
+        <input type="hidden" name="token" value="{{.FormToken}}"><input type="hidden" name="restart-confirmed" value="">
         <div class="fields">
           <label>Web port<input type="number" name="web" min="80" max="65535" aria-describedby="dashboard-port-help" value="{{.Ports.Web}}" required></label>
           <label>SIP port<input type="number" name="sip" min="1024" max="65535" value="{{.Ports.SIP}}" required></label>

@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"net/url"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -100,7 +101,18 @@ func TestDashboardHomeNetworkAndAddAPhone(t *testing.T) {
 		t.Fatal("Add a phone still waiting after Stop")
 	}
 	// Choosing the home network needs no device address.
-	got := do(http.MethodPost, "/sip-devices", url.Values{"token": {form}, "sip-access": {"home"}, "default-peer": {"10.8.0.5"}, "additional-peers": {"192.168.1.31"}, "password": {password}}, cookies)
+	fields := url.Values{"token": {form}, "sip-access": {"home"}, "default-peer": {"10.8.0.5"}, "additional-peers": {"192.168.1.31"}, "password": {password}}
+	// A password manager can fill in the password and submit the form by
+	// itself. Without the confirmation nothing is saved and nothing restarts.
+	before := passwords.snapshot().SIPDevices
+	if got := do(http.MethodPost, "/sip-devices", fields, cookies); got.Code != http.StatusBadRequest || !strings.Contains(got.Body.String(), "did not restart") {
+		t.Fatalf("unconfirmed SIP device change returned %d", got.Code)
+	}
+	if after := passwords.snapshot().SIPDevices; !reflect.DeepEqual(before, after) {
+		t.Fatalf("unconfirmed SIP device change was saved: %+v", after)
+	}
+	fields.Set("restart-confirmed", "yes")
+	got := do(http.MethodPost, "/sip-devices", fields, cookies)
 	if got.Code != http.StatusAccepted {
 		t.Fatalf("saving home-network mode returned %d: %s", got.Code, got.Body.String())
 	}

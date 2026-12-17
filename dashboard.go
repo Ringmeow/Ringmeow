@@ -1051,6 +1051,10 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			render(w, r, 400, err.Error(), false)
 			return
 		}
+		if !restartConfirmed(r) {
+			render(w, r, 400, restartNotConfirmed, false)
+			return
+		}
 		if err := syncSIPFirewall(r.Context(), connection.firewallSocket, protocol, requested.SIP, true); err != nil {
 			render(w, r, 400, err.Error(), false)
 			return
@@ -1331,6 +1335,10 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		if home {
 			devices.Additional, devices.Home = "", true
 		}
+		if !restartConfirmed(r) {
+			render(w, r, 400, restartNotConfirmed, false)
+			return
+		}
 		if err := passwords.saveSIPDevices(r.Context(), connection, devices, r.PostForm.Get("password")); err != nil {
 			render(w, r, 400, err.Error(), false)
 			return
@@ -1465,4 +1473,16 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		}
 		mux.ServeHTTP(w, r)
 	})
+}
+
+// restartNotConfirmed is shown when a form that restarts Ringmeow arrives
+// without the browser's confirmation, for example when a password manager
+// fills in the admin password and submits the form on its own.
+const restartNotConfirmed = "Nothing was changed and Ringmeow did not restart. Click the save button again and choose OK to confirm the restart."
+
+// restartConfirmed reports whether the person confirmed the restart. The
+// dashboard script sets this field only after they choose OK in the
+// confirmation prompt.
+func restartConfirmed(r *http.Request) bool {
+	return r.PostForm.Get("restart-confirmed") == "yes"
 }

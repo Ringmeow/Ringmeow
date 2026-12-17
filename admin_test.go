@@ -402,7 +402,20 @@ func testAdminAccess(t *testing.T, mode string) {
 	webPort := strconv.Itoa(webListener.Addr().(*net.TCPAddr).Port)
 	post("/ports", url.Values{"web": {webPort}, "sip": {"5060"}, "password": {nextAdmin}}, 400)
 	_ = webListener.Close()
-	page = post("/ports", url.Values{"web": {webPort}, "sip": {"5060"}, "password": {nextAdmin}}, 202)
+	// A password manager can fill in the password and submit the form by
+	// itself. Without the confirmation nothing is saved and nothing restarts.
+	if page = post("/ports", url.Values{"web": {webPort}, "sip": {"5060"}, "password": {nextAdmin}}, 400); !strings.Contains(string(page), "did not restart") {
+		t.Fatal("unconfirmed port change did not explain that nothing changed")
+	}
+	select {
+	case <-restarted:
+		t.Fatal("unconfirmed port change requested a restart")
+	case <-time.After(600 * time.Millisecond):
+	}
+	if strconv.Itoa(passwords.snapshot().Ports.Web) == webPort {
+		t.Fatal("unconfirmed port change was saved")
+	}
+	page = post("/ports", url.Values{"web": {webPort}, "sip": {"5060"}, "password": {nextAdmin}, "restart-confirmed": {"yes"}}, 202)
 	if !strings.Contains(string(page), "127.0.0.1:"+webPort) {
 		t.Fatal("port change did not display the new address")
 	}

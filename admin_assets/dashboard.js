@@ -214,11 +214,27 @@ async function refreshStatus() {
   window.setTimeout(refreshStatus, 3500);
 }
 
+// A page restored with the back button must ask again before a restart.
+window.addEventListener("pageshow", () => {
+  for (const field of document.querySelectorAll('input[name="restart-confirmed"]')) field.value = "";
+});
 document.addEventListener("submit", (event) => {
   if (event.target.matches('form[action="/shared-line"]') && event.submitter?.value === "no" &&
       !window.confirm("Disable the shared SIP line? Accounts using it will stop receiving and making new SIP calls.")) {
     event.preventDefault();
     return;
+  }
+  const restartConfirm = event.target.dataset.restartConfirm;
+  if (restartConfirm) {
+    // Password managers can fill in the admin password and submit the form
+    // by themselves. Ringmeow only restarts once the person chooses OK here.
+    const confirmed = event.target.querySelector('input[name="restart-confirmed"]');
+    if (!window.confirm(restartConfirm)) {
+      event.preventDefault();
+      if (confirmed) confirmed.value = "";
+      return;
+    }
+    if (confirmed) confirmed.value = "yes";
   }
   if (event.target.id === "restart-form" && !window.confirm("Restart Ringmeow? Active calls will end and you will need to sign in again.")) {
     event.preventDefault();

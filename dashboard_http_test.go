@@ -71,7 +71,7 @@ func TestDashboardHTTPDisableRequiresAuthenticatedHTTPS(t *testing.T) {
 		return token, w.Result().Cookies()[0]
 	}
 	token, cookie := login("http")
-	fields := url.Values{"token": {token}, "password": {password}, "web": {"8443"}, "sip": {"5060"}, "http-setting": {"1"}}
+	fields := url.Values{"token": {token}, "password": {password}, "web": {"8443"}, "sip": {"5060"}, "http-setting": {"1"}, "restart-confirmed": {"yes"}}
 	refused := request("http", "POST", "/ports", fields, cookie)
 	if refused.Code != 400 || !strings.Contains(refused.Body.String(), "sign in over HTTPS first") || passwords.snapshot().HTTPDisabled {
 		t.Fatal("HTTP was disabled from an insecure session")
