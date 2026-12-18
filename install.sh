@@ -44,7 +44,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 usage() {
-  printf 'Usage: %s install [PACKAGE.deb] | uninstall [--backup FILE | --purge] | backup FILE | restore FILE [SIP_IP|--local-only] [--available-ports]\n' "$0" >&2
+  printf 'Usage: %s install [PACKAGE.deb] | uninstall [--backup FILE | --purge] | backup FILE | restore FILE [SIP_IP|--local-only] [--available-ports] | security-check | antivirus on|status|report|scan quick|full|schedule on|off|realtime on|off|update|quarantine ...|remove\n' "$0" >&2
   exit 2
 }
 
@@ -541,6 +541,740 @@ backup_file() {
   printf '%s\n' "${file:-$default_file}"
 }
 
+# Optional virus protection (menu option 11). It installs the standard Debian
+# ClamAV packages and a small helper; Ringmeow itself never depends on it.
+antivirus_helper=/usr/local/sbin/ringmeow-antivirus
+
+antivirus_helper_text() {
+  cat <<'RINGMEOW_ANTIVIRUS_HELPER'
+#!/bin/sh
+# Ringmeow virus protection: an optional helper around the standard Debian
+# ClamAV packages, written by the Ringmeow setup script (menu option 11).
+# It is separate from Ringmeow itself. "ringmeow-antivirus remove" takes it
+# all away again. The usual ClamAV commands (clamscan, freshclam) work too.
+set -u
+umask 077
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+state=/var/lib/ringmeow-antivirus
+logs=/var/log/ringmeow-antivirus
+quarantine=$state/quarantine
+index=$state/quarantine.index
+conf_dir=/etc/ringmeow-antivirus
+# Ringmeow's own scanner settings. The standard clamd.conf is left as it is;
+# the scanner's AppArmor profile is told it may read this file (see below).
+clamd_conf=/etc/clamav/ringmeow-clamd.conf
+apparmor_profile=/etc/apparmor.d/usr.sbin.clamd
+apparmor_local=/etc/apparmor.d/local/usr.sbin.clamd
+apparmor_mark='# Ringmeow virus protection: lets the scanner read its settings (removed with ringmeow-antivirus remove)'
+units=/etc/systemd/system
+dropin_dir=$units/clamav-daemon.service.d
+dropin=$dropin_dir/ringmeow-antivirus.conf
+socket=/run/clamav/clamd.ctl
+excludes='/proc /sys /dev /run /var/lib/clamav /var/lib/ringmeow-antivirus /var/log/ringmeow-antivirus /mnt /media'
+
+say() { printf '%s\n' "$*"; }
+fail() { printf '%s\n' "$*" >&2; exit 1; }
+[ "$(id -u)" -eq 0 ] || fail 'Run this as root, for example: sudo ringmeow-antivirus status'
+
+installed() { [ -e "$state/enabled" ]; }
+need_installed() { installed || fail 'Virus protection is not turned on. Turn it on from the Ringmeow setup menu (option 11).'; }
+mem_kb() { awk -v k="$1:" '$1 == k {print $2}' /proc/meminfo; }
+installed_packages() { dpkg-query -W -f='${db:Status-Status} ${Package}\n' 2>/dev/null | awk '$1 == "installed" {print $2}' | sort -u; }
+
+apt_install() {
+  before=$(mktemp) && after=$(mktemp) || return 1
+  installed_packages > "$before"
+  if ! DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends -- "$@"; then
+    DEBIAN_FRONTEND=noninteractive apt-get update &&
+      DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends -- "$@" || { rm -f "$before" "$after"; return 1; }
+  fi
+  installed_packages > "$after"
+  # Remember only what this helper added, so "remove" never takes away
+  # anything that was installed before.
+  comm -13 "$before" "$after" >> "$state/packages"
+  sort -u -o "$state/packages" "$state/packages"
+  rm -f "$before" "$after"
+}
+
+write_unit() { cat > "$1"; chmod 0644 "$1"; }
+
+# Refresh the scanner's AppArmor rules only if they are in use right now,
+# so a profile someone has turned off stays off.
+apparmor_reload() {
+  [ -f "$apparmor_profile" ] && command -v apparmor_parser >/dev/null 2>&1 || return 0
+  grep -q '^/usr/sbin/clamd ' /sys/kernel/security/apparmor/profiles 2>/dev/null || return 0
+  apparmor_parser -r "$apparmor_profile" >/dev/null 2>&1
+}
+
+# The packaged AppArmor profile lets the scanner read only
+# /etc/clamav/clamd.conf. Its local file is the supported place to add to it.
+apparmor_allow() {
+  [ -f "$apparmor_profile" ] || return 0
+  mkdir -p "${apparmor_local%/*}"
+  if ! grep -qxF "$clamd_conf r," "$apparmor_local" 2>/dev/null; then
+    printf '%s\n%s r,\n' "$apparmor_mark" "$clamd_conf" >> "$apparmor_local"
+    chmod 0644 "$apparmor_local"
+  fi
+  apparmor_reload
+}
+
+# Take back only Ringmeow's two lines. The file itself stays, even if empty,
+# because the profile includes it.
+apparmor_unallow() {
+  [ -f "$apparmor_local" ] || return 0
+  grep -qxF "$clamd_conf r," "$apparmor_local" || return 0
+  kept=$(mktemp) || return 0
+  grep -vxF -e "$apparmor_mark" -e "$clamd_conf r," "$apparmor_local" > "$kept"
+  cat "$kept" > "$apparmor_local"
+  rm -f "$kept"
+  apparmor_reload || :
+}
+
+write_files() {
+  write_unit "$units/ringmeow-antivirus-scan@.service" <<'UNIT'
+[Unit]
+Description=Ringmeow virus protection: %i scan (ClamAV)
+After=clamav-freshclam.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ringmeow-antivirus run-scan %i
+# Calls come first: scans only use spare processor and disk time.
+Nice=19
+CPUSchedulingPolicy=idle
+IOSchedulingClass=idle
+UNIT
+  write_unit "$units/ringmeow-antivirus-scan.timer" <<'UNIT'
+[Unit]
+Description=Ringmeow virus protection: weekly full scan
+
+[Timer]
+OnCalendar=Sun *-*-* 00:30:00
+RandomizedDelaySec=30min
+Persistent=true
+Unit=ringmeow-antivirus-scan@scheduled.service
+
+[Install]
+WantedBy=timers.target
+UNIT
+  write_unit /etc/logrotate.d/ringmeow-antivirus <<'ROTATE'
+/var/log/ringmeow-antivirus/realtime.log {
+  weekly
+  rotate 8
+  compress
+  missingok
+  notifempty
+  copytruncate
+}
+ROTATE
+  systemctl daemon-reload
+}
+
+write_realtime_files() {
+  mkdir -p "$dropin_dir"
+  {
+    say '# Ringmeow virus protection: ClamAV scanner settings for real-time protection.'
+    say '# Written by ringmeow-antivirus; the standard /etc/clamav/clamd.conf is left as it is.'
+    say 'LocalSocket /run/clamav/clamd.ctl'
+    say 'FixStaleSocket true'
+    say 'LocalSocketGroup clamav'
+    say 'LocalSocketMode 660'
+    say 'User clamav'
+    say 'DatabaseDirectory /var/lib/clamav'
+    say 'LogFile /var/log/clamav/clamd.log'
+    say 'LogTime true'
+    say 'Foreground true'
+    say 'MaxThreads 4'
+    for dir in $excludes; do say "ExcludePath ^$dir"; done
+    # Not /tmp: the scanner itself works there, and ClamAV refuses to watch it.
+    for dir in /home /root /var/tmp /srv; do [ -d "$dir" ] && say "OnAccessIncludePath $dir"; done
+    say 'OnAccessExcludeUname clamav'
+    say 'OnAccessPrevention no'
+    say 'OnAccessMaxFileSize 25M'
+  } > "$clamd_conf"
+  chmod 0644 "$clamd_conf"
+  write_unit "$dropin" <<'UNIT'
+# Ringmeow virus protection: use its scanner settings (removed with ringmeow-antivirus remove).
+[Service]
+ExecStart=
+ExecStart=/usr/sbin/clamd --foreground=true --config-file=/etc/clamav/ringmeow-clamd.conf
+Nice=10
+UNIT
+  write_unit "$units/ringmeow-antivirus-realtime.service" <<'UNIT'
+[Unit]
+Description=Ringmeow virus protection: real-time scanning (ClamAV)
+Requires=clamav-daemon.socket
+After=clamav-daemon.socket clamav-daemon.service
+
+[Service]
+ExecStart=/usr/sbin/clamonacc --foreground --fdpass --wait --config-file=/etc/clamav/ringmeow-clamd.conf --log=/var/log/ringmeow-antivirus/realtime.log
+Restart=on-failure
+RestartSec=30
+Nice=10
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+  systemctl daemon-reload
+}
+
+cmd_setup() {
+  command -v apt-get >/dev/null 2>&1 && [ -d /run/systemd/system ] || fail 'Virus protection needs a Debian-based system running systemd.'
+  free_kb=$(df -Pk /var | awk 'NR == 2 {print $4}')
+  [ "${free_kb:-0}" -ge 1048576 ] || fail 'Virus protection needs at least 1 GB of free disk space under /var. Nothing was changed.'
+  mkdir -p "$state" "$logs" "$quarantine" "$conf_dir"
+  chmod 0700 "$state" "$logs" "$quarantine"
+  chmod 0755 "$conf_dir"
+  touch "$state/packages"
+  say 'Installing ClamAV, the standard open-source virus scanner...'
+  if ! apt_install clamav clamav-freshclam; then
+    installed || rm -rf "$state" "$logs"
+    fail 'ClamAV could not be installed. Check the internet connection and try again.'
+  fi
+  write_files
+  say 'Downloading the latest virus definitions. The first download is about 200 MB and can take a few minutes...'
+  systemctl stop clamav-freshclam.service >/dev/null 2>&1 || :
+  if ! freshclam --stdout >"$logs/first-update.log" 2>&1; then
+    ls /var/lib/clamav/*.c[lv]d >/dev/null 2>&1 || say 'The virus definitions could not be downloaded yet. They are retried automatically; scans start working once they arrive.'
+  fi
+  systemctl enable --now clamav-freshclam.service >/dev/null 2>&1 || say 'Could not start the automatic definition updates (clamav-freshclam).'
+  [ -e "$state/enabled" ] || date '+%d %b %Y' > "$state/enabled"
+  if [ "${1:-}" != --no-schedule ]; then cmd_schedule on; fi
+  say 'Virus protection is on. Virus definitions update automatically every day.'
+}
+
+cmd_schedule() {
+  need_installed
+  case "${1:-}" in
+    on) systemctl enable --now ringmeow-antivirus-scan.timer >/dev/null 2>&1 && say 'Automatic scans are on: a full scan every Sunday night (shortly after 00:30), at low priority so calls are not affected.' ;;
+    off) systemctl disable --now ringmeow-antivirus-scan.timer >/dev/null 2>&1; say 'Automatic scans are off.' ;;
+    *) fail 'Use: ringmeow-antivirus schedule on|off' ;;
+  esac
+}
+
+cmd_realtime() {
+  need_installed
+  case "${1:-}" in
+    on)
+      total=$(mem_kb MemTotal)
+      if [ "${total:-0}" -lt 3500000 ]; then
+        fail "Real-time protection needs at least 4 GB of memory, because ClamAV keeps all its virus definitions loaded (about 1.5 GB). This computer has about $(( ${total:-0} / 1024 )) MB, so it could slow down calls. Use the automatic weekly scan instead."
+      fi
+      say 'Installing the ClamAV scanner service...'
+      apt_install clamav-daemon clamdscan || fail 'The ClamAV scanner service could not be installed.'
+      write_realtime_files
+      apparmor_allow || fail 'The AppArmor rules for the ClamAV scanner could not be updated. See: sudo journalctl -k | grep -i apparmor'
+      systemctl disable --now clamav-clamonacc.service >/dev/null 2>&1 || :
+      systemctl enable clamav-daemon.socket clamav-daemon.service >/dev/null 2>&1 || :
+      systemctl restart clamav-daemon.service || fail 'The ClamAV scanner service did not start. See: sudo journalctl -u clamav-daemon'
+      systemctl enable --now ringmeow-antivirus-realtime.service >/dev/null 2>&1 || fail 'Real-time scanning did not start. See: sudo journalctl -u ringmeow-antivirus-realtime'
+      say 'Real-time protection is on. Files are checked as they are opened or saved in /home, /root, /var/tmp and /srv.'
+      say 'It reports threats but never blocks or deletes files. Detections appear in the report.'
+      ;;
+    off)
+      systemctl disable --now ringmeow-antivirus-realtime.service >/dev/null 2>&1 || :
+      systemctl disable --now clamav-daemon.service clamav-daemon.socket >/dev/null 2>&1 || :
+      say 'Real-time protection is off.'
+      ;;
+    *) fail 'Use: ringmeow-antivirus realtime on|off' ;;
+  esac
+}
+
+definitions_version() {
+  clamscan --version 2>/dev/null | awk -F / 'NF >= 3 {print "version " $2 ", published " $3; found = 1} END {if (!found) print "none yet"}'
+}
+
+cmd_update() {
+  need_installed
+  say "Virus definitions now: $(definitions_version)"
+  say 'Downloading the latest virus definitions...'
+  systemctl stop clamav-freshclam.service >/dev/null 2>&1 || :
+  if freshclam --stdout >"$logs/manual-update.log" 2>&1; then
+    if grep -q 'is up-to-date' "$logs/manual-update.log" && ! grep -q 'updated (version' "$logs/manual-update.log"; then
+      say 'Already up to date: there is nothing newer yet.'
+    else
+      say 'Download complete.'
+    fi
+  else
+    say 'The download did not complete (see the report). It is retried automatically.'
+    tail -n 3 "$logs/manual-update.log" | sed 's/^/  /'
+  fi
+  systemctl start clamav-freshclam.service >/dev/null 2>&1 || :
+  if systemctl is-active --quiet clamav-daemon.service; then systemctl reload clamav-daemon.service >/dev/null 2>&1 || :; fi
+  say "Virus definitions now: $(definitions_version)"
+}
+
+record() { # kind result found log started note
+  {
+    say "kind=$1"; say "result=$2"; say "found=$3"; say "log=$4"; say "started=$5"; say "finished=$(date '+%d %b %Y %H:%M')"; say "note=$6"
+  } > "$state/last-scan"
+  printf '%s\t%s\t%s\t%s\t%s\n' "$5" "$1" "$2" "$3" "$4" >> "$state/history"
+  tail -n 100 "$state/history" > "$state/history.new" && mv "$state/history.new" "$state/history"
+  # Keep the newest 30 scan logs.
+  ls -1t "$logs"/scan-*.log 2>/dev/null | tail -n +31 | while IFS= read -r old; do rm -f -- "$old"; done
+}
+
+cmd_run_scan() {
+  installed || exit 0
+  case "${1:-}" in quick|full|scheduled) kind=$1 ;; *) fail 'Unknown scan type.' ;; esac
+  mkdir -p "$logs"
+  started=$(date '+%d %b %Y %H:%M')
+  log=$logs/scan-$(date +%Y%m%d-%H%M%S)-$kind.log
+  if [ "$kind" = quick ]; then
+    # Where downloaded and copied files usually land. Programs are checked by
+    # the full scan. An administrator can list other folders, one per line,
+    # in /etc/ringmeow-antivirus/quick-scan-paths.
+    paths='/home /root /tmp /var/tmp /srv /var/www'
+    if [ -s "$conf_dir/quick-scan-paths" ]; then paths=$(grep '^/' "$conf_dir/quick-scan-paths"); fi
+    set --
+    for dir in $paths; do [ -d "$dir" ] && set -- "$@" "$dir"; done
+    [ "$#" -gt 0 ] || set -- /tmp
+  else
+    set -- /
+  fi
+  if ! ls /var/lib/clamav/*.c[lv]d >/dev/null 2>&1; then
+    record "$kind" skipped 0 "" "$started" 'no virus definitions yet (they download automatically)'
+    exit 0
+  fi
+  if systemctl is-active --quiet clamav-daemon.service && [ -S "$socket" ] && command -v clamdscan >/dev/null 2>&1; then
+    clamdscan --config-file="$clamd_conf" --multiscan --fdpass --infected --log="$log" "$@" >/dev/null 2>&1
+  else
+    avail=$(mem_kb MemAvailable)
+    if [ "${avail:-0}" -lt 1300000 ]; then
+      record "$kind" skipped 0 "" "$started" "not enough free memory (a scan needs about 1.3 GB, $(( ${avail:-0} / 1024 )) MB free)"
+      exit 0
+    fi
+    set -- --recursive --infected --log="$log" "$@"
+    for dir in $excludes; do set -- --exclude-dir="^$dir" "$@"; done
+    clamscan "$@" >/dev/null 2>&1
+  fi
+  found=$(grep -c ' FOUND$' "$log" 2>/dev/null || :)
+  found=${found:-0}
+  if [ "$found" -gt 0 ]; then result=found
+  elif grep -q 'SCAN SUMMARY' "$log" 2>/dev/null; then result=clean
+  else result=error
+  fi
+  record "$kind" "$result" "$found" "$log" "$started" ''
+  exit 0
+}
+
+value() { sed -n "s/^$1=//p" "$state/last-scan" 2>/dev/null; }
+
+describe_last_scan() {
+  [ -s "$state/last-scan" ] || { say 'Last scan: none yet'; return; }
+  kind=$(value kind); [ "$kind" = scheduled ] && kind='automatic full'
+  case "$(value result)" in
+    clean) say "Last scan: $kind scan on $(value started), no threats found" ;;
+    found) say "Last scan: $kind scan on $(value started), $(value found) threat(s) FOUND. See the report." ;;
+    skipped) say "Last scan: $kind scan on $(value started) was skipped: $(value note)" ;;
+    *) say "Last scan: $kind scan on $(value started) did not finish. See the report." ;;
+  esac
+}
+
+cmd_scan() {
+  need_installed
+  case "${1:-}" in quick|full) ;; *) fail 'Use: ringmeow-antivirus scan quick|full' ;; esac
+  unit="ringmeow-antivirus-scan@$1.service"
+  if systemctl is-active --quiet "$unit"; then say 'That scan is already running.'; return; fi
+  # Waiting on the job (not polling the unit) cannot miss a scan that is
+  # just starting. Closing the window stops only the waiting, not the scan.
+  systemctl start "$unit" &
+  waiter=$!
+  if [ "$1" = quick ]; then
+    say 'Quick scan started: home folders, temporary folders and other places downloaded or copied files usually arrive.'
+  else
+    say 'Full system scan started. On a Raspberry Pi this can take 30 minutes or more. It runs at low priority, so calls are not affected.'
+  fi
+  say 'The scan keeps running if you close this window; its result appears in the report.'
+  start=$(date +%s)
+  while kill -0 "$waiter" 2>/dev/null; do
+    sleep 5
+    elapsed=$(( $(date +%s) - start ))
+    if kill -0 "$waiter" 2>/dev/null && [ $(( elapsed % 60 )) -lt 5 ] && [ "$elapsed" -ge 60 ]; then
+      printf '  Still scanning (%s min)...\n' "$(( elapsed / 60 ))"
+    fi
+  done
+  wait "$waiter" 2>/dev/null || :
+  describe_last_scan
+  if [ "$(value result)" = found ]; then grep ' FOUND$' "$(value log)" | sed 's/^/  /'; fi
+}
+
+cmd_status() {
+  if ! installed; then say 'Virus protection: off'; return; fi
+  say "Virus protection: on (since $(cat "$state/enabled"))"
+  version=$(clamscan --version 2>/dev/null)
+  say "Scanner: ClamAV $(printf '%s' "$version" | sed 's/^ClamAV //; s|/.*||')"
+  case "$version" in
+    */*/*) say "Virus definitions: version $(printf '%s' "$version" | cut -d/ -f2), published $(printf '%s' "$version" | cut -d/ -f3-)" ;;
+    *) say 'Virus definitions: not downloaded yet' ;;
+  esac
+  if systemctl is-active --quiet clamav-freshclam.service; then say 'Definition updates: automatic (checked several times a day)'
+  else say 'Definition updates: NOT running. Choose "Download the latest virus definitions now", or check: sudo systemctl status clamav-freshclam'
+  fi
+  if systemctl is-enabled --quiet ringmeow-antivirus-scan.timer 2>/dev/null; then
+    next=$(systemctl list-timers --all --no-legend ringmeow-antivirus-scan.timer 2>/dev/null | awk '{print $1, $2, $3}')
+    say "Automatic weekly scan: on${next:+ (next: $next)}"
+  else
+    say 'Automatic weekly scan: off'
+  fi
+  if systemctl is-active --quiet ringmeow-antivirus-realtime.service; then say 'Real-time protection: on'
+  elif systemctl is-enabled --quiet ringmeow-antivirus-realtime.service 2>/dev/null; then say 'Real-time protection: on, but NOT working. See: sudo journalctl -u ringmeow-antivirus-realtime'
+  else say 'Real-time protection: off'
+  fi
+  describe_last_scan
+  count=0; [ -s "$index" ] && count=$(wc -l < "$index")
+  say "Quarantine: $count file(s)"
+}
+
+cmd_report() {
+  need_installed
+  say 'Virus protection report'
+  say '======================='
+  cmd_status
+  say ''
+  say 'Recent scans:'
+  if [ -s "$state/history" ]; then
+    tail -n 10 "$state/history" | awk -F '\t' '{k=$2; if (k=="scheduled") k="automatic"; r=$3; if (r=="found") r=$4 " threat(s) FOUND"; else if (r=="clean") r="clean"; printf "  %s  %-9s  %s\n", $1, k, r}'
+  else
+    say '  none yet'
+  fi
+  say ''
+  say 'Threats found by scans (newest first):'
+  found=no
+  for log in $(ls -1t "$logs"/scan-*.log 2>/dev/null | head -n 10); do
+    if grep -q ' FOUND$' "$log"; then
+      found=yes
+      say "  In $(basename "$log"):"
+      grep ' FOUND$' "$log" | sed 's/^/    /'
+    fi
+  done
+  [ "$found" = yes ] || say '  none'
+  if [ -e "$units/ringmeow-antivirus-realtime.service" ] || [ -s "$logs/realtime.log" ]; then
+    say ''
+    say 'Threats found by real-time protection (latest 20):'
+    detections=$(grep ' FOUND' "$logs/realtime.log" 2>/dev/null | tail -n 20)
+    if [ -n "$detections" ]; then printf '%s\n' "$detections" | sed 's/^/  /'; else say '  none'; fi
+  fi
+  if [ -s "$index" ]; then
+    say ''
+    say 'In quarantine:'
+    awk -F '\t' '{printf "  %s) %s  %s  (%s)\n", $1, $2, $4, $3}' "$index"
+  fi
+  say ''
+  say 'Latest definition updates:'
+  tail -n 4 /var/log/clamav/freshclam.log 2>/dev/null | sed 's/^/  /' || say '  no log yet'
+  say ''
+  say "Full scan logs are kept in $logs"
+}
+
+cmd_lastlog() {
+  need_installed
+  log=$(value log)
+  [ -n "$log" ] && [ -f "$log" ] || fail 'There is no scan log yet.'
+  say "$log"; tail -n 200 "$log"
+}
+
+system_path() {
+  case "$1" in
+    /usr/*|/bin/*|/sbin/*|/lib/*|/lib32/*|/lib64/*|/libx32/*|/etc/*|/boot/*|/var/lib/dpkg/*|/var/lib/ringmeow/*|/opt/*) return 0 ;;
+  esac
+  return 1
+}
+
+cmd_quarantine() {
+  need_installed
+  mkdir -p "$quarantine"; chmod 0700 "$quarantine"; touch "$index"
+  case "${1:-list}" in
+    list)
+      if [ -s "$index" ]; then awk -F '\t' '{printf "  %s) %s  %s  (%s)\n", $1, $2, $4, $3}' "$index"; else say 'The quarantine is empty.'; fi
+      ;;
+    add)
+      log=$(value log)
+      [ -n "$log" ] && [ -f "$log" ] && grep -q ' FOUND$' "$log" || { say 'The last scan found nothing to quarantine.'; return; }
+      grep ' FOUND$' "$log" | while IFS= read -r line; do
+        path=$(printf '%s' "$line" | sed 's/: [^ ]* FOUND$//')
+        signature=$(printf '%s' "$line" | sed 's/^.*: \([^ ]*\) FOUND$/\1/')
+        if [ ! -f "$path" ] || [ -L "$path" ]; then say "  Already gone: $path"; continue; fi
+        if system_path "$path"; then
+          say "  Left in place (system or program file; moving it could stop the computer working): $path"
+          continue
+        fi
+        id=$(( $(awk -F '\t' 'BEGIN {m = 0} $1 > m {m = $1} END {print m}' "$index") + 1 ))
+        if mv -- "$path" "$quarantine/$id"; then
+          chmod 0400 "$quarantine/$id"
+          printf '%s\t%s\t%s\t%s\n' "$id" "$(date '+%d %b %Y')" "$signature" "$path" >> "$index"
+          say "  Quarantined: $path"
+        else
+          say "  Could not move: $path"
+        fi
+      done
+      ;;
+    restore)
+      id=${2:-}
+      case "$id" in ''|*[!0-9]*) fail 'Use: ringmeow-antivirus quarantine restore NUMBER' ;; esac
+      line=$(awk -F '\t' -v id="$id" '$1 == id' "$index")
+      [ -n "$line" ] || fail "There is no file number $id in the quarantine."
+      path=$(printf '%s' "$line" | cut -f4-)
+      [ ! -e "$path" ] || fail "Not restored: a file already exists at $path"
+      [ -d "$(dirname -- "$path")" ] || fail "Not restored: the folder $(dirname -- "$path") no longer exists."
+      mv -- "$quarantine/$id" "$path" && chmod 0600 "$path" || fail 'The file could not be restored.'
+      awk -F '\t' -v id="$id" '$1 != id' "$index" > "$index.new" && mv "$index.new" "$index"
+      say "Restored $path (readable by its owner only; check it before using it)."
+      ;;
+    empty)
+      find "$quarantine" -mindepth 1 -delete
+      : > "$index"
+      say 'The quarantine is now empty. Those files are permanently deleted.'
+      ;;
+    *) fail 'Use: ringmeow-antivirus quarantine list|add|restore NUMBER|empty' ;;
+  esac
+}
+
+cmd_remove() {
+  say 'Removing virus protection...'
+  systemctl disable --now ringmeow-antivirus-scan.timer ringmeow-antivirus-realtime.service >/dev/null 2>&1 || :
+  for unit in ringmeow-antivirus-scan@quick.service ringmeow-antivirus-scan@full.service ringmeow-antivirus-scan@scheduled.service; do
+    systemctl stop "$unit" >/dev/null 2>&1 || :
+  done
+  rm -f "$units/ringmeow-antivirus-scan@.service" "$units/ringmeow-antivirus-scan.timer" "$units/ringmeow-antivirus-realtime.service" "$dropin"
+  rmdir "$dropin_dir" 2>/dev/null || :
+  systemctl daemon-reload
+  apparmor_unallow
+  purged=no
+  if [ -s "$state/packages" ]; then
+    packages=$(while IFS= read -r name; do
+      [ "$(dpkg-query -W -f='${db:Status-Status}' "$name" 2>/dev/null)" = installed ] && printf '%s ' "$name"
+    done < "$state/packages")
+    if [ -n "$packages" ]; then
+      # shellcheck disable=SC2086 # package names, one word each
+      extra=$(apt-get -s purge $packages 2>/dev/null | awk '/^(Purg|Remv) / {sub(/:.*/, "", $2); print $2}' | while IFS= read -r name; do
+        grep -qxF "$name" "$state/packages" || printf '%s ' "$name"
+      done)
+      if [ -n "$extra" ]; then
+        say "ClamAV was left installed, because these other programs need it: $extra"
+      else
+        # shellcheck disable=SC2086
+        DEBIAN_FRONTEND=noninteractive apt-get purge -y -- $packages && purged=yes
+      fi
+    fi
+  fi
+  if [ "$purged" = yes ] && grep -qx clamav-base "$state/packages"; then
+    rm -rf /var/lib/clamav /var/log/clamav /etc/clamav
+  fi
+  rm -rf "$state" "$logs" "$conf_dir"
+  rm -f "$clamd_conf" /etc/logrotate.d/ringmeow-antivirus /usr/local/sbin/ringmeow-antivirus
+  say 'Virus protection has been removed completely. Ringmeow itself was not changed.'
+}
+
+case "${1:-}" in
+  setup) shift; cmd_setup "$@" ;;
+  status) cmd_status ;;
+  report) cmd_report ;;
+  last-log) cmd_lastlog ;;
+  scan) shift; cmd_scan "$@" ;;
+  run-scan) shift; cmd_run_scan "$@" ;;
+  schedule) shift; cmd_schedule "$@" ;;
+  realtime) shift; cmd_realtime "$@" ;;
+  update) cmd_update ;;
+  quarantine) shift; cmd_quarantine "$@" ;;
+  remove) cmd_remove ;;
+  *) fail 'Use: ringmeow-antivirus status|report|last-log|scan quick|full|schedule on|off|realtime on|off|update|quarantine ...|remove' ;;
+esac
+RINGMEOW_ANTIVIRUS_HELPER
+}
+
+antivirus_installed() {
+  run_as_root test -e /var/lib/ringmeow-antivirus/enabled
+}
+
+antivirus_install_helper() {
+  helper_file=$(mktemp) || return 1
+  antivirus_helper_text > "$helper_file"
+  run_as_root install -D -m 0755 "$helper_file" "$antivirus_helper"
+  status=$?
+  rm -f "$helper_file"
+  return "$status"
+}
+
+antivirus() {
+  # The helper on disk is refreshed from this script, so it stays current.
+  if [ "${1:-}" = setup ] || antivirus_installed; then
+    antivirus_install_helper || { printf 'Could not write %s.\n' "$antivirus_helper" >&2; return 1; }
+  else
+    printf 'Virus protection is not turned on.\n'
+    return 1
+  fi
+  run_as_root "$antivirus_helper" "$@"
+}
+
+security_check() {
+  printf '\nSecurity check\n\n'
+  if run_as_root systemctl is-active --quiet ringmeow.service 2>/dev/null; then
+    printf '  OK     Ringmeow is running.\n'
+  else
+    printf '  CHECK  Ringmeow is not running. See main menu option 5 (Run health diagnostics).\n'
+  fi
+  if command -v ufw >/dev/null 2>&1 || [ -x /usr/sbin/ufw ]; then
+    case "$(run_as_root env LC_ALL=C ufw status 2>/dev/null || true)" in
+      'Status: active'*) printf '  OK     The firewall (UFW) is on.\n' ;;
+      *) printf '  CHECK  The firewall (UFW) is installed but off. See main menu option 8 (Check firewall).\n' ;;
+    esac
+  else
+    printf '  CHECK  No firewall (UFW) is installed. Main menu option 1 (Install, upgrade or repair) offers it.\n'
+  fi
+  if run_as_root fail2ban-client status ringmeow-dashboard >/dev/null 2>&1; then
+    printf '  OK     Login protection (Fail2Ban) is on for the Dashboard.\n'
+  else
+    printf '  CHECK  Login protection (Fail2Ban) is off. See main menu option 8 (Check firewall).\n'
+  fi
+  unattended=$(apt-config dump 2>/dev/null | sed -n 's/^APT::Periodic::Unattended-Upgrade "\(.*\)";$/\1/p' | tail -n 1)
+  if [ "$unattended" = 1 ] && [ "$(dpkg-query -W -f='${db:Status-Status}' unattended-upgrades 2>/dev/null)" = installed ]; then
+    printf '  OK     Automatic security updates are on.\n'
+  else
+    printf '  CHECK  Automatic security updates are off. See main menu option 6 (Configure operating system updates).\n'
+  fi
+  waiting=$(apt-get -s -o Debug::NoLocking=1 upgrade 2>/dev/null | grep -c '^Inst ' || true)
+  if [ "${waiting:-0}" -gt 0 ]; then
+    printf '  CHECK  %s system update(s) are waiting to be installed.\n' "$waiting"
+  else
+    printf '  OK     No system updates are waiting (as of the last package list check).\n'
+  fi
+  if [ -e /var/run/reboot-required ]; then
+    printf '  CHECK  A restart is needed to finish installing updates.\n'
+  fi
+  if command -v sshd >/dev/null 2>&1 || [ -x /usr/sbin/sshd ]; then
+    sshd_settings=$(run_as_root /usr/sbin/sshd -T 2>/dev/null || true)
+    case "$sshd_settings" in
+      *'passwordauthentication yes'*) printf '  TIP    SSH accepts passwords. SSH keys with password login turned off are safer.\n' ;;
+      *'passwordauthentication no'*) printf '  OK     SSH only accepts keys, not passwords.\n' ;;
+    esac
+    case "$sshd_settings" in
+      *'permitrootlogin yes'*) printf '  CHECK  SSH lets root log in with a password. Consider PermitRootLogin no.\n' ;;
+    esac
+  fi
+  if antivirus_installed; then
+    printf '  OK     Virus protection is on. Its report shows what it has found.\n'
+  else
+    printf '  INFO   Virus protection is off. It is optional: main menu option 11 turns it on.\n'
+  fi
+  printf '\nNothing was changed.\n'
+}
+
+antivirus_try() {
+  # A failed step is reported by the helper; it never ends the setup menu.
+  antivirus "$@" || :
+}
+
+antivirus_confirm() {
+  printf '%s [y/N] ' "$1"
+  IFS= read -r answer || return 1
+  case "$answer" in y|Y|yes|YES) return 0 ;; *) return 1 ;; esac
+}
+
+antivirus_menu() {
+  while :; do
+    printf '\nSecurity and virus protection\n\n'
+    if antivirus_installed; then
+      antivirus status 2>/dev/null | sed 's/^/  /'
+    else
+      printf '  Virus protection: off (optional; uses ClamAV, the standard open-source scanner)\n'
+    fi
+    printf '\n  1) Security check\n  2) Turn on virus protection\n  3) Quick scan\n  4) Full system scan\n  5) Automatic weekly scan on or off\n  6) Real-time protection on or off\n  7) Download the latest virus definitions now\n  8) Report: what virus protection has found\n  9) Quarantine\n 10) Remove virus protection completely\n  0) Back\n\n'
+    printf 'Choose an option: '
+    IFS= read -r av_choice || return 0
+    av_choice=$(printf '%s' "$av_choice" | LC_ALL=C sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+    case "$av_choice" in
+      1) security_check ;;
+      2)
+        if antivirus_installed; then
+          printf '\nVirus protection is already on.\n'
+          antivirus_confirm 'Repair it (reinstall ClamAV and refresh its settings)?' && antivirus_try setup || :
+        else
+          printf '\nVirus protection installs ClamAV, the standard open-source virus scanner for Linux.\n'
+          printf 'It needs about 500 MB of disk space and downloads about 200 MB of virus definitions,\n'
+          printf 'which then update automatically every day. A full scan runs every Sunday night at\n'
+          printf 'low priority, so calls are not affected. Nothing in Ringmeow itself changes, and\n'
+          printf 'option 10 removes it all again.\n\n'
+          antivirus_confirm 'Turn on virus protection?' && antivirus_try setup || :
+          if antivirus_installed && [ "$(awk '$1 == "MemTotal:" {print $2}' /proc/meminfo)" -ge 3500000 ]; then
+            printf '\nThis computer has enough memory for real-time protection, which checks files\n'
+            printf 'as they are saved. It keeps about 1.5 GB of memory in use all the time.\n'
+            antivirus_confirm 'Turn on real-time protection too?' && antivirus_try realtime on || :
+          fi
+        fi
+        ;;
+      3) antivirus_try scan quick ;;
+      4) antivirus_try scan full ;;
+      5)
+        if antivirus_installed; then
+          if run_as_root systemctl is-enabled --quiet ringmeow-antivirus-scan.timer 2>/dev/null; then
+            antivirus_confirm 'Automatic weekly scans are on. Turn them off?' && antivirus_try schedule off || :
+          else
+            antivirus_confirm 'Turn on a full scan every Sunday night?' && antivirus_try schedule on || :
+          fi
+        else
+          printf 'Virus protection is not turned on.\n'
+        fi
+        ;;
+      6)
+        if antivirus_installed; then
+          if run_as_root systemctl is-enabled --quiet ringmeow-antivirus-realtime.service 2>/dev/null; then
+            antivirus_confirm 'Real-time protection is on. Turn it off (frees about 1.5 GB of memory)?' && antivirus_try realtime off || :
+          else
+            printf '\nReal-time protection checks files as they are opened or saved in home and\n'
+            printf 'temporary folders. It reports threats but never blocks or deletes files.\n'
+            printf 'It keeps about 1.5 GB of memory in use, so it needs 4 GB or more.\n'
+            antivirus_confirm 'Turn on real-time protection?' && antivirus_try realtime on || :
+          fi
+        else
+          printf 'Virus protection is not turned on.\n'
+        fi
+        ;;
+      7) antivirus_try update ;;
+      8)
+        if antivirus_installed; then
+          antivirus_try report
+          antivirus_confirm 'Show the full log of the last scan?' && antivirus_try last-log || :
+        else
+          printf 'Virus protection is not turned on, so there is nothing to report yet.\n'
+        fi
+        ;;
+      9)
+        if antivirus_installed; then
+          printf '\nQuarantine\n\n'
+          antivirus_try quarantine list
+          printf '\n  1) Move threats found by the last scan into quarantine\n  2) Restore a file from quarantine\n  3) Permanently delete everything in quarantine\n  0) Back\n\nChoose an option: '
+          IFS= read -r q_choice || continue
+          case "$q_choice" in
+            1) antivirus_try quarantine add ;;
+            2)
+              printf 'Number of the file to restore: '
+              IFS= read -r q_number || continue
+              antivirus_try quarantine restore "$q_number"
+              ;;
+            3) antivirus_confirm 'Permanently delete all quarantined files?' && antivirus_try quarantine empty || : ;;
+            *) ;;
+          esac
+        else
+          printf 'Virus protection is not turned on.\n'
+        fi
+        ;;
+      10)
+        if antivirus_installed; then
+          printf '\nThis removes ClamAV (unless other programs need it), its virus definitions,\n'
+          printf 'the automatic scans, all scan logs and everything in quarantine.\n'
+          antivirus_confirm 'Remove virus protection completely?' && antivirus_try remove || :
+        else
+          printf 'Virus protection is not turned on, so there is nothing to remove.\n'
+        fi
+        ;;
+      0|'') return 0 ;;
+      *) printf 'Choose an option from 0 to 10.\n' ;;
+    esac
+  done
+}
+
 # Interactive setup needs a terminal even when standard input is closed.
 if [ "$#" -eq 0 ] && [ ! -t 0 ]; then
   if ( : < /dev/tty ) 2>/dev/null; then
@@ -557,7 +1291,7 @@ while [ "$#" -eq 0 ]; do
   printf '============================================\n\n'
   printf 'Bring your WhatsApp calls to your SIP phones.\n\n'
   printf 'This setup assistant will help you install,\nupdate and maintain Ringmeow.\n\n'
-  printf '  1) Install, upgrade or repair\n  2) Back up your settings\n  3) Restore a backup\n  4) Uninstall Ringmeow\n  5) Run health diagnostics\n  6) Configure operating system updates\n  7) Review network / static IP address\n  8) Check firewall\n  9) Change the computer name (hostname)\n 10) Change your Linux user password\n  0) Exit\n\n'
+  printf '  1) Install, upgrade or repair\n  2) Back up your settings\n  3) Restore a backup\n  4) Uninstall Ringmeow\n  5) Run health diagnostics\n  6) Configure operating system updates\n  7) Review network / static IP address\n  8) Check firewall\n  9) Change the computer name (hostname)\n 10) Change your Linux user password\n 11) Security and virus protection\n  0) Exit\n\n'
   printf '© Ringmeow.com · Ringmeow™ is a trade mark of the Ringmeow project\nWhatsApp is a trade mark of WhatsApp LLC\nChoose an option: '
   IFS= read -r choice || { printf '\nInput closed; setup cancelled.\n' >&2; exit 1; }
   choice=$(printf '%s' "$choice" | LC_ALL=C sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
@@ -608,9 +1342,10 @@ while [ "$#" -eq 0 ]; do
     8) firewall_review ;;
     9) change_hostname ;;
     10) change_linux_password ;;
+    11) antivirus_menu ;;
     0) printf '\nThank you for using Ringmeow. Goodbye!\n'; exit 0 ;;
     '') continue ;;
-    *) printf 'Choose an option from 0 to 10.\n' ;;
+    *) printf 'Choose an option from 0 to 11.\n' ;;
   esac
 done
 
@@ -968,6 +1703,19 @@ case "${1:-}" in
     ;;
   backup|restore)
     backup_restore "$@"
+    ;;
+  security-check)
+    [ "$#" -eq 1 ] || usage
+    security_check
+    ;;
+  antivirus)
+    # Optional virus protection, for scripts and tests: sh install.sh antivirus on
+    shift
+    case "${1:-}" in
+      on) shift; antivirus setup "$@" ;;
+      status|report|last-log|scan|schedule|realtime|update|quarantine|remove) antivirus "$@" ;;
+      *) usage ;;
+    esac
     ;;
   *) usage ;;
 esac
