@@ -106,6 +106,7 @@ const backupReminderAge = 90 * 24 * time.Hour
 // an entry get a plain "updated" note with a link to the release notes.
 func whatsNew(version string) string {
 	notes := map[string]string{
+		"1.0.13": "The setup assistant menu now also says that WhatsApp is a trade mark of WhatsApp LLC. Nothing else changes.",
 		"1.0.12": "When you log in to the Ringmeow computer on its screen or over SSH, it now shows whether Ringmeow is running and the address to open the Dashboard.",
 		"1.0.11": "Each phone under Phones now has a Remove button. With Any phone on my home network it forgets the phone straight away; with Only these addresses it deletes the phone's saved address and restarts.",
 		"1.0.10": "Stronger WhatsApp encryption, ready for the future, and settings that restart Ringmeow now ask you first, so a password manager can no longer restart it by itself.",
@@ -153,7 +154,7 @@ func whatsNewSince(seen, version string) string {
 }
 
 // noteVersions lists the versions with a note, newest first.
-var noteVersions = []string{"1.0.12", "1.0.11", "1.0.10", "1.0.9", "1.0.8", "1.0.7", "1.0.6", "1.0.5", "1.0.4", "1.0.3", "1.0.2", "1.0.1", "1.0.0"}
+var noteVersions = []string{"1.0.13", "1.0.12", "1.0.11", "1.0.10", "1.0.9", "1.0.8", "1.0.7", "1.0.6", "1.0.5", "1.0.4", "1.0.3", "1.0.2", "1.0.1", "1.0.0"}
 
 func compareVersions(a, b string) int {
 	as, bs := strings.Split(a, "."), strings.Split(b, ".")

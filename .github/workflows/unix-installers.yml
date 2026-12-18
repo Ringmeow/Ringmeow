@@ -857,13 +857,17 @@ jobs:
           (cd dist && printf '%s  Ringmeow.deb\n' "$(cat Ringmeow.deb.sha256)" | sha256sum -c -)
           tag="v$(dpkg-deb -f dist/Ringmeow.deb Version)"
           cat > release-notes.md <<'NOTES'
-          ### Dashboard address when you log in
+          ### Setup assistant wording
+
+          - The setup assistant menu now also says that WhatsApp is a trade mark of WhatsApp LLC. Ringmeow itself is unchanged.
+
+          This release was published by owner decision before the independent review it normally gets; that review follows.
+
+          ### Earlier in 1.0.12: Dashboard address when you log in
 
           - When you log in to the Ringmeow computer on its own screen or over SSH, it now shows whether Ringmeow is running and the address to open the Dashboard, for example `https://192.168.1.50:8443`.
           - If Ringmeow is not running, the message says so and shows the command to check it.
           - To turn the message off, delete `/etc/update-motd.d/60-ringmeow`. Upgrades leave it deleted.
-
-          This release was published by owner decision before the independent review it normally gets; that review follows.
 
           ### Earlier in 1.0.11: Remove a phone
 
