@@ -12,7 +12,7 @@ If Ringmeow is useful to you, a donation helps fund development, installer maint
 
 [**Donate to support Ringmeow**](https://ko-fi.com/ringmeow)
 
-[Share feedback about Ringmeow](https://github.com/Ringmeow/Ringmeow/discussions/1).
+[Share feedback about Ringmeow](https://github.com/Ringmeow/Ringmeow/discussions/1)
 
 ## Getting started
 
