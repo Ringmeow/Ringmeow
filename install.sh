@@ -561,9 +561,12 @@ logs=/var/log/ringmeow-antivirus
 quarantine=$state/quarantine
 index=$state/quarantine.index
 conf_dir=/etc/ringmeow-antivirus
-# Inside /etc/clamav, the only place the scanner service's AppArmor profile
-# lets it read settings from. The standard clamd.conf is left as it is.
+# Ringmeow's own scanner settings. The standard clamd.conf is left as it is;
+# the scanner's AppArmor profile is told it may read this file (see below).
 clamd_conf=/etc/clamav/ringmeow-clamd.conf
+apparmor_profile=/etc/apparmor.d/usr.sbin.clamd
+apparmor_local=/etc/apparmor.d/local/usr.sbin.clamd
+apparmor_mark='# Ringmeow virus protection: lets the scanner read its settings (removed with ringmeow-antivirus remove)'
 units=/etc/systemd/system
 dropin_dir=$units/clamav-daemon.service.d
 dropin=$dropin_dir/ringmeow-antivirus.conf
@@ -595,6 +598,38 @@ apt_install() {
 }
 
 write_unit() { cat > "$1"; chmod 0644 "$1"; }
+
+# Refresh the scanner's AppArmor rules only if they are in use right now,
+# so a profile someone has turned off stays off.
+apparmor_reload() {
+  [ -f "$apparmor_profile" ] && command -v apparmor_parser >/dev/null 2>&1 || return 0
+  grep -q '^/usr/sbin/clamd ' /sys/kernel/security/apparmor/profiles 2>/dev/null || return 0
+  apparmor_parser -r "$apparmor_profile" >/dev/null 2>&1
+}
+
+# The packaged AppArmor profile lets the scanner read only
+# /etc/clamav/clamd.conf. Its local file is the supported place to add to it.
+apparmor_allow() {
+  [ -f "$apparmor_profile" ] || return 0
+  mkdir -p "${apparmor_local%/*}"
+  if ! grep -qxF "$clamd_conf r," "$apparmor_local" 2>/dev/null; then
+    printf '%s\n%s r,\n' "$apparmor_mark" "$clamd_conf" >> "$apparmor_local"
+    chmod 0644 "$apparmor_local"
+  fi
+  apparmor_reload
+}
+
+# Take back only Ringmeow's two lines. The file itself stays, even if empty,
+# because the profile includes it.
+apparmor_unallow() {
+  [ -f "$apparmor_local" ] || return 0
+  grep -qxF "$clamd_conf r," "$apparmor_local" || return 0
+  kept=$(mktemp) || return 0
+  grep -vxF -e "$apparmor_mark" -e "$clamd_conf r," "$apparmor_local" > "$kept"
+  cat "$kept" > "$apparmor_local"
+  rm -f "$kept"
+  apparmor_reload || :
+}
 
 write_files() {
   write_unit "$units/ringmeow-antivirus-scan@.service" <<'UNIT'
@@ -727,8 +762,9 @@ cmd_realtime() {
         fail "Real-time protection needs at least 4 GB of memory, because ClamAV keeps all its virus definitions loaded (about 1.5 GB). This computer has about $(( ${total:-0} / 1024 )) MB, so it could slow down calls. Use the automatic weekly scan instead."
       fi
       say 'Installing the ClamAV scanner service...'
-      apt_install clamav-daemon || fail 'The ClamAV scanner service could not be installed.'
+      apt_install clamav-daemon clamdscan || fail 'The ClamAV scanner service could not be installed.'
       write_realtime_files
+      apparmor_allow || fail 'The AppArmor rules for the ClamAV scanner could not be updated. See: sudo journalctl -k | grep -i apparmor'
       systemctl disable --now clamav-clamonacc.service >/dev/null 2>&1 || :
       systemctl enable clamav-daemon.socket clamav-daemon.service >/dev/null 2>&1 || :
       systemctl restart clamav-daemon.service || fail 'The ClamAV scanner service did not start. See: sudo journalctl -u clamav-daemon'
@@ -801,7 +837,7 @@ cmd_run_scan() {
     record "$kind" skipped 0 "" "$started" 'no virus definitions yet (they download automatically)'
     exit 0
   fi
-  if systemctl is-active --quiet clamav-daemon.service && [ -S "$socket" ]; then
+  if systemctl is-active --quiet clamav-daemon.service && [ -S "$socket" ] && command -v clamdscan >/dev/null 2>&1; then
     clamdscan --config-file="$clamd_conf" --multiscan --fdpass --infected --log="$log" "$@" >/dev/null 2>&1
   else
     avail=$(mem_kb MemAvailable)
@@ -1004,6 +1040,7 @@ cmd_remove() {
   rm -f "$units/ringmeow-antivirus-scan@.service" "$units/ringmeow-antivirus-scan.timer" "$units/ringmeow-antivirus-realtime.service" "$dropin"
   rmdir "$dropin_dir" 2>/dev/null || :
   systemctl daemon-reload
+  apparmor_unallow
   purged=no
   if [ -s "$state/packages" ]; then
     packages=$(while IFS= read -r name; do

@@ -51,6 +51,11 @@ if systemctl is-enabled --quiet ringmeow-antivirus-scan.timer; then exit 1; fi
 sudo sh install.sh antivirus schedule on
 
 sudo sh install.sh antivirus realtime on
+# The scanner's AppArmor profile must be told it may read Ringmeow's settings.
+if [ -f /etc/apparmor.d/usr.sbin.clamd ]; then
+  sudo grep -qxF '/etc/clamav/ringmeow-clamd.conf r,' /etc/apparmor.d/local/usr.sbin.clamd
+fi
+systemctl is-active --quiet clamav-daemon.service
 found=no
 for attempt in $(seq 1 40); do
   eicar "/home/ringmeow-av-test/realtime-$attempt.com"
@@ -76,7 +81,10 @@ for path in /usr/local/sbin/ringmeow-antivirus /var/lib/ringmeow-antivirus /var/
   /etc/systemd/system/ringmeow-antivirus-realtime.service /etc/systemd/system/clamav-daemon.service.d; do
   if sudo test -e "$path"; then echo "Left behind: $path" >&2; exit 1; fi
 done
-for package in clamav clamav-freshclam clamav-daemon clamav-base; do
+if sudo test -f /etc/apparmor.d/local/usr.sbin.clamd && sudo grep -q ringmeow /etc/apparmor.d/local/usr.sbin.clamd; then
+  echo "Left behind: Ringmeow's AppArmor lines" >&2; exit 1
+fi
+for package in clamav clamav-freshclam clamav-daemon clamdscan clamav-base; do
   if dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null | grep -qx installed; then echo "Still installed: $package" >&2; exit 1; fi
 done
 if sudo sh install.sh antivirus status; then exit 1; fi
