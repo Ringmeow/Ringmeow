@@ -106,7 +106,7 @@ const backupReminderAge = 90 * 24 * time.Hour
 // an entry get a plain "updated" note with a link to the release notes.
 func whatsNew(version string) string {
 	notes := map[string]string{
-		"1.0.13": "The setup assistant menu now also says that WhatsApp is a trade mark of WhatsApp LLC. Nothing else changes.",
+		"1.0.13": "The About page and the setup assistant menu now also say that WhatsApp is a trade mark of WhatsApp LLC. Nothing else changes.",
 		"1.0.12": "When you log in to the Ringmeow computer on its screen or over SSH, it now shows whether Ringmeow is running and the address to open the Dashboard.",
 		"1.0.11": "Each phone under Phones now has a Remove button. With Any phone on my home network it forgets the phone straight away; with Only these addresses it deletes the phone's saved address and restarts.",
 		"1.0.10": "Stronger WhatsApp encryption, ready for the future, and settings that restart Ringmeow now ask you first, so a password manager can no longer restart it by itself.",

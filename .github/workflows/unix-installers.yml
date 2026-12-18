@@ -859,7 +859,7 @@ jobs:
           cat > release-notes.md <<'NOTES'
           ### Setup assistant wording
 
-          - The setup assistant menu now also says that WhatsApp is a trade mark of WhatsApp LLC. Ringmeow itself is unchanged.
+          - The **About** page and the setup assistant menu now also say that WhatsApp is a trade mark of WhatsApp LLC, and About notes that Ringmeow is an independent project, not affiliated with or endorsed by WhatsApp or Meta. Nothing else changes.
 
           This release was published by owner decision before the independent review it normally gets; that review follows.
 

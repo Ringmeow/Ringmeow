@@ -53,6 +53,7 @@ func TestOverviewReflectsLinkedAccountsAndDND(t *testing.T) {
       <p>Copyright: <strong>© Ringmeow.com</strong></p>
       <p>Licence: <strong>Free and open source · GPL-3.0</strong></p>
       <p>Trade mark: <strong>Ringmeow™</strong> and the Ringmeow logo are trade marks of the Ringmeow project.</p>
+      <p>WhatsApp is a trade mark of WhatsApp LLC. Ringmeow is an independent project, not affiliated with or endorsed by WhatsApp or Meta.</p>
       <p>Chief Ringing Officer: <strong>Misty the Cat 🐾</strong></p>
       <h3 id="quick-check">After an update: quick check</h3>`, `data-dashboard-view="updates"`, `data-dashboard-view="backup"`, `data-dashboard-view="sip-setup"`, `1 linked account`, `SIP server 192.168.50.10:5060`, `docs/SETUP.md#6-configure-a-desk-phone-or-softphone`, `action="/restore"`, `action="/backup"`} {
 		if !strings.Contains(html, part) {
