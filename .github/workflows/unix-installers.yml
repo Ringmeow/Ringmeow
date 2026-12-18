@@ -774,9 +774,22 @@ jobs:
             clamscan --recursive --infected --alert-exceeds-max=yes \
             --max-filesize=128M --max-scansize=512M "$PWD/scan"
 
+  linux-virus-protection:
+    # The optional virus protection in the setup script (menu option 11).
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Turn on, detect, quarantine, real-time and remove completely
+        run: bash .github/scripts/test-virus-protection.sh
+
   attest:
     if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish
-    needs: [linux, linux-firewall, linux-systemd, linux-antivirus, security-audit]
+    needs: [linux, linux-firewall, linux-systemd, linux-antivirus, linux-virus-protection, security-audit]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
