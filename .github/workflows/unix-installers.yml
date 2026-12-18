@@ -870,7 +870,18 @@ jobs:
           (cd dist && printf '%s  Ringmeow.deb\n' "$(cat Ringmeow.deb.sha256)" | sha256sum -c -)
           tag="v$(dpkg-deb -f dist/Ringmeow.deb Version)"
           cat > release-notes.md <<'NOTES'
-          ### Setup assistant wording
+          ### Optional security check and virus protection in the setup assistant
+
+          - Ringmeow itself, the package and the Dashboard are unchanged. The setup assistant (`install.sh`) has a new option **11) Security and virus protection**. Nothing is installed unless you choose it.
+          - **Security check** looks at this computer and suggests improvements: Ringmeow running, the firewall, Fail2Ban, automatic security updates, pending updates or a needed restart, SSH password and root logins, and virus protection. It changes nothing.
+          - **Virus protection** uses the free ClamAV scanner from your system's own packages: a quick scan and a full system scan, an automatic weekly full scan at low priority so calls are not affected, virus definitions that update by themselves plus a download-now option, a report of what was found, the last scan log, and a quarantine where files can be restored or deleted.
+          - **Real-time protection** (optional, needs about 4 GB of memory) checks files as they are saved in `/home`, `/root`, `/var/tmp` and `/srv`. It reports threats and never blocks or deletes files.
+          - **Remove virus protection completely** takes away everything it added, including only the ClamAV packages it installed itself.
+          - The same tools work from a terminal: `sudo sh install.sh security-check` and `sudo sh install.sh antivirus status|scan quick|scan full|report|update|remove`, and the normal ClamAV commands still work.
+
+          This release was published by owner decision before the independent review it normally gets; that review follows.
+
+          ### Earlier in 1.0.13: Setup assistant wording
 
           - The **About** page and the setup assistant menu now also say that WhatsApp is a trade mark of WhatsApp LLC, and About notes that Ringmeow is an independent project, not affiliated with or endorsed by WhatsApp or Meta. Nothing else changes.
 
