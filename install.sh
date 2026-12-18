@@ -685,7 +685,7 @@ cmd_setup() {
   command -v apt-get >/dev/null 2>&1 && [ -d /run/systemd/system ] || fail 'Virus protection needs a Debian-based system running systemd.'
   free_kb=$(df -Pk /var | awk 'NR == 2 {print $4}')
   [ "${free_kb:-0}" -ge 1048576 ] || fail 'Virus protection needs at least 1 GB of free disk space under /var. Nothing was changed.'
-  mkdir -p "$state" "$logs" "$quarantine"
+  mkdir -p "$state" "$logs" "$quarantine" "$conf_dir"
   chmod 0700 "$state" "$logs" "$quarantine"
   touch "$state/packages"
   say 'Installing ClamAV, the standard open-source virus scanner...'
@@ -741,13 +741,28 @@ cmd_realtime() {
   esac
 }
 
+definitions_version() {
+  clamscan --version 2>/dev/null | awk -F / 'NF >= 3 {print "version " $2 ", published " $3; found = 1} END {if (!found) print "none yet"}'
+}
+
 cmd_update() {
   need_installed
-  say 'Updating virus definitions...'
+  say "Virus definitions now: $(definitions_version)"
+  say 'Downloading the latest virus definitions...'
   systemctl stop clamav-freshclam.service >/dev/null 2>&1 || :
-  freshclam --stdout || say 'The update did not complete. It is retried automatically.'
+  if freshclam --stdout >"$logs/manual-update.log" 2>&1; then
+    if grep -q 'is up-to-date' "$logs/manual-update.log" && ! grep -q 'updated (version' "$logs/manual-update.log"; then
+      say 'Already up to date: there is nothing newer yet.'
+    else
+      say 'Download complete.'
+    fi
+  else
+    say 'The download did not complete (see the report). It is retried automatically.'
+    tail -n 3 "$logs/manual-update.log" | sed 's/^/  /'
+  fi
   systemctl start clamav-freshclam.service >/dev/null 2>&1 || :
   if systemctl is-active --quiet clamav-daemon.service; then systemctl reload clamav-daemon.service >/dev/null 2>&1 || :; fi
+  say "Virus definitions now: $(definitions_version)"
 }
 
 record() { # kind result found log started note
@@ -767,8 +782,14 @@ cmd_run_scan() {
   started=$(date '+%d %b %Y %H:%M')
   log=$logs/scan-$(date +%Y%m%d-%H%M%S)-$kind.log
   if [ "$kind" = quick ]; then
+    # Where downloaded and copied files usually land. Programs are checked by
+    # the full scan. An administrator can list other folders, one per line,
+    # in /etc/ringmeow-antivirus/quick-scan-paths.
+    paths='/home /root /tmp /var/tmp /srv /var/www'
+    if [ -s "$conf_dir/quick-scan-paths" ]; then paths=$(grep '^/' "$conf_dir/quick-scan-paths"); fi
     set --
-    for dir in /home /root /tmp /var/tmp /srv /opt /usr/local /var/www; do [ -d "$dir" ] && set -- "$@" "$dir"; done
+    for dir in $paths; do [ -d "$dir" ] && set -- "$@" "$dir"; done
+    [ "$#" -gt 0 ] || set -- /tmp
   else
     set -- /
   fi
@@ -821,7 +842,7 @@ cmd_scan() {
   systemctl start "$unit" &
   waiter=$!
   if [ "$1" = quick ]; then
-    say 'Quick scan started: home folders, temporary folders and other places files usually arrive.'
+    say 'Quick scan started: home folders, temporary folders and other places downloaded or copied files usually arrive.'
   else
     say 'Full system scan started. On a Raspberry Pi this can take 30 minutes or more. It runs at low priority, so calls are not affected.'
   fi
@@ -849,7 +870,7 @@ cmd_status() {
     *) say 'Virus definitions: not downloaded yet' ;;
   esac
   if systemctl is-active --quiet clamav-freshclam.service; then say 'Definition updates: automatic (checked several times a day)'
-  else say 'Definition updates: NOT running. Choose "Update virus definitions now", or check: sudo systemctl status clamav-freshclam'
+  else say 'Definition updates: NOT running. Choose "Download the latest virus definitions now", or check: sudo systemctl status clamav-freshclam'
   fi
   if systemctl is-enabled --quiet ringmeow-antivirus-scan.timer 2>/dev/null; then
     next=$(systemctl list-timers --all --no-legend ringmeow-antivirus-scan.timer 2>/dev/null | awk '{print $1, $2, $3}')
@@ -1118,7 +1139,7 @@ antivirus_menu() {
     else
       printf '  Virus protection: off (optional; uses ClamAV, the standard open-source scanner)\n'
     fi
-    printf '\n  1) Security check\n  2) Turn on virus protection\n  3) Quick scan\n  4) Full system scan\n  5) Automatic weekly scan on or off\n  6) Real-time protection on or off\n  7) Update virus definitions now\n  8) Report: what virus protection has found\n  9) Quarantine\n 10) Remove virus protection completely\n  0) Back\n\n'
+    printf '\n  1) Security check\n  2) Turn on virus protection\n  3) Quick scan\n  4) Full system scan\n  5) Automatic weekly scan on or off\n  6) Real-time protection on or off\n  7) Download the latest virus definitions now\n  8) Report: what virus protection has found\n  9) Quarantine\n 10) Remove virus protection completely\n  0) Back\n\n'
     printf 'Choose an option: '
     IFS= read -r av_choice || return 0
     av_choice=$(printf '%s' "$av_choice" | LC_ALL=C sed 's/^[[:space:]]*//;s/[[:space:]]*$//')

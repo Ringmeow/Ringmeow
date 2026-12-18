@@ -28,6 +28,8 @@ test -x /usr/local/sbin/ringmeow-antivirus
 # halves so this workflow file itself never looks like one.
 eicar() { printf '%s%s' 'X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR' '-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*' | sudo tee "$1" >/dev/null; }
 sudo mkdir -p /home/ringmeow-av-test
+# Runner machines hold gigabytes of tools; scan just the test folder.
+printf '/home/ringmeow-av-test\n' | sudo tee /etc/ringmeow-antivirus/quick-scan-paths >/dev/null
 eicar /home/ringmeow-av-test/eicar.com
 sudo sh install.sh antivirus scan quick | tee /tmp/av-scan
 grep -q '1 threat(s) FOUND' /tmp/av-scan
@@ -42,6 +44,8 @@ test -f /home/ringmeow-av-test/eicar.com
 sudo sh install.sh antivirus quarantine add
 sudo sh install.sh antivirus quarantine empty
 sudo sh install.sh antivirus quarantine list | grep -q 'The quarantine is empty.'
+sudo sh install.sh antivirus update | tee /tmp/av-update
+grep -q "^Virus definitions now: version" /tmp/av-update
 sudo sh install.sh antivirus schedule off
 if systemctl is-enabled --quiet ringmeow-antivirus-scan.timer; then exit 1; fi
 sudo sh install.sh antivirus schedule on
