@@ -561,7 +561,9 @@ logs=/var/log/ringmeow-antivirus
 quarantine=$state/quarantine
 index=$state/quarantine.index
 conf_dir=/etc/ringmeow-antivirus
-clamd_conf=$conf_dir/clamd.conf
+# Inside /etc/clamav, the only place the scanner service's AppArmor profile
+# lets it read settings from. The standard clamd.conf is left as it is.
+clamd_conf=/etc/clamav/ringmeow-clamd.conf
 units=/etc/systemd/system
 dropin_dir=$units/clamav-daemon.service.d
 dropin=$dropin_dir/ringmeow-antivirus.conf
@@ -635,7 +637,7 @@ ROTATE
 }
 
 write_realtime_files() {
-  mkdir -p "$conf_dir" "$dropin_dir"
+  mkdir -p "$dropin_dir"
   {
     say '# Ringmeow virus protection: ClamAV scanner settings for real-time protection.'
     say '# Written by ringmeow-antivirus; the standard /etc/clamav/clamd.conf is left as it is.'
@@ -650,7 +652,8 @@ write_realtime_files() {
     say 'Foreground true'
     say 'MaxThreads 4'
     for dir in $excludes; do say "ExcludePath ^$dir"; done
-    for dir in /home /root /tmp /var/tmp /srv; do [ -d "$dir" ] && say "OnAccessIncludePath $dir"; done
+    # Not /tmp: the scanner itself works there, and ClamAV refuses to watch it.
+    for dir in /home /root /var/tmp /srv; do [ -d "$dir" ] && say "OnAccessIncludePath $dir"; done
     say 'OnAccessExcludeUname clamav'
     say 'OnAccessPrevention no'
     say 'OnAccessMaxFileSize 25M'
@@ -660,7 +663,7 @@ write_realtime_files() {
 # Ringmeow virus protection: use its scanner settings (removed with ringmeow-antivirus remove).
 [Service]
 ExecStart=
-ExecStart=/usr/sbin/clamd --foreground=true --config-file=/etc/ringmeow-antivirus/clamd.conf
+ExecStart=/usr/sbin/clamd --foreground=true --config-file=/etc/clamav/ringmeow-clamd.conf
 Nice=10
 UNIT
   write_unit "$units/ringmeow-antivirus-realtime.service" <<'UNIT'
@@ -670,7 +673,7 @@ Requires=clamav-daemon.socket
 After=clamav-daemon.socket clamav-daemon.service
 
 [Service]
-ExecStart=/usr/sbin/clamonacc --foreground --fdpass --wait --config-file=/etc/ringmeow-antivirus/clamd.conf --log=/var/log/ringmeow-antivirus/realtime.log
+ExecStart=/usr/sbin/clamonacc --foreground --fdpass --wait --config-file=/etc/clamav/ringmeow-clamd.conf --log=/var/log/ringmeow-antivirus/realtime.log
 Restart=on-failure
 RestartSec=30
 Nice=10
@@ -687,6 +690,7 @@ cmd_setup() {
   [ "${free_kb:-0}" -ge 1048576 ] || fail 'Virus protection needs at least 1 GB of free disk space under /var. Nothing was changed.'
   mkdir -p "$state" "$logs" "$quarantine" "$conf_dir"
   chmod 0700 "$state" "$logs" "$quarantine"
+  chmod 0755 "$conf_dir"
   touch "$state/packages"
   say 'Installing ClamAV, the standard open-source virus scanner...'
   if ! apt_install clamav clamav-freshclam; then
@@ -729,7 +733,7 @@ cmd_realtime() {
       systemctl enable clamav-daemon.socket clamav-daemon.service >/dev/null 2>&1 || :
       systemctl restart clamav-daemon.service || fail 'The ClamAV scanner service did not start. See: sudo journalctl -u clamav-daemon'
       systemctl enable --now ringmeow-antivirus-realtime.service >/dev/null 2>&1 || fail 'Real-time scanning did not start. See: sudo journalctl -u ringmeow-antivirus-realtime'
-      say 'Real-time protection is on. Files are checked as they are opened or saved in /home, /root, /tmp, /var/tmp and /srv.'
+      say 'Real-time protection is on. Files are checked as they are opened or saved in /home, /root, /var/tmp and /srv.'
       say 'It reports threats but never blocks or deletes files. Detections appear in the report.'
       ;;
     off)
@@ -1022,7 +1026,7 @@ cmd_remove() {
     rm -rf /var/lib/clamav /var/log/clamav /etc/clamav
   fi
   rm -rf "$state" "$logs" "$conf_dir"
-  rm -f /etc/logrotate.d/ringmeow-antivirus /usr/local/sbin/ringmeow-antivirus
+  rm -f "$clamd_conf" /etc/logrotate.d/ringmeow-antivirus /usr/local/sbin/ringmeow-antivirus
   say 'Virus protection has been removed completely. Ringmeow itself was not changed.'
 }
 
