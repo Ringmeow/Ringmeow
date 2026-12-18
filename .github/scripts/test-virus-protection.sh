@@ -3,6 +3,8 @@
 # disposable machine with systemd: turn on, detect the EICAR test file,
 # quarantine, real-time protection, and complete removal.
 set -euo pipefail
+# Checks read all of the output (grep without -q), so pipefail never sees a
+# command stopped early by a closed pipe.
 test -s /etc/apt/sources.list.d/ubuntu.sources
 sudo apt-get -o Acquire::Retries=3 -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
 # Large runner tool caches would only make the quick scan slow.
@@ -38,12 +40,12 @@ grep -q '/home/ringmeow-av-test/eicar.com: .* FOUND' /tmp/av-report
 
 sudo sh install.sh antivirus quarantine add | tee /tmp/av-quarantine
 test ! -e /home/ringmeow-av-test/eicar.com
-sudo sh install.sh antivirus quarantine list | grep -q '/home/ringmeow-av-test/eicar.com'
+sudo sh install.sh antivirus quarantine list | grep -- '/home/ringmeow-av-test/eicar.com' >/dev/null
 sudo sh install.sh antivirus quarantine restore 1
 test -f /home/ringmeow-av-test/eicar.com
 sudo sh install.sh antivirus quarantine add
 sudo sh install.sh antivirus quarantine empty
-sudo sh install.sh antivirus quarantine list | grep -q 'The quarantine is empty.'
+sudo sh install.sh antivirus quarantine list | grep -- 'The quarantine is empty.' >/dev/null
 sudo sh install.sh antivirus update | tee /tmp/av-update
 grep -q "^Virus definitions now: version" /tmp/av-update
 sudo sh install.sh antivirus schedule off
@@ -70,7 +72,7 @@ fi
 eicar /home/ringmeow-av-test/eicar-again.com
 sudo sh install.sh antivirus scan quick | tee /tmp/av-scan-clamd
 grep -q 'threat(s) FOUND' /tmp/av-scan-clamd
-sudo sh install.sh antivirus report | grep -q 'Threats found by real-time protection'
+sudo sh install.sh antivirus report | grep -- 'Threats found by real-time protection' >/dev/null
 sudo sh install.sh antivirus realtime off
 if systemctl is-active --quiet clamav-daemon.service; then exit 1; fi
 
