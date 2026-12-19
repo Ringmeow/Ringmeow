@@ -2285,7 +2285,7 @@ case "${1:-}" in
       printf '  - the firewall, turned on: the Dashboard and SSH stay reachable\n'
       printf '  - Fail2Ban protection for Dashboard logins\n'
       printf '  - automatic security updates, but never automatic reboots, so calls are not cut off\n'
-      printf '  - the name ringmeow, if this computer still has a factory name such as raspberrypi\n'
+      printf '  - the name ringmeow, if this computer still has a factory name such as raspberrypi or debian\n'
       [ "$express_logo" = no ] || printf '  - the Ringmeow logo on the start-up screen\n'
       printf '\nAnything already set up on this computer is kept. Antivirus is not included (main menu option 11).\n'
       printf 'You can change all of this later from the main menu. Choose n to answer each question yourself.\n'
