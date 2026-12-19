@@ -880,7 +880,15 @@ jobs:
           (cd dist && printf '%s  Ringmeow.deb\n' "$(cat Ringmeow.deb.sha256)" | sha256sum -c -)
           tag="v$(dpkg-deb -f dist/Ringmeow.deb Version)"
           cat > release-notes.md <<'NOTES'
-          ### Welcome to Ringmeow, and the Express way
+          ### Ben and Jerry join the sign-in pictures
+
+          - Ben and Jerry, Misty's guinea pig big brothers, now sit in the garden on the Dashboard sign-in pictures: in the grass for most of the year, and in the snow wearing Santa hats in December.
+          - **Security:** updated `github.com/gobwas/ws` to v1.6.1 to fix [GO-2026-7150](https://pkg.go.dev/vuln/GO-2026-7150). It is an indirect dependency of the SIP library; `govulncheck` shows Ringmeow never calls the affected code, so no installation was exposed, but the update removes the known vulnerability.
+          - Nothing else in Ringmeow or the Dashboard changes.
+
+          This release was published by owner decision before the independent review it normally gets; that review follows.
+
+          ### Earlier in 1.0.15: Welcome to Ringmeow, and the Express way
 
           - When you log in to the Ringmeow computer on its own screen or over SSH, the message now starts with **Welcome to Ringmeow!**, then shows whether Ringmeow is running and the Dashboard address as before.
           - Nothing else in Ringmeow or the Dashboard changes.

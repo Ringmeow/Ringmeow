@@ -75,6 +75,9 @@ func TestWhatsNewNote(t *testing.T) {
 	if note := whatsNew("0.1.84-1"); !strings.Contains(note, "short tone") {
 		t.Fatalf("0.1.84 note: %q", note)
 	}
+	if note := whatsNew("1.0.16-1"); !strings.Contains(note, "Ben and Jerry") {
+		t.Fatalf("1.0.16 note: %q", note)
+	}
 	if note := whatsNew("1.0.15-1"); !strings.Contains(note, "Welcome to Ringmeow") {
 		t.Fatalf("1.0.15 note: %q", note)
 	}
