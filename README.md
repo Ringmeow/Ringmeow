@@ -42,6 +42,8 @@ Then run the installer:
 bash <(curl -fsSL https://install.ringmeow.com)
 ```
 
+> **Stay safe:** only run install commands from ringmeow.com or Ringmeow's GitHub, and check the address is exactly `install.ringmeow.com`. A command from a website you don't trust can do anything to your computer. Want to look first? [Read the install script](https://github.com/Ringmeow/Ringmeow/blob/installer/install.sh) before you run it.
+
 [Download Ringmeow.deb](https://github.com/Ringmeow/Ringmeow/releases/latest/download/Ringmeow.deb) for Debian on 64-bit Intel and AMD PCs (amd64) and 64-bit Raspberry Pi OS (arm64).
 
 ```sh
