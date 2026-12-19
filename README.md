@@ -44,16 +44,14 @@ bash <(curl -fsSL https://install.ringmeow.com)
 
 > **Stay safe:** only run install commands from ringmeow.com or Ringmeow's GitHub, and check the address is exactly `install.ringmeow.com`. A command from a website you don't trust can do anything to your computer. Want to look first? [Read the install script](https://github.com/Ringmeow/Ringmeow/blob/installer/install.sh) before you run it.
 
-[Download Ringmeow.deb](https://github.com/Ringmeow/Ringmeow/releases/latest/download/Ringmeow.deb) for Debian on 64-bit Intel and AMD PCs (amd64) and 64-bit Raspberry Pi OS (arm64).
+[Download Ringmeow.deb](https://download.ringmeow.com/Ringmeow.deb) for Debian on 64-bit Intel and AMD PCs (amd64) and 64-bit Raspberry Pi OS (arm64).
+
+Installing the package yourself gives you full control: it installs Ringmeow only. It does not install or turn on the firewall, rename the computer, or offer the other setup steps; if UFW is already installed, Ringmeow still manages its own Dashboard and phone rules. The quick setup command checks the package's signature for you; with the package, check the download before installing it (the second command must say `Ringmeow.deb: OK`):
 
 ```sh
+curl -fLO https://download.ringmeow.com/Ringmeow.deb
+echo "$(curl -fsSL https://download.ringmeow.com/Ringmeow.deb.sha256)  Ringmeow.deb" | sha256sum -c
 sudo apt install ./Ringmeow.deb
-```
-
-Installing the package yourself gives you full control: it installs Ringmeow only. It does not install or turn on the firewall, rename the computer, or offer the other setup steps; if UFW is already installed, Ringmeow still manages its own Dashboard and phone rules. The quick setup command checks the package's signature for you. With the package, check the download first:
-
-```sh
-echo "$(curl -fsSL https://github.com/Ringmeow/Ringmeow/releases/latest/download/Ringmeow.deb.sha256)  Ringmeow.deb" | sha256sum -c
 ```
 
 [Release notes, downloads and checksums](https://download.ringmeow.com)
