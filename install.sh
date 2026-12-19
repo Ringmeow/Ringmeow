@@ -101,37 +101,10 @@ ssh_ports() {
   } | grep -E '^[0-9]{1,5}$' | awk '$1 >= 1 && $1 <= 65535' | sort -un
 }
 
-# The address the current SSH session comes from, if any.
-ssh_client() {
-  client=
-  if [ -n "${SSH_CONNECTION:-}" ]; then
-    client=$(printf '%s\n' "$SSH_CONNECTION" | awk '{print $1}')
-  elif [ -n "${SUDO_USER:-}" ]; then
-    # sudo usually drops SSH_CONNECTION; the login record still has the address.
-    client=$(LC_ALL=C who -m 2>/dev/null | sed -n 's/.*(\([0-9A-Fa-f.:]*\)).*/\1/p' | head -n 1)
-  fi
-  client=${client#::ffff:}
-  case "$client" in
-    *[!0-9A-Fa-f.:]*|'') ;;
-    *) printf '%s\n' "$client" ;;
-  esac
-}
-
-# Whether an address is on a home (private) network or this computer.
-home_address() {
-  case "$1" in
-    10.*|192.168.*|127.*|::1|[Ff][Ee][89AaBb]*|[Ff][CcDd]*) return 0 ;;
-    172.*)
-      second=$(printf '%s' "$1" | cut -d. -f2)
-      case "$second" in *[!0-9]*|'') return 1 ;; esac
-      [ "$second" -ge 16 ] && [ "$second" -le 31 ] ;;
-    *) return 1 ;;
-  esac
-}
-
-# Offer to turn on UFW, first allowing SSH from the home network (and from
-# the address of the current SSH session, so it cannot lock anyone out).
-# Ringmeow's own Dashboard and SIP rules are managed by the service.
+# Offer to turn on UFW, first allowing SSH from anywhere (like the Dashboard),
+# with UFW's "limit" slowing down repeated attempts. Users can restrict SSH
+# further themselves. Ringmeow's own Dashboard and SIP rules are managed by
+# the service.
 turn_on_firewall() {
   [ -x /usr/sbin/ufw ] || return 0
   case "$(run_as_root env LC_ALL=C ufw status 2>/dev/null || true)" in
@@ -139,18 +112,10 @@ turn_on_firewall() {
     *) return 0 ;;
   esac
   ports=$(ssh_ports | tr '\n' ' ' | sed 's/ $//')
-  client=$(ssh_client)
-  outside=
-  if [ -n "$client" ] && [ -n "$ports" ] && ! home_address "$client"; then
-    outside=$client
-  fi
   printf '\nThe firewall (UFW) is off.\n'
   printf 'When on, it blocks incoming connections you have not allowed. Ringmeow allows its Dashboard and the phones you approve.\n'
   if [ -n "$ports" ]; then
-    printf 'SSH stays open on port %s from your home network only; repeated attempts are slowed down.\n' "$ports"
-    if [ -n "$outside" ]; then
-      printf 'You are connected from %s, outside your home network, so that address stays allowed too.\n' "$outside"
-    fi
+    printf 'SSH stays open on port %s, like the Dashboard; repeated attempts are slowed down. You can restrict SSH further yourself.\n' "$ports"
   else
     printf 'SSH is not in use on this computer, so no SSH rule is needed.\n'
   fi
@@ -163,23 +128,16 @@ turn_on_firewall() {
       return 0
       ;;
   esac
-  sources='10.0.0.0/8 172.16.0.0/12 192.168.0.0/16'
-  if grep -qs '^IPV6=yes' /etc/default/ufw; then
-    sources="$sources fe80::/10 fc00::/7"
-  fi
-  [ -z "$outside" ] || sources="$sources $outside"
   for port in $ports; do
-    for source in $sources; do
-      if ! run_as_root env LC_ALL=C ufw limit from "$source" to any port "$port" proto tcp comment 'Ringmeow (SSH)' >/dev/null; then
-        printf 'Could not add the SSH rule for port %s from %s. The firewall stays off.\n' "$port" "$source" >&2
-        return 0
-      fi
-    done
+    if ! run_as_root env LC_ALL=C ufw limit "$port/tcp" comment 'Ringmeow (SSH)' >/dev/null; then
+      printf 'Could not add the SSH rule for port %s. The firewall stays off.\n' "$port" >&2
+      return 0
+    fi
   done
   if run_as_root env LC_ALL=C ufw --force enable >/dev/null 2>&1 \
     && run_as_root env LC_ALL=C ufw status 2>/dev/null | grep -q '^Status: active'; then
     printf 'The firewall is on.'
-    [ -z "$ports" ] || printf ' SSH is allowed on port %s from your home network.' "$ports"
+    [ -z "$ports" ] || printf ' SSH is allowed on port %s.' "$ports"
     printf '\nTo see the rules: sudo ufw status. To turn it off: sudo ufw disable.\n'
   else
     printf 'The firewall could not be turned on here (some containers do not allow it). Nothing else was changed.\n' >&2
