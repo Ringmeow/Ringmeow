@@ -478,6 +478,39 @@ firewall_review() {
   fi
 }
 
+# Whether a computer name is one the system came with rather than one
+# someone chose. Uses $container_type (WSL copies Windows' own names).
+factory_hostname() {
+  case "$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]')" in
+    raspberrypi|raspberry|pi|debian|ubuntu|dietpi|armbian|localhost|localhost.localdomain) return 0 ;;
+    desktop-???????|laptop-???????) [ "$container_type" = wsl ] ;;
+    *) return 1 ;;
+  esac
+}
+
+# During setup: offer to rename a computer that still has its factory name
+# to ringmeow. A name someone chose is left alone, and so are containers,
+# whose names are set where they are managed.
+offer_default_hostname() {
+  current=$(hostname 2>/dev/null || cat /etc/hostname 2>/dev/null || :)
+  container_type=$(systemd-detect-virt --container 2>/dev/null || :)
+  if [ "$container_type" = wsl ] || grep -qiE 'microsoft|wsl' /proc/sys/kernel/osrelease 2>/dev/null; then
+    container_type=wsl
+  fi
+  case "$container_type" in ''|none|wsl) ;; *) return 0 ;; esac
+  factory_hostname "$current" || return 0
+  new_name=ringmeow
+  printf '\nThis computer still has its factory name, %s.\n' "$current"
+  printf 'Ringmeow can rename it to %s, so on your home network it can be found as %s.local.\n' "$new_name" "$new_name"
+  printf 'If you have more than one Ringmeow computer, give each its own name from main menu option 9.\n'
+  printf 'Rename this computer to %s? (recommended) [Y/n] ' "$new_name"
+  IFS= read -r confirm || return 0
+  case "$confirm" in
+    ''|y|Y|yes|YES) rename_computer ;;
+    *) printf 'The name stays %s. You can change it later from main menu option 9.\n' "$current" ;;
+  esac
+}
+
 change_hostname() {
   printf '\nChange the computer name (hostname)\n'
   current=$(hostname 2>/dev/null || cat /etc/hostname 2>/dev/null || :)
@@ -521,6 +554,12 @@ change_hostname() {
   printf 'Rename this computer from %s to %s? [y/N] ' "${current:-unknown}" "$new_name"
   IFS= read -r confirm || return 0
   case "$confirm" in y|Y|yes|YES) ;; *) printf 'No changes have been made.\n'; return 0 ;; esac
+  rename_computer
+}
+
+# Renames this computer from $current to $new_name; $container_type is empty,
+# none or wsl. On WSL the name is saved for the next time WSL starts.
+rename_computer() {
   if [ "$container_type" = wsl ]; then
     # Set [network] hostname in /etc/wsl.conf, keeping every other setting.
     if run_as_root sh -c '
@@ -1722,7 +1761,7 @@ case "${1:-}" in
     else
       printf 'Health check: Ringmeow service is not running. Check sudo systemctl status %s.\n' "$name" >&2
     fi
-    if [ -t 0 ]; then offer_fail2ban; offer_os_maintenance; fi
+    if [ -t 0 ]; then offer_fail2ban; offer_os_maintenance; offer_default_hostname; fi
     printf '\n'
     dashboard=$(run_as_root python3 -c 'import json, sys; p=json.load(open(sys.argv[1])); ip=p.get("adminLan"); print("https://%s:%d/" % (ip, p["webPort"]) if ip else "http://127.0.0.1:%d/" % p["webPort"])' "/run/$name/connection.json" 2>/dev/null || true)
     case "$dashboard" in
