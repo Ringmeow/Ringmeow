@@ -133,6 +133,34 @@ run("update-grub")
 report = nightly()
 assert os.path.exists(grub_cfg) and "switched back on" in report and "result=purrfect" in report, report
 
+# A repair of the installed version does not offer Express again.
+master, slave = pty.openpty()
+proc = subprocess.Popen(["sh", "install.sh"], stdin=slave, stdout=slave, stderr=slave, env=env)
+os.close(slave)
+text, pos = b"", 0
+try:
+    for wanted, reply in ((b"Choose an option:", b"1\n"), (b"Repair by reinstalling?", b"y\n")):
+        deadline = time.monotonic() + 300
+        while wanted not in text[pos:]:
+            assert select.select([master], [], [], max(0, deadline - time.monotonic()))[0], text.decode(errors="replace")
+            text += os.read(master, 65536)
+        pos = text.index(wanted, pos) + len(wanted)
+        os.write(master, reply)
+    deadline = time.monotonic() + 1200
+    while proc.poll() is None and time.monotonic() < deadline:
+        if select.select([master], [], [], 1)[0]:
+            try:
+                text += os.read(master, 65536)
+            except OSError:
+                break
+    assert proc.wait(timeout=60) == 0, text.decode(errors="replace")
+finally:
+    if proc.poll() is None:
+        proc.kill()
+    os.close(master)
+repair = text.decode(errors="replace")
+assert "package installation completed" in repair and "Express setup" not in repair, repair
+
 # Uninstall leaves nothing of setup's own behind.
 subprocess.run(["sh", "install.sh", "uninstall"], check=True, stdin=subprocess.DEVNULL)
 for path in ("/usr/local/lib/ringmeow-setup", "/var/lib/ringmeow-setup", "/var/lib/ringmeow-boot-logo",

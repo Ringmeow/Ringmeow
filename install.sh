@@ -45,7 +45,7 @@ trap 'exit 143' TERM
 
 # The setup script's own version: shown in the menu, saved when setup
 # installs or repairs, and reported by health diagnostics.
-setup_version=2026.12.19
+setup_version=2026.12.19.1
 setup_record=/var/lib/ringmeow-setup/version
 
 # Reads an answer into the variable named $1. Express setup answers by itself
@@ -2494,7 +2494,9 @@ case "${1:-}" in
         case "$choice" in y|Y|yes|YES) repair=true ;; *) exit 0 ;; esac
       fi
     fi
-    if [ -t 0 ]; then
+    # Express is for new installs only: on an upgrade or repair the questions
+    # below skip whatever is already set up, so it would add nothing.
+    if [ -t 0 ] && [ "$installed_status" != installed ]; then
       express_logo=no
       if boot_logo_method >/dev/null 2>&1 && ! run_as_root test -e "$boot_logo_state/off"; then express_logo=yes; fi
       printf '\nExpress setup: everything in one go, with the recommended answers.\n'
@@ -2505,7 +2507,7 @@ case "${1:-}" in
       printf '  - unattended-upgrades, which installs security updates automatically\n'
       [ "$express_logo" = no ] || printf '  - Plymouth, which shows the Ringmeow logo while the computer starts\n'
       printf '\nIt sets up:\n'
-      [ "$installed_status" = installed ] || printf '  - this computer as your home phone system, used just for Ringmeow\n'
+      printf '  - this computer as your home phone system, used just for Ringmeow\n'
       printf '  - the firewall, turned on: the Dashboard and SSH stay reachable\n'
       printf '  - Fail2Ban protection for Dashboard logins\n'
       printf '  - automatic security updates, but never automatic reboots, so calls are not cut off\n'
