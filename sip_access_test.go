@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -213,6 +214,61 @@ func TestAddAPhoneWindowRunsOut(t *testing.T) {
 	access.expire(start.Add(addPhoneWindow))
 	if access.addPhoneStatus(start).Active {
 		t.Fatal("an expired window is still shown as waiting")
+	}
+}
+
+// Opening Add a phone again as the old window runs out starts a new ten
+// minutes; the old window's timer must not close it, and the firewall is
+// only told to close when a window really closes.
+func TestAddAPhoneRenewedWindowSurvivesOldTimer(t *testing.T) {
+	var closes atomic.Int32
+	access := &sipAccess{bind: netip.MustParseAddr("192.168.0.111"), changed: func(open bool) {
+		if !open {
+			closes.Add(1)
+		}
+	}}
+	network := netip.MustParsePrefix("192.168.0.0/24")
+	start := time.Now()
+	if _, err := access.startAddPhone(network, start); err != nil {
+		t.Fatal(err)
+	}
+	renewed := start.Add(addPhoneWindow)
+	if _, err := access.startAddPhone(network, renewed); err != nil {
+		t.Fatal(err)
+	}
+	access.expire(start.Add(addPhoneWindow + time.Second)) // the first window's timer
+	if !access.addPhoneStatus(renewed.Add(time.Minute)).Active || closes.Load() != 0 {
+		t.Fatalf("the old timer closed the renewed window (closes %d)", closes.Load())
+	}
+	access.expire(renewed.Add(addPhoneWindow + time.Second))
+	if access.addPhoneStatus(renewed).Active || closes.Load() != 1 {
+		t.Fatalf("the renewed window did not close once (closes %d)", closes.Load())
+	}
+	access.expire(renewed.Add(2 * addPhoneWindow)) // a late timer: nothing left to close
+	if closes.Load() != 1 {
+		t.Fatalf("a closed window was closed again (closes %d)", closes.Load())
+	}
+}
+
+// Renewals racing the old timers never leave the window shown open with no
+// timer to close it, nor closed while a fresh window is waiting (run with -race).
+func TestAddAPhoneRenewalRace(t *testing.T) {
+	access := &sipAccess{bind: netip.MustParseAddr("192.168.0.111"), changed: func(bool) {}}
+	network := netip.MustParsePrefix("192.168.0.0/24")
+	start := time.Now()
+	for i := 0; i < 200; i++ {
+		opened := start.Add(time.Duration(i) * addPhoneWindow)
+		if _, err := access.startAddPhone(network, opened); err != nil {
+			t.Fatal(err)
+		}
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() { defer wg.Done(); access.expire(opened.Add(-time.Second)) }() // an older window's timer
+		go func() { defer wg.Done(); access.addPhoneStatus(opened) }()
+		wg.Wait()
+		if !access.addPhoneStatus(opened.Add(time.Minute)).Active {
+			t.Fatalf("round %d: an older timer closed the current window", i)
+		}
 	}
 }
 

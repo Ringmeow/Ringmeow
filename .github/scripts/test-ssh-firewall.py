@@ -6,7 +6,9 @@ Run as root with UFW installed and off."""
 import os
 import pty
 import select
+import shutil
 import subprocess
+import tempfile
 import time
 
 SESSION = "203.0.113.5 50000 10.1.0.4 2222"  # an SSH session on port 2222
@@ -17,11 +19,13 @@ def ufw(*args):
                           check=True, stdout=subprocess.PIPE, text=True).stdout
 
 
-def menu_session(steps):
+def menu_session(steps, path=None):
     """Runs the menu; steps is a list of (text to wait for, reply). Each text
     is looked for only after the previous one."""
     master, slave = pty.openpty()
     env = dict(os.environ, SSH_CONNECTION=SESSION, LC_ALL="C")
+    if path:
+        env["PATH"] = path + ":" + env.get("PATH", "/usr/sbin:/usr/bin:/sbin:/bin")
     process = subprocess.Popen(["sh", "install.sh"], stdin=slave, stdout=slave, stderr=slave, env=env)
     os.close(slave)
     output, position = b"", 0
@@ -60,6 +64,19 @@ assert "You can restrict SSH further yourself." in out, out
 assert "The firewall stays off." in out, out
 assert ufw("status").startswith("Status: inactive")
 assert "Ringmeow (SSH)" not in ufw("show", "added")
+
+# If UFW cannot be turned on, the SSH rules setup added are taken away again.
+fake = tempfile.mkdtemp()
+with open(os.path.join(fake, "ufw"), "w") as f:
+    f.write('#!/bin/sh\nfor a in "$@"; do [ "$a" = enable ] && exit 1; done\nexec /usr/sbin/ufw "$@"\n')
+os.chmod(os.path.join(fake, "ufw"), 0o755)
+out = menu_session([(b"Choose an option:", b"8\n"), (b"Turn on the firewall now?", b"\n"),
+                    (b"Choose an option:", b"0\n")], path=fake)
+assert "The firewall could not be turned on here" in out, out
+assert "Nothing else was changed." in out, out
+assert ufw("status").startswith("Status: inactive")
+assert "Ringmeow (SSH)" not in ufw("show", "added"), ufw("show", "added")
+shutil.rmtree(fake)
 
 # Saying yes (the default) allows SSH, then turns the firewall on.
 out = menu_session([(b"Choose an option:", b"8\n"), (b"Turn on the firewall now?", b"\n"),

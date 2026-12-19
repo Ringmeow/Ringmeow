@@ -108,26 +108,35 @@ func (a *sipAccess) stopAddPhone() {
 	if a == nil {
 		return
 	}
-	a.mu.Lock()
-	wasOpen := a.learnPrefix.IsValid()
-	a.learnPrefix, a.learnUntil = netip.Prefix{}, time.Time{}
-	changed := a.changed
-	a.mu.Unlock()
-	if changed != nil && !a.home.IsValid() && wasOpen {
-		changed(false)
-	}
+	a.closeAddPhone(func() bool { return true })
 }
 
-// expire closes a window whose ten minutes have run out.
+// expire closes a window whose ten minutes have run out. The check and the
+// close happen under one lock, so a window opened again in between (a new
+// ten minutes) is never closed by the old window's timer.
 func (a *sipAccess) expire(now time.Time) {
 	if a == nil {
 		return
 	}
+	a.closeAddPhone(func() bool { return !now.Before(a.learnUntil) })
+}
+
+// closeAddPhone closes an open window if should, called with a.mu held,
+// agrees. The firewall callback runs after the lock is released; it reads
+// the current state, so callbacks finishing out of order still leave the
+// firewall matching the window.
+func (a *sipAccess) closeAddPhone(should func() bool) {
 	a.mu.Lock()
-	expired := a.learnPrefix.IsValid() && !now.Before(a.learnUntil)
+	wasOpen := a.learnPrefix.IsValid()
+	if !wasOpen || !should() {
+		a.mu.Unlock()
+		return
+	}
+	a.learnPrefix, a.learnUntil = netip.Prefix{}, time.Time{}
+	changed := a.changed
 	a.mu.Unlock()
-	if expired {
-		a.stopAddPhone()
+	if changed != nil && !a.home.IsValid() {
+		changed(false)
 	}
 }
 

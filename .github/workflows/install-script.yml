@@ -36,6 +36,8 @@ jobs:
           grep -F '10) Change your Linux user password' menu.txt
           grep -F '12) Start-up logo' menu.txt
           grep -F '0) Exit' menu.txt
+      - name: Start-up logo and nightly check failure paths
+        run: sh .github/scripts/test-setup-failures.sh
       - name: Turn the start-up logo on and off
         run: |
           set -euo pipefail
