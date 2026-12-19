@@ -878,7 +878,22 @@ jobs:
           (cd dist && printf '%s  Ringmeow.deb\n' "$(cat Ringmeow.deb.sha256)" | sha256sum -c -)
           tag="v$(dpkg-deb -f dist/Ringmeow.deb Version)"
           cat > release-notes.md <<'NOTES'
-          ### Optional security check and virus protection in the setup assistant
+          ### Welcome to Ringmeow, and the Express way
+
+          - When you log in to the Ringmeow computer on its own screen or over SSH, the message now starts with **Welcome to Ringmeow!**, then shows whether Ringmeow is running and the Dashboard address as before.
+          - Nothing else in Ringmeow or the Dashboard changes.
+
+          The setup assistant (`bash <(curl -fsSL https://install.ringmeow.com)`) was also updated on 19 December 2026. It is not part of the package, so you get it whenever you run it:
+
+          - **The Express way:** option 1 asks one question and then sets everything up with the recommended answers: Ringmeow, the UFW firewall, Fail2Ban, automatic security updates, the start-up logo where supported, and a computer name of `ringmeow` if it still has its factory name. Antivirus stays optional (option 11).
+          - **Start-up logo:** on a Raspberry Pi, Debian or Ubuntu computer the setup assistant adds a Ringmeow logo while the computer starts. Install, upgrade and repair put it back if a system update reset it, and uninstall removes it.
+          - **Nightly check:** every night the computer checks that everything is still purrrrfect: Ringmeow running, the firewall, Fail2Ban and automatic updates, as you set them. It never changes your settings; main menu option 5 shows the result. Uninstall removes it.
+          - The setup assistant shows its own version, for example `2026.12.19`, in the menu and in health diagnostics.
+          - New installs confirm the computer is used only for Ringmeow, offer the firewall (Yes by default, SSH stays allowed) and offer to rename a computer that still has its factory name. Upgrades do not ask.
+
+          This release was published by owner decision before the independent review it normally gets; that review follows.
+
+          ### Earlier in 1.0.14: Optional security check and virus protection in the setup assistant
 
           - Ringmeow itself, the package and the Dashboard are unchanged. The setup assistant (`install.sh`) has a new option **11) Security and virus protection**. Nothing is installed unless you choose it.
           - **Security check** looks at this computer and suggests improvements: Ringmeow running, the firewall, Fail2Ban, automatic security updates, pending updates or a needed restart, SSH password and root logins, and virus protection. It changes nothing.
