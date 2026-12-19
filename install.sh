@@ -1748,6 +1748,19 @@ case "${1:-}" in
         case "$choice" in y|Y|yes|YES) repair=true ;; *) exit 0 ;; esac
       fi
     fi
+    if [ -t 0 ] && [ "$installed_status" != installed ]; then
+      printf '\nBefore you start: Ringmeow needs a computer just for itself.\n'
+      printf 'It turns this computer into your home phone system (a PBX server) that runs all the time.\n'
+      printf 'Setup will offer to turn on the firewall and to rename the computer to ringmeow.\n'
+      printf 'Do not use a computer that is also used for other things, such as a family PC or another server.\n'
+      printf 'A Raspberry Pi, a spare PC, or a virtual machine or container used only for Ringmeow is ideal.\n'
+      printf 'Is this computer just for Ringmeow? [Y/n] '
+      IFS= read -r choice || exit 0
+      case "$choice" in
+        ''|y|Y|yes|YES) ;;
+        *) printf 'Nothing has been installed. Run setup again on a computer used only for Ringmeow.\n'; exit 0 ;;
+      esac
+    fi
     if [ -t 0 ]; then check_ufw; fi
     if [ "$repair" = true ]; then
       run_as_root apt-get install -y --reinstall -- "$package"

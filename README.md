@@ -36,7 +36,7 @@ sudo apt install -y curl ca-certificates
 
 If you are already logged in as root, omit `sudo` from the commands.
 
-Then run the installer:
+Then run the installer on a computer used only for Ringmeow (see [System requirements](#system-requirements)):
 
 ```bash
 bash <(curl -fsSL https://install.ringmeow.com)
@@ -119,12 +119,14 @@ Administrators can restrict the installer and download subdomains separately. Th
 
 Ringmeow runs on 64-bit Debian (`amd64` or `arm64`) with systemd, including 64-bit Raspberry Pi OS. The same installer works on Debian desktop and server installations.
 
+**Use a computer just for Ringmeow.** It turns the computer into your home phone system (a PBX server) that runs all the time, and setup offers to turn on the firewall and rename the computer to `ringmeow`. Do not install it on a computer that is also used for other things, such as a family PC or another server. A Raspberry Pi, a spare PC, or a virtual machine or container used only for Ringmeow is ideal.
+
 | Setup | Suggested starting point |
 | --- | --- |
 | Debian PC or VM | Debian 12, 2 CPU cores or vCPUs, 2 GB RAM, and 10 GB of disk space |
 | Raspberry Pi | Pi 4 or Pi 5 with 2 GB RAM or more, 64-bit Raspberry Pi OS Lite, and 16 GB or more of storage |
 
-These are starting configurations for one installation, with space for the OS, updates, logs, and backups. They are not measured minimums. If you’re installing a graphical desktop, allow extra memory and disk space for the desktop and other apps you plan to run. Packaging and installation checks run on Debian 12 for both architectures. Physical Raspberry Pi tests are pending. [Debian hardware guide](https://www.debian.org/releases/bookworm/amd64/ch03s04.en.html) · [Raspberry Pi OS guide](https://www.raspberrypi.com/documentation/computers/getting-started.html)
+These are starting configurations for one installation, with space for the OS, updates, logs, and backups. They are not measured minimums. If you’re installing a graphical desktop, allow extra memory and disk space for it. Packaging and installation checks run on Debian 12 for both architectures. Physical Raspberry Pi tests are pending. [Debian hardware guide](https://www.debian.org/releases/bookworm/amd64/ch03s04.en.html) · [Raspberry Pi OS guide](https://www.raspberrypi.com/documentation/computers/getting-started.html)
 
 For a VM that connects to a SIP phone or PBX on your LAN, use bridged networking if available so both sides can reach each other. A headless server still needs internet access for WhatsApp and a browser on a device that can reach its Dashboard.
 
