@@ -45,7 +45,7 @@ trap 'exit 143' TERM
 
 # The setup script's own version: shown in the menu, saved when setup
 # installs or repairs, and reported by health diagnostics.
-setup_version=2026.12.19.1
+setup_version=2026.12.19.2
 setup_record=/var/lib/ringmeow-setup/version
 
 # Reads an answer into the variable named $1. Express setup answers by itself
@@ -145,11 +145,16 @@ turn_on_firewall() {
       return 0
       ;;
   esac
+  # Rules this run added (not ones that were already there), so a failure
+  # can take them away again and leave UFW exactly as it was.
+  added_ssh=
   for port in $ports; do
-    if ! run_as_root env LC_ALL=C ufw limit "$port/tcp" comment 'Ringmeow (SSH)' >/dev/null; then
+    if ! out=$(run_as_root env LC_ALL=C ufw limit "$port/tcp" comment 'Ringmeow (SSH)' 2>&1); then
       printf 'Could not add the SSH rule for port %s. The firewall stays off.\n' "$port" >&2
+      remove_ssh_rules "$added_ssh"
       return 0
     fi
+    case "$out" in *'Skipping'*) ;; *) added_ssh="$added_ssh $port" ;; esac
   done
   if run_as_root env LC_ALL=C ufw --force enable >/dev/null 2>&1 \
     && run_as_root env LC_ALL=C ufw status 2>/dev/null | grep -q '^Status: active'; then
@@ -157,7 +162,21 @@ turn_on_firewall() {
     [ -z "$ports" ] || printf ' SSH is allowed on port %s.' "$ports"
     printf '\nTo see the rules: sudo ufw status. To turn it off: sudo ufw disable.\n'
   else
-    printf 'The firewall could not be turned on here (some containers do not allow it). Nothing else was changed.\n' >&2
+    printf 'The firewall could not be turned on here (some containers do not allow it).\n' >&2
+    remove_ssh_rules "$added_ssh"
+  fi
+}
+
+# Takes away the SSH rules turn_on_firewall added, and says what was left.
+remove_ssh_rules() {
+  left=
+  for port in $1; do
+    run_as_root env LC_ALL=C ufw delete limit "$port/tcp" >/dev/null 2>&1 || left="$left $port"
+  done
+  if [ -n "$left" ]; then
+    printf 'The SSH rule for port%s could not be taken away again; see sudo ufw status.\n' "$left" >&2
+  else
+    printf 'Nothing else was changed.\n' >&2
   fi
 }
 
@@ -960,7 +979,11 @@ write_grub_cfg() {
   mkdir -p "${grub_cfg%/*}" &&
     printf '# Ringmeow start-up logo (turn it off from the Ringmeow setup menu)\nGRUB_CMDLINE_LINUX_DEFAULT="$GRUB_CMDLINE_LINUX_DEFAULT quiet splash"\n' > "$grub_cfg"
 }
+# Put the computer back as it was. The backups in $state are deleted only when
+# every step worked; otherwise they are kept, marked restore-failed (refresh
+# then leaves the logo alone) and turning it off again retries.
 turn_off() {
+  ok=yes
   method=$(cat "$state/method" 2>/dev/null || :)
   if [ "$method" = pi ] && [ -f "$state/cmdline-file" ] && [ -f "$state/added-words" ]; then
     file=$(cat "$state/cmdline-file")
@@ -969,15 +992,23 @@ turn_off() {
       for word in $(cat "$state/added-words"); do
         line=$(printf ' %s \n' "$line" | sed "s/ $word / /" | sed 's/^ *//;s/ *$//')
       done
-      write_cmdline "$file" "$line" || say "Could not restore $file; the copy from before is in $state/cmdline.txt." >&2
+      if ! write_cmdline "$file" "$line"; then
+        say "Could not restore $file; the copy from before is kept in $state/cmdline.txt." >&2
+        ok=no
+      fi
     fi
   fi
-  if [ -f "$grub_cfg" ]; then
-    rm -f "$grub_cfg"
-    update-grub >/dev/null 2>&1 || say 'Could not update GRUB; run sudo update-grub.' >&2
+  if [ -f "$grub_cfg" ] || [ -f "$state/grub-pending" ]; then
+    if rm -f "$grub_cfg" && update-grub >/dev/null 2>&1; then
+      rm -f "$state/grub-pending"
+    else
+      mkdir -p "$state" && : > "$state/grub-pending"
+      say 'Could not update GRUB; run sudo update-grub.' >&2
+      ok=no
+    fi
   fi
   if [ -f "$state/plymouthd.conf" ]; then
-    cp -p "$state/plymouthd.conf" "$conf"
+    cp -p "$state/plymouthd.conf" "$conf" || { say "Could not restore $conf; the copy from before is kept in $state/plymouthd.conf." >&2; ok=no; }
   elif [ -f "$state/on" ] || [ -f "$state/conf-created" ]; then
     rm -f "$conf"
   fi
@@ -998,20 +1029,32 @@ turn_off() {
     apt-get -o DPkg::Lock::Timeout=600 remove -y $packages >/dev/null 2>&1 || :
   fi
   if dpkg-query -W -f='${db:Status-Status}' plymouth 2>/dev/null | grep -qx installed; then
-    rebuild || :
+    rebuild || { say 'Could not rebuild the start-up files (initramfs).' >&2; ok=no; }
   fi
-  rm -rf "$state"
+  if [ "$ok" = yes ]; then
+    rm -rf "$state"
+    return 0
+  fi
+  mkdir -p "$state" && : > "$state/restore-failed"
+  say "Not everything could be put back. The copies from before are kept in $state; turning the start-up logo off again (main menu option 12) tries once more." >&2
+  return 1
 }
 
 fail() {
   say "$*" >&2
-  turn_off
-  say 'The start-up logo was not added, and nothing was changed.' >&2
+  if turn_off; then
+    say 'The start-up logo was not added, and nothing was changed.' >&2
+  else
+    say 'The start-up logo was not added.' >&2
+  fi
   exit 1
 }
 
 turn_on() {
   method=$1
+  if [ -f "$state/restore-failed" ]; then
+    turn_off || { say 'Taking away the earlier start-up logo has not finished, so it was not added again.' >&2; exit 1; }
+  fi
   if [ -f "$state/on" ]; then say 'The Ringmeow start-up logo is already on.'; return 0; fi
   rm -rf "$state"
   mkdir -p "$state" && printf '%s\n' "$method" > "$state/method" || exit 1
@@ -1069,6 +1112,7 @@ turn_on() {
 # Arguments: the start-up method as found now (pi CMDLINE, or grub).
 refresh() {
   [ -f "$state/on" ] || return 0
+  [ ! -f "$state/restore-failed" ] || return 0
   repaired=
   changed=
   if ! dpkg-query -W -f='${db:Status-Status}' plymouth 2>/dev/null | grep -qx installed; then
@@ -1139,7 +1183,7 @@ case "${1:-}" in
   on) turn_on "${2:-}" "${3:-}" ;;
   refresh) refresh "${2:-}" "${3:-}" ;;
   off)
-    turn_off
+    turn_off || exit 1
     if [ "${2:-}" = remember ]; then mkdir -p "$state" && : > "$state/off"; fi
     ;;
   *) say 'Usage: on pi CMDLINE | on grub | refresh [pi CMDLINE | grub] | off remember|forget' >&2; exit 2 ;;
@@ -1172,7 +1216,8 @@ boot_logo_run() {
 
 boot_logo_status() {
   method=$(boot_logo_method) || { printf 'unsupported\n'; return 0; }
-  if run_as_root test -e "$boot_logo_state/on"; then printf 'on\n'
+  if run_as_root test -e "$boot_logo_state/restore-failed"; then printf 'turning it off did not finish (try main menu option 12 again)\n'
+  elif run_as_root test -e "$boot_logo_state/on"; then printf 'on\n'
   elif run_as_root test -e "$boot_logo_state/off"; then printf 'off (turned off by you)\n'
   else printf 'off\n'
   fi
@@ -1210,7 +1255,18 @@ boot_logo_menu() {
     printf 'This computer has no start-up screen it can change (for example a container or WSL).\n'
     return 0
   fi
-  if run_as_root test -e "$boot_logo_state/on"; then
+  if run_as_root test -e "$boot_logo_state/restore-failed"; then
+    printf 'Turning the start-up logo off did not finish last time.\n'
+    printf 'Try again to put back the start-up screen from before? [Y/n] '
+    IFS= read -r confirm || return 0
+    case "$confirm" in
+      ''|y|Y|yes|YES)
+        if boot_logo_run off remember; then
+          printf 'The start-up logo is off from the next start. Setup will leave it off.\n'
+        fi
+        ;;
+    esac
+  elif run_as_root test -e "$boot_logo_state/on"; then
     printf 'The Ringmeow start-up logo is on.\n'
     printf 'Turn it off and put back the start-up screen from before? [y/N] '
     IFS= read -r confirm || return 0
@@ -1273,7 +1329,13 @@ write() {
 }
 case "${1:-check}" in
   record)
-    for item in $items; do printf '%s=%s\n' "$item" "$("${item}_state")"; done | write expected
+    states=
+    for item in $items; do states="$states$item=$("${item}_state")
+"; done
+    if ! printf '%s' "$states" | write expected; then
+      echo "Could not save the setup record in $dir." >&2
+      exit 1
+    fi
     exit 0
     ;;
   check) ;;
@@ -1290,6 +1352,12 @@ if [ -f /var/lib/ringmeow-boot-logo/on ] && [ -f "$lib/boot-logo" ]; then
     problem "The start-up logo could not be put back: $(printf '%s' "$out" | tail -n 1)"
   fi
 fi
+if [ -f /var/lib/ringmeow-boot-logo/restore-failed ]; then
+  problem 'Turning the start-up logo off did not finish. To try again: run the setup script, main menu option 12.'
+fi
+if ! grep -qs '^service=' "$dir/expected"; then
+  problem 'There is no setup record to check against. To make one: run the setup script and choose 1 (Install, upgrade or repair).'
+fi
 for item in $items; do
   [ "$(sed -n "s/^$item=//p" "$dir/expected" 2>/dev/null)" = on ] || continue
   [ "$("${item}_state")" = on ] && continue
@@ -1305,13 +1373,14 @@ done
   if [ -z "$problems" ]; then printf 'result=purrfect\n'; else printf 'result=attention\n'; fi
   [ -z "$logo" ] || printf 'logo=%s\n' "$logo"
   printf '%s' "$problems" | sed '/^$/d; s/^/problem=/'
-} | write nightly
+} | write nightly || { echo "Could not save the result in $dir." >&2; saved=no; }
 [ -z "$logo" ] || echo "$logo"
 if [ -z "$problems" ]; then
   echo 'Everything is purrrrfect.'
 else
   printf '%s' "$problems"
 fi
+[ "${saved:-yes}" = yes ]
 RINGMEOW_NIGHTLY
 }
 
