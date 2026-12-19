@@ -2,6 +2,8 @@
 
 <img src="admin_assets/ringmeow-logo.svg" alt="Ringmeow logo" width="320">
 
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Ringmeow/Ringmeow/badge)](https://scorecard.dev/viewer/?uri=github.com/Ringmeow/Ringmeow)
+
 Ringmeow is an open-source, experimental bridge for incoming WhatsApp voice calls. It runs on your own computer and rings a compatible SIP phone, softphone, or PBX when an allowed caller calls your linked WhatsApp account. Ringmeow waits for the SIP phone to answer before answering the WhatsApp call.
 
 Use the web Dashboard to link your WhatsApp account, set up your SIP device, and choose which callers can ring through. The project uses an unofficial WhatsApp linked-device integration and is independent of WhatsApp and Meta.
