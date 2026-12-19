@@ -53,7 +53,9 @@ with tempfile.TemporaryDirectory() as t:
         write(pid)
         assert "not running" in m.message(runtime, fake("inactive"), proc)
         assert "is starting" in m.message(runtime, fake("activating"), proc)
-        assert m.message(runtime, fake("active"), proc) == "\n  Ringmeow 1.0.12 is running.\n"
+        assert m.message(runtime, fake("active"), proc) == "\n  Welcome to Ringmeow!\n  Ringmeow 1.0.12 is running.\n"
+        for state in ("active", "inactive", "activating", "failed", ""):
+            assert m.message(runtime, fake(state), proc).startswith("\n  Welcome to Ringmeow!\n  "), state
     missing = os.path.join(t, "missing")
     assert "not running" in m.message(missing, fake("failed"), proc)
     assert "not running" in m.message(missing, fake(""), proc)
