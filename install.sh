@@ -909,6 +909,13 @@ turn_off() {
   elif [ -f "$state/on" ] || [ -f "$state/conf-created" ]; then
     rm -f "$conf"
   fi
+  if [ -f "$state/alternative" ]; then
+    update-alternatives --remove default.plymouth "$theme/ringmeow.plymouth" >/dev/null 2>&1 || :
+    before=$(cat "$state/alternative-before" 2>/dev/null || :)
+    if [ -n "$before" ] && [ -f "$before" ]; then
+      update-alternatives --set default.plymouth "$before" >/dev/null 2>&1 || :
+    fi
+  fi
   rm -rf "$theme"
   if [ -f "$state/installed-plymouth" ] &&
      [ "$(apt-get -s remove plymouth 2>/dev/null | grep -c '^Remv ')" = 1 ]; then
@@ -953,6 +960,14 @@ turn_on() {
       END { if (!done) { if (!daemon) print "[Daemon]"; print "Theme=ringmeow" } }' "$state/plymouthd.conf" > "$conf" || fail "Could not update $conf."
   else
     mkdir -p "${conf%/*}" && : > "$state/conf-created" && printf '[Daemon]\nTheme=ringmeow\n' > "$conf" || fail "Could not write $conf."
+  fi
+  # Ubuntu chooses the start-up theme with update-alternatives instead.
+  if grep -qs 'default.plymouth' /usr/share/initramfs-tools/hooks/plymouth && command -v update-alternatives >/dev/null 2>&1; then
+    update-alternatives --query default.plymouth 2>/dev/null | sed -n 's/^Value: //p' > "$state/alternative-before"
+    : > "$state/alternative"
+    update-alternatives --install /usr/share/plymouth/themes/default.plymouth default.plymouth "$theme/ringmeow.plymouth" 300 >/dev/null 2>&1 &&
+      update-alternatives --set default.plymouth "$theme/ringmeow.plymouth" >/dev/null 2>&1 ||
+      fail 'Could not choose the Ringmeow start-up theme.'
   fi
   case "$method" in
     pi)

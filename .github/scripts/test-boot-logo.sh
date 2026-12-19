@@ -4,6 +4,7 @@
 # and the initramfs files; turning it off puts everything back. Also checks the
 # Raspberry Pi command line editing on a copy. Run as root from the repository.
 set -euo pipefail
+trap 'echo "FAIL at line $LINENO: $BASH_COMMAND" >&2' ERR
 export LC_ALL=C
 grub_cfg=/etc/default/grub.d/ringmeow-boot-logo.cfg
 theme=/usr/share/plymouth/themes/ringmeow
