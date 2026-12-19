@@ -50,6 +50,12 @@ bash <(curl -fsSL https://install.ringmeow.com)
 sudo apt install ./Ringmeow.deb
 ```
 
+Installing the package yourself gives you full control: it installs Ringmeow only. It does not install or turn on the firewall, rename the computer, or offer the other setup steps; if UFW is already installed, Ringmeow still manages its own Dashboard and phone rules. The quick setup command checks the package's signature for you. With the package, check the download first:
+
+```sh
+echo "$(curl -fsSL https://github.com/Ringmeow/Ringmeow/releases/latest/download/Ringmeow.deb.sha256)  Ringmeow.deb" | sha256sum -c
+```
+
 [Release notes, downloads and checksums](https://download.ringmeow.com)
 
 ## Windows and Windows Server using WSL 2 (experimental — still in testing)

@@ -1754,11 +1754,16 @@ case "${1:-}" in
       printf 'Setup will offer to turn on the firewall and to rename the computer to ringmeow.\n'
       printf 'Do not use a computer that is also used for other things, such as a family PC or another server.\n'
       printf 'A Raspberry Pi, a spare PC, or a virtual machine or container used only for Ringmeow is ideal.\n'
+      printf 'Want full control instead? Install the Ringmeow.deb package yourself: it installs Ringmeow only.\n'
       printf 'Is this computer just for Ringmeow? [Y/n] '
       IFS= read -r choice || exit 0
       case "$choice" in
         ''|y|Y|yes|YES) ;;
-        *) printf 'Nothing has been installed. Run setup again on a computer used only for Ringmeow.\n'; exit 0 ;;
+        *)
+          printf 'Nothing has been installed. Run setup again on a computer used only for Ringmeow,\n'
+          printf 'or install the Ringmeow.deb package yourself: https://github.com/Ringmeow/Ringmeow#downloads\n'
+          exit 0
+          ;;
       esac
     fi
     if [ -t 0 ]; then check_ufw; fi
