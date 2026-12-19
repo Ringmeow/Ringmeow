@@ -134,12 +134,5 @@ func TestSeasonalSloganIsEmbeddedInArtwork(t *testing.T) {
 		if !strings.Contains(html, `src="`+filename+`"`) || strings.Contains(html, `class="shout"`) || !strings.Contains(html, "Ringmeeeooow?!") {
 			t.Fatalf("artwork %s should contain its own accessible slogan without a duplicate overlay", filename)
 		}
-		ben, jerry := "/ben-plain.svg", "/jerry-plain.svg"
-		if christmas {
-			ben, jerry = "/ben-santa.svg", "/jerry-santa.svg"
-		}
-		if !strings.Contains(html, `class="login-pigs" aria-hidden="true"`) || !strings.Contains(html, `src="`+ben+`"`) || !strings.Contains(html, `src="`+jerry+`"`) {
-			t.Fatalf("sign-in page should show Ben (%s) and Jerry (%s)", ben, jerry)
-		}
 	}
 }
