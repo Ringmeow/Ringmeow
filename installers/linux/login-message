@@ -13,6 +13,7 @@ import subprocess
 from pathlib import Path
 
 RUNTIME = Path("/run/ringmeow/connection.json")
+WELCOME = "\n  Welcome to Ringmeow!"
 
 
 def process_alive(status, proc=Path("/proc")):
@@ -63,6 +64,11 @@ def dashboard_address(status):
 
 
 def message(runtime=RUNTIME, run=subprocess.run, proc=Path("/proc")):
+    """The whole login message: a welcome line, then Ringmeow's state."""
+    return WELCOME + status_message(runtime, run, proc)
+
+
+def status_message(runtime=RUNTIME, run=subprocess.run, proc=Path("/proc")):
     try:
         with open(runtime, "rb") as handle:
             status = json.loads(handle.read(65536))

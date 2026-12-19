@@ -543,6 +543,7 @@ jobs:
           curl --retry 10 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8443/login -o /tmp/ringmeow-lan.html
           lan_address=$(sudo python3 -c 'import json; print(json.load(open("/run/ringmeow/connection.json"))["adminLan"])')
           sudo /etc/update-motd.d/60-ringmeow | tee /tmp/ringmeow-motd
+          grep -Fq "Welcome to Ringmeow!" /tmp/ringmeow-motd
           grep -Fq "is running." /tmp/ringmeow-motd
           grep -Fq "https://$lan_address:8443" /tmp/ringmeow-motd
           sudo openssl x509 -in /var/lib/ringmeow/tls/dashboard-lan.pem -out /tmp/ringmeow-web.crt
