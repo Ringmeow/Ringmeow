@@ -33,7 +33,7 @@ func TestDashboardFirstRunPassword(t *testing.T) {
 	}
 	passwords.beginSetup(code, codePath)
 	handler := (&pairing{}).dashboardHandler(passwords, nil, nil, nil, dashboardConnection{address: netip.MustParseAddr("192.168.0.10")})
-	for _, asset := range []string{"login-cartoon.webp", "login-christmas.webp", "ringmeow-logo.svg", "ringmeow-icon.svg", "favicon.svg"} {
+	for _, asset := range []string{"login-cartoon.webp", "login-christmas.webp", "ben-plain.svg", "jerry-plain.svg", "ben-santa.svg", "jerry-santa.svg", "ringmeow-logo.svg", "ringmeow-icon.svg", "favicon.svg"} {
 		image := httptest.NewRecorder()
 		handler.ServeHTTP(image, httptest.NewRequest(http.MethodGet, "/"+asset, nil))
 		wantImage, err := dashboardFiles.ReadFile("admin_assets/" + asset)

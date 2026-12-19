@@ -227,6 +227,9 @@ fieldset { border-radius: 9px; }
 .login-art::before { content: ""; position: absolute; inset: -24px; background: var(--login-art-image) center / cover no-repeat; filter: blur(24px); }
 .christmas .login-art { --login-art-image: url("/login-christmas.webp"); }
 .login-art img { position: relative; display: block; width: 100%; height: 100%; object-fit: contain; object-position: center; }
+.login-pigs { position: absolute; right: 18px; bottom: 18px; z-index: 1; display: flex; align-items: flex-end; gap: 0; padding: 8px 12px 4px; background: #fff7d6; border: 3px solid #0b2f54; border-radius: 22px; box-shadow: 5px 5px 0 #0b2f54; pointer-events: none; transform: rotate(-3deg); }
+.login-art .login-pigs img { width: clamp(64px, 8vw, 120px); height: auto; object-fit: initial; }
+.login-pigs img + img { transform: scaleX(-1); }
 .login-side { padding: 48px clamp(24px, 3.3vw, 48px) 25px; display: flex; min-width: 0; flex-direction: column; min-height: 100dvh; }
 .login-layout .sign-in { display: flex; flex-direction: column; border: 0; box-shadow: none; background: transparent; max-width: 460px; padding: 0; margin: auto; min-height: min(80vh, 640px); justify-content: center; position: relative; }
 .login-layout .sign-in .brand { position: static; margin-bottom: auto; padding-bottom: 36px; }

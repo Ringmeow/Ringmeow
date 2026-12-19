@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="130" height="150" viewBox="0 0 130 150">
+  <g stroke="#0b2f54" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round">
+    <!-- Ben (left) -->
+    <path d="M18 112c-4-34 22-58 58-58 30 0 50 20 50 46 0 20-14 30-38 30H40c-14 0-21-6-22-18z" fill="#c98a4b"/>
+    <path d="M70 56c14 2 26 10 34 24-14 6-30 4-40-8z" fill="#fff8e6" stroke-width="3.5"/>
+    <ellipse cx="96" cy="70" rx="7" ry="9" fill="#e8a27a"/>
+    <circle cx="106" cy="88" r="4" fill="#0b2f54" stroke="none"/>
+    <path d="M122 100q4 3 0 6" fill="none" stroke-width="3.5"/>
+    <circle cx="125" cy="100" r="3.5" fill="#ff8fa3" stroke-width="2.5"/>
+    <path d="M44 130v6M92 130v6" fill="none"/>
+    <!-- Ben's medal -->
+    <path d="M84 104l-6 14M92 104l6 14" fill="none" stroke="#ff8fa3" stroke-width="4"/>
+    <circle cx="88" cy="122" r="7" fill="#ffd54a" stroke-width="3"/>
+    <!-- Jerry (right) -->
+    <path d="M242 112c4-34-22-58-58-58-30 0-50 20-50 46 0 20 14 30 38 30h48c14 0 21-6 22-18z" fill="#f2f2ee"/>
+    <path d="M196 56c18 0 34 12 40 30-16 8-34 2-42-12z" fill="#e0772f" stroke-width="3.5"/>
+    <path d="M150 74c6-12 16-18 30-18-2 14-12 24-28 24z" fill="#5a3b24" stroke-width="3.5"/>
+    <ellipse cx="164" cy="70" rx="7" ry="9" fill="#e8a27a"/>
+    <circle cx="154" cy="88" r="4" fill="#0b2f54" stroke="none"/>
+    <path d="M138 100q-4 3 0 6" fill="none" stroke-width="3.5"/>
+    <circle cx="135" cy="100" r="3.5" fill="#ff8fa3" stroke-width="2.5"/>
+    <path d="M216 130v6M168 130v6" fill="none"/>
+    <!-- Jerry's medal -->
+    <path d="M168 104l-6 14M176 104l6 14" fill="none" stroke="#01b4a5" stroke-width="4"/>
+    <circle cx="172" cy="122" r="7" fill="#ffd54a" stroke-width="3"/>
+  </g>
+<g stroke="#0b2f54" stroke-width="4" stroke-linejoin="round"><g transform="translate(72 17) rotate(14) scale(.8)"><path d="M8 40 C12 18 26 4 44 6 C52 7 58 14 58 24 L54 30 C52 20 46 16 40 18 C32 21 26 30 24 40 Z" fill="#e23b4b"/><rect x="3" y="36" width="34" height="11" rx="5.5" fill="#fff"/><circle cx="56" cy="30" r="6.5" fill="#fff"/></g><g transform="translate(188 17) rotate(-14) scale(-.8 .8)"><path d="M8 40 C12 18 26 4 44 6 C52 7 58 14 58 24 L54 30 C52 20 46 16 40 18 C32 21 26 30 24 40 Z" fill="#e23b4b"/><rect x="3" y="36" width="34" height="11" rx="5.5" fill="#fff"/><circle cx="56" cy="30" r="6.5" fill="#fff"/></g></g></svg>
