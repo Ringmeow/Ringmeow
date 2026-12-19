@@ -351,6 +351,13 @@ jobs:
           printf '%s\n' "$status"
           grep -q 'Existing test rule' <<< "$status"
           if grep -q '# Ringmeow' <<< "$status"; then exit 1; fi
+      - name: Turn on UFW from the setup menu with SSH kept open
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'sudo ufw --force reset >/dev/null' EXIT
+          sudo ufw --force reset >/dev/null
+          sudo python3 .github/scripts/test-ssh-firewall.py
 
   linux-systemd:
     needs: linux
