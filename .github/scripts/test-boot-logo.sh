@@ -1,0 +1,74 @@
+#!/bin/bash
+# Tests the start-up logo on a disposable Ubuntu or Debian machine that starts
+# with GRUB: turning it on adds the theme, the theme setting, the GRUB drop-in
+# and the initramfs files; turning it off puts everything back. Also checks the
+# Raspberry Pi command line editing on a copy. Run as root from the repository.
+set -euo pipefail
+export LC_ALL=C
+grub_cfg=/etc/default/grub.d/ringmeow-boot-logo.cfg
+theme=/usr/share/plymouth/themes/ringmeow
+state=/var/lib/ringmeow-boot-logo
+
+newest_initrd() { find /boot -maxdepth 1 -name 'initrd.img-*' -printf '%T@ %p\n' | sort -nr | head -n 1 | cut -d' ' -f2; }
+fail() { echo "FAIL: $*" >&2; exit 1; }
+plymouth_before=$(dpkg-query -W -f='${db:Status-Status}' plymouth 2>/dev/null || echo none)
+conf_before=$(cat /etc/plymouth/plymouthd.conf 2>/dev/null || echo NONE)
+grub_before=$(grep -c 'splash' /boot/grub/grub.cfg || true)
+
+[ "$(sh install.sh boot-logo status)" = off ]
+
+sh install.sh boot-logo on
+[ "$(sh install.sh boot-logo status)" = on ]
+grep -qx 'Theme=ringmeow' /etc/plymouth/plymouthd.conf
+for f in ringmeow.plymouth ringmeow.script logo.png prompt.png box.png bullet.png; do test -s "$theme/$f"; done
+for f in logo prompt box bullet; do file "$theme/$f.png" | grep -q 'PNG image data'; done
+grep -q 'quiet splash' "$grub_cfg"
+grep -q 'splash' /boot/grub/grub.cfg
+[ "$(grep -c 'splash' /boot/grub/grub.cfg)" -gt "$grub_before" ]
+lsinitramfs "$(newest_initrd)" | grep -q 'plymouth/themes/ringmeow/logo.png'
+test -e "$state/on"
+# Turning it on twice changes nothing.
+sh install.sh boot-logo on | grep -q 'already on'
+
+sh install.sh boot-logo off
+[ "$(sh install.sh boot-logo status)" = 'off (turned off by you)' ]
+test ! -e "$grub_cfg"
+test ! -e "$theme"
+[ "$(grep -c 'splash' /boot/grub/grub.cfg || true)" = "$grub_before" ]
+[ "$(cat /etc/plymouth/plymouthd.conf 2>/dev/null || echo NONE)" = "$conf_before" ]
+if [ "$plymouth_before" != installed ]; then
+  if dpkg-query -W -f='${db:Status-Status}' plymouth 2>/dev/null | grep -qx installed; then fail 'plymouth was left installed'; fi
+fi
+if lsinitramfs "$(newest_initrd)" | grep -q 'plymouth/themes/ringmeow'; then fail 'theme left in initramfs'; fi
+
+# An existing plymouthd.conf keeps its other settings and comes back as it was.
+mkdir -p /etc/plymouth
+printf '[Daemon]\nTheme=spinner\nShowDelay=3\n' > /etc/plymouth/plymouthd.conf
+sh install.sh boot-logo on
+grep -qx 'Theme=ringmeow' /etc/plymouth/plymouthd.conf
+grep -qx 'ShowDelay=3' /etc/plymouth/plymouthd.conf
+if grep -qx 'Theme=spinner' /etc/plymouth/plymouthd.conf; then fail 'old theme line kept'; fi
+sh install.sh boot-logo off
+[ "$(cat /etc/plymouth/plymouthd.conf)" = "$(printf '[Daemon]\nTheme=spinner\nShowDelay=3')" ]
+rm -f /etc/plymouth/plymouthd.conf
+
+# Raspberry Pi: words are added once, and only the added ones are removed.
+helper=$(mktemp)
+sed -n '/^boot_logo_helper_text() {$/,/^RINGMEOW_BOOT_LOGO_HELPER$/p' install.sh | sed '1,2d;$d' > "$helper"
+cmdline=$(mktemp)
+original='console=serial0,115200 console=tty1 root=PARTUUID=1234-02 rootfstype=ext4 fsck.repair=yes rootwait quiet'
+printf '%s\n' "$original" > "$cmdline"
+rm -rf "$state"
+sh "$helper" on pi "$cmdline"
+[ "$(cat "$cmdline")" = "$original splash plymouth.ignore-serial-consoles" ]
+[ "$(wc -l < "$cmdline")" = 1 ]
+sh "$helper" off forget
+[ "$(cat "$cmdline")" = "$original" ]
+test ! -e "$state"
+# A file that is not a kernel command line is left alone.
+printf 'not a command line\n' > "$cmdline"
+if sh "$helper" on pi "$cmdline"; then fail 'accepted a file that is not a command line'; fi
+[ "$(cat "$cmdline")" = 'not a command line' ]
+test ! -e "$state"
+rm -f "$helper" "$cmdline"
+echo 'Boot logo test passed.'

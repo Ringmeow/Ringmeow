@@ -19,7 +19,7 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Check shell syntax and the setup menu
@@ -34,7 +34,14 @@ jobs:
           grep -F '1) Install, upgrade or repair' menu.txt
           grep -F '9) Change the computer name (hostname)' menu.txt
           grep -F '10) Change your Linux user password' menu.txt
+          grep -F '12) Start-up logo' menu.txt
           grep -F '0) Exit' menu.txt
+      - name: Turn the start-up logo on and off
+        run: |
+          set -euo pipefail
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo bash .github/scripts/test-boot-logo.sh
       - name: Scan the setup script
         run: |
           set -euo pipefail
