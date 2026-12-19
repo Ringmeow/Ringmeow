@@ -2271,14 +2271,24 @@ case "${1:-}" in
       fi
     fi
     if [ -t 0 ]; then
-      printf '\nExpress setup does everything in one go with the recommended answers:\n'
-      [ "$installed_status" = installed ] || printf '  - this computer is used just for Ringmeow (it becomes your home phone system)\n'
-      printf '  - install and turn on the firewall (UFW), keeping SSH open\n'
-      printf '  - Fail2Ban login protection for the Dashboard\n'
-      printf '  - automatic security updates, without automatic reboots, so calls are never cut off\n'
-      printf '  - rename a computer that still has its factory name, such as raspberrypi, to ringmeow\n'
-      printf '  - the Ringmeow start-up logo\n'
-      printf 'Choose n to answer each question yourself.\n'
+      express_logo=no
+      if boot_logo_method >/dev/null 2>&1 && ! run_as_root test -e "$boot_logo_state/off"; then express_logo=yes; fi
+      printf '\nExpress setup: everything in one go, with the recommended answers.\n'
+      printf '\nIt installs (only what this computer does not have yet):\n'
+      printf '  - Ringmeow itself\n'
+      printf '  - UFW, the firewall\n'
+      printf '  - Fail2Ban, which blocks anyone who keeps guessing Dashboard passwords\n'
+      printf '  - unattended-upgrades, which installs security updates automatically\n'
+      [ "$express_logo" = no ] || printf '  - Plymouth, which shows the Ringmeow logo while the computer starts\n'
+      printf '\nIt sets up:\n'
+      [ "$installed_status" = installed ] || printf '  - this computer as your home phone system, used just for Ringmeow\n'
+      printf '  - the firewall, turned on: the Dashboard and SSH stay reachable\n'
+      printf '  - Fail2Ban protection for Dashboard logins\n'
+      printf '  - automatic security updates, but never automatic reboots, so calls are not cut off\n'
+      printf '  - the name ringmeow, if this computer still has a factory name such as raspberrypi\n'
+      [ "$express_logo" = no ] || printf '  - the Ringmeow logo on the start-up screen\n'
+      printf '\nAnything already set up on this computer is kept. Antivirus is not included (main menu option 11).\n'
+      printf 'You can change all of this later from the main menu. Choose n to answer each question yourself.\n'
       printf 'Use Express setup? (recommended) [Y/n] '
       IFS= read -r choice || exit 0
       case "$choice" in ''|y|Y|yes|YES) express=yes ;; esac
