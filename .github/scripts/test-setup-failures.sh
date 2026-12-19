@@ -28,7 +28,13 @@ cat > "$bin/dpkg-query" <<'EOF'
 #!/bin/sh
 printf installed
 EOF
-for c in apt-get update-alternatives systemctl; do printf '#!/bin/sh\nexit 0\n' > "$bin/$c"; done
+for c in apt-get systemctl; do printf '#!/bin/sh\nexit 0\n' > "$bin/$c"; done
+cat > "$bin/update-alternatives" <<EOF
+#!/bin/sh
+[ "\$1" = --set ] && [ -e "$root/fail-alt" ] && exit 1
+[ "\$1" = --query ] && [ -e "$root/stuck-alt" ] && echo "Alternative: $root/usr/share/plymouth/themes/ringmeow/ringmeow.plymouth"
+exit 0
+EOF
 printf '#!/bin/sh\nexit 1\n' > "$bin/ufw"
 printf '#!/bin/sh\nexit 1\n' > "$bin/fail2ban-client"
 chmod +x "$bin"/*
@@ -42,6 +48,7 @@ relocate() {
       -e "s#/etc/default/grub.d#$root/etc/default/grub.d#g" \
       -e "s#/etc/plymouth#$root/etc/plymouth#g" \
       -e "s#/boot/firmware/config.txt /boot/config.txt#$root/config.txt#" \
+      -e "s#/boot/firmware/cmdline.txt /boot/cmdline.txt#$root/firmware/cmdline.txt $root/boot/cmdline.txt#" \
       -e 's#^\[ "$(id -u)" -eq 0 \].*#:#'
 }
 sed -n "/^  cat <<'RINGMEOW_BOOT_LOGO_HELPER'/,/^RINGMEOW_BOOT_LOGO_HELPER/p" "$script" | sed '1d;$d' | relocate > "$root/helper"
@@ -78,6 +85,29 @@ check 'Pi: the copy it points to still exists' 'grep -q "kept in $state/cmdline.
 check 'Pi: turning on again first retries, and refuses while it cannot finish' '! sh "$root/helper" on pi "$cmdline" > "$root/out" 2>&1 && grep -q "has not finished" "$root/out" && [ -f "$state/cmdline.txt" ] && [ "$(cat "$state/cmdline.txt")" = console=tty1 ]'
 rm -rf "$state"
 
+# --- Raspberry Pi: the command line moved (firmware update) or is missing -----
+mkdir -p "$state" && echo pi > "$state/method" && : > "$state/on"
+echo "$root/boot/cmdline.txt" > "$state/cmdline-file" && echo ' quiet splash' > "$state/added-words"
+echo 'console=tty1 root=/dev/mmcblk0p2' > "$state/cmdline.txt"
+check 'Pi: a missing command line is reported and the copy kept' '! sh "$root/helper" off forget > "$root/out" 2>&1 && grep -q "Could not find the kernel command line" "$root/out" && [ -f "$state/cmdline.txt" ]'
+mkdir -p "$root/firmware" && echo 'console=tty1 root=/dev/mmcblk0p2 quiet splash' > "$root/firmware/cmdline.txt"
+check 'Pi: a command line moved to /boot/firmware is found and restored' 'sh "$root/helper" off forget > /dev/null 2>&1 && [ "$(cat "$root/firmware/cmdline.txt")" = "console=tty1 root=/dev/mmcblk0p2" ] && [ ! -d "$state" ]'
+
+# --- The start-up theme from before cannot be chosen again --------------------
+mkdir -p "$state" && echo grub > "$state/method" && : > "$state/on" && : > "$state/alternative"
+: > "$root/old.plymouth" && echo "$root/old.plymouth" > "$state/alternative-before"
+: > "$root/fail-alt"
+check 'theme choice failure keeps the backups' '! sh "$root/helper" off forget > "$root/out" 2>&1 && grep -q "start-up theme from before" "$root/out" && [ -f "$state/alternative-before" ]'
+rm -f "$root/fail-alt"
+check 'and a second try finishes' 'sh "$root/helper" off forget > /dev/null 2>&1 && [ ! -d "$state" ]'
+
+# --- The Ringmeow theme cannot be removed from the theme choices ------------
+mkdir -p "$state" && echo grub > "$state/method" && : > "$state/on" && : > "$state/alternative"
+: > "$root/stuck-alt"
+check 'a theme entry that stays listed keeps the backups' '! sh "$root/helper" off forget > "$root/out" 2>&1 && grep -q "from the theme choices" "$root/out" && [ -f "$state/alternative" ]'
+rm -f "$root/stuck-alt"
+check 'and a second try finishes' 'sh "$root/helper" off forget > /dev/null 2>&1 && [ ! -d "$state" ]'
+
 # --- Initramfs rebuild fails while turning off -------------------------------
 echo 'auto_initramfs=1' > "$root/config.txt"
 mkdir -p "$state" && echo grub > "$state/method" && : > "$state/on"
@@ -89,9 +119,14 @@ check 'and a second try finishes' 'sh "$root/helper" off forget > /dev/null 2>&1
 # --- Nightly check ------------------------------------------------------------
 dir=$root/var/lib/ringmeow-setup
 out=$(sh "$root/nightly" check 2>&1 || :)
-check 'nightly: no setup record is not purrfect' 'grep -qx "result=attention" "$dir/nightly" && printf "%s" "$out" | grep -q "no setup record"'
+check 'nightly: no setup record is not purrfect' 'grep -qx "result=attention" "$dir/nightly" && printf "%s" "$out" | grep -q "missing or incomplete"'
 check 'nightly: record saves' 'sh "$root/nightly" record && grep -q "^service=" "$dir/expected" && grep -qx "firewall=off" "$dir/expected"'
 check 'nightly: with a record and nothing switched off, purrfect' 'sh "$root/nightly" check > /dev/null && grep -qx "result=purrfect" "$dir/nightly"'
+printf 'service=on\n' > "$dir/expected"
+check 'nightly: an incomplete record is not purrfect' 'sh "$root/nightly" check > /dev/null; grep -qx "result=attention" "$dir/nightly" && grep -q "missing or incomplete" "$dir/nightly"'
+printf 'firewall=on\nfail2ban=off\nupdates=off\nservice=maybe\n' > "$dir/expected"
+check 'nightly: a record with a bad value is not purrfect' 'sh "$root/nightly" check > /dev/null; grep -qx "result=attention" "$dir/nightly"'
+sh "$root/nightly" record
 mkdir -p "$state" && : > "$state/restore-failed"
 check 'nightly: an unfinished logo removal is reported' 'sh "$root/nightly" check > /dev/null; grep -q "^problem=Turning the start-up logo off did not finish" "$dir/nightly"'
 rm -rf "$state" "$dir" && : > "$dir"   # a file where the folder should be: nothing can be saved

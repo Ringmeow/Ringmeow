@@ -76,6 +76,16 @@ assert "The firewall could not be turned on here" in out, out
 assert "Nothing else was changed." in out, out
 assert ufw("status").startswith("Status: inactive")
 assert "Ringmeow (SSH)" not in ufw("show", "added"), ufw("show", "added")
+
+# A port that already had a rule (here with the user's own comment) keeps it
+# when setup has to back out.
+subprocess.run(["ufw", "limit", "2222/tcp", "comment", "my own SSH rule"], check=True, stdout=subprocess.DEVNULL)
+out = menu_session([(b"Choose an option:", b"8\n"), (b"Turn on the firewall now?", b"\n"),
+                    (b"Choose an option:", b"0\n")], path=fake)
+assert "already has a firewall rule of your own, so setup leaves it as it is" in out, out
+assert "ufw limit 2222/tcp comment 'my own SSH rule'" in ufw("show", "added").splitlines(), ufw("show", "added")
+subprocess.run(["ufw", "delete", "limit", "2222/tcp"], check=True, stdout=subprocess.DEVNULL)
+assert "2222/tcp" not in ufw("show", "added")
 shutil.rmtree(fake)
 
 # Saying yes (the default) allows SSH, then turns the firewall on.

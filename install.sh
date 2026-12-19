@@ -45,7 +45,7 @@ trap 'exit 143' TERM
 
 # The setup script's own version: shown in the menu, saved when setup
 # installs or repairs, and reported by health diagnostics.
-setup_version=2026.12.19.2
+setup_version=2026.12.19.3
 setup_record=/var/lib/ringmeow-setup/version
 
 # Reads an answer into the variable named $1. Express setup answers by itself
@@ -145,17 +145,28 @@ turn_on_firewall() {
       return 0
       ;;
   esac
-  # Rules this run added (not ones that were already there), so a failure
-  # can take them away again and leave UFW exactly as it was.
-  added_ssh=
+  # Rules this run added, so a failure can take them away again and leave
+  # UFW as it was. A port that already has a rule of the user's own (for
+  # IPv4 or IPv6 only, or with another comment) is left exactly as it is:
+  # adding would only rewrite its comment, and removing would delete it.
+  added_ssh='' kept_ssh=''
+  if ! before=$(run_as_root env LC_ALL=C ufw show added 2>/dev/null); then
+    printf 'Could not read the current firewall rules. The firewall stays off.\n' >&2
+    return 0
+  fi
   for port in $ports; do
-    if ! out=$(run_as_root env LC_ALL=C ufw limit "$port/tcp" comment 'Ringmeow (SSH)' 2>&1); then
+    if printf '%s\n' "$before" | grep -Eq "(^| )$port/tcp( |\$)|port $port( |\$)"; then
+      kept_ssh="$kept_ssh $port"
+      continue
+    fi
+    if ! run_as_root env LC_ALL=C ufw limit "$port/tcp" comment 'Ringmeow (SSH)' >/dev/null 2>&1; then
       printf 'Could not add the SSH rule for port %s. The firewall stays off.\n' "$port" >&2
       remove_ssh_rules "$added_ssh"
       return 0
     fi
-    case "$out" in *'Skipping'*) ;; *) added_ssh="$added_ssh $port" ;; esac
+    added_ssh="$added_ssh $port"
   done
+  [ -z "$kept_ssh" ] || printf 'Port%s already has a firewall rule of your own, so setup leaves it as it is.\n' "$kept_ssh"
   if run_as_root env LC_ALL=C ufw --force enable >/dev/null 2>&1 \
     && run_as_root env LC_ALL=C ufw status 2>/dev/null | grep -q '^Status: active'; then
     printf 'The firewall is on.'
@@ -987,7 +998,16 @@ turn_off() {
   method=$(cat "$state/method" 2>/dev/null || :)
   if [ "$method" = pi ] && [ -f "$state/cmdline-file" ] && [ -f "$state/added-words" ]; then
     file=$(cat "$state/cmdline-file")
-    if [ -f "$file" ]; then
+    if [ ! -f "$file" ]; then
+      # A firmware update can move it between /boot and /boot/firmware.
+      for moved in /boot/firmware/cmdline.txt /boot/cmdline.txt; do
+        if [ -f "$moved" ]; then file=$moved; break; fi
+      done
+    fi
+    if [ ! -f "$file" ]; then
+      say "Could not find the kernel command line to restore; the copy from before is kept in $state/cmdline.txt." >&2
+      ok=no
+    else
       line=$(head -n 1 "$file")
       for word in $(cat "$state/added-words"); do
         line=$(printf ' %s \n' "$line" | sed "s/ $word / /" | sed 's/^ *//;s/ *$//')
@@ -1010,23 +1030,34 @@ turn_off() {
   if [ -f "$state/plymouthd.conf" ]; then
     cp -p "$state/plymouthd.conf" "$conf" || { say "Could not restore $conf; the copy from before is kept in $state/plymouthd.conf." >&2; ok=no; }
   elif [ -f "$state/on" ] || [ -f "$state/conf-created" ]; then
-    rm -f "$conf"
+    rm -f "$conf" || { say "Could not remove $conf." >&2; ok=no; }
   fi
   if [ -f "$state/alternative" ]; then
+    # Removing an entry that is already gone is not an error; one that is
+    # still listed afterwards is.
     update-alternatives --remove default.plymouth "$theme/ringmeow.plymouth" >/dev/null 2>&1 || :
+    if update-alternatives --query default.plymouth 2>/dev/null | grep -qxF "Alternative: $theme/ringmeow.plymouth"; then
+      say 'Could not remove the Ringmeow start-up theme from the theme choices.' >&2
+      ok=no
+    fi
     before=$(cat "$state/alternative-before" 2>/dev/null || :)
-    if [ -n "$before" ] && [ -f "$before" ]; then
-      update-alternatives --set default.plymouth "$before" >/dev/null 2>&1 || :
+    if [ -n "$before" ] && [ -f "$before" ] &&
+       ! update-alternatives --set default.plymouth "$before" >/dev/null 2>&1; then
+      say "Could not choose the start-up theme from before ($before) again." >&2
+      ok=no
     fi
   fi
-  rm -rf "$theme"
+  rm -rf "$theme" || { say "Could not remove $theme." >&2; ok=no; }
   packages=$(cat "$state/packages" 2>/dev/null || :)
   # Remove what was added only if nothing else would go with it.
   # shellcheck disable=SC2086 # one word per package
   if [ -n "$packages" ] &&
      [ "$(apt-get -s remove $packages 2>/dev/null | grep -c '^Remv ')" = "$(printf '%s\n' $packages | wc -l)" ]; then
+    # Best effort: packages left installed do not show the logo or change
+    # how the computer starts, so this does not keep the backups.
     # shellcheck disable=SC2086
-    apt-get -o DPkg::Lock::Timeout=600 remove -y $packages >/dev/null 2>&1 || :
+    apt-get -o DPkg::Lock::Timeout=600 remove -y $packages >/dev/null 2>&1 ||
+      say "Could not remove $packages, which were added for the logo; they are harmless and can be removed with apt." >&2
   fi
   if dpkg-query -W -f='${db:Status-Status}' plymouth 2>/dev/null | grep -qx installed; then
     rebuild || { say 'Could not rebuild the start-up files (initramfs).' >&2; ok=no; }
@@ -1355,8 +1386,12 @@ fi
 if [ -f /var/lib/ringmeow-boot-logo/restore-failed ]; then
   problem 'Turning the start-up logo off did not finish. To try again: run the setup script, main menu option 12.'
 fi
-if ! grep -qs '^service=' "$dir/expected"; then
-  problem 'There is no setup record to check against. To make one: run the setup script and choose 1 (Install, upgrade or repair).'
+record_ok=yes
+for item in $items; do
+  [ "$(grep -c "^$item=" "$dir/expected" 2>/dev/null)" = 1 ] && grep -Eqx "$item=(on|off)" "$dir/expected" || record_ok=no
+done
+if [ "$record_ok" = no ]; then
+  problem 'The setup record is missing or incomplete, so not everything can be checked. To make a new one: run the setup script and choose 1 (Install, upgrade or repair).'
 fi
 for item in $items; do
   [ "$(sed -n "s/^$item=//p" "$dir/expected" 2>/dev/null)" = on ] || continue
