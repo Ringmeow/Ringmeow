@@ -83,7 +83,7 @@ check_ufw() {
     read_answer choice y || return 0
     case "$choice" in
       ''|y|Y|yes|YES)
-        if ! run_as_root apt-get install -y -- ufw; then
+        if ! run_as_root apt-get -o DPkg::Lock::Timeout=600 install -y -- ufw; then
           printf 'UFW installation failed. Continuing with Ringmeow setup.\n' >&2
           return 0
         fi
@@ -301,7 +301,7 @@ offer_os_maintenance() {
   printf '\nEnable automatic OS security updates and APT cleanup? [y/N] '
   read_answer choice y || return 0
   case "$choice" in y|Y|yes|YES) ;; *) return 0 ;; esac
-  if ! run_as_root apt-get install -y -- unattended-upgrades; then
+  if ! run_as_root apt-get -o DPkg::Lock::Timeout=600 install -y -- unattended-upgrades; then
     printf '%s\n' 'OS maintenance setup failed; Ringmeow remains installed.' >&2
     return 0
   fi
@@ -365,7 +365,7 @@ offer_fail2ban() {
   read_answer choice y || return 0
   case "$choice" in y|Y|yes|YES) ;; *) return 0 ;; esac
 
-  if ! run_as_root apt-get install -y -- fail2ban python3-systemd nftables; then
+  if ! run_as_root apt-get -o DPkg::Lock::Timeout=600 install -y -- fail2ban python3-systemd nftables; then
     printf 'Fail2Ban dependencies could not be installed. Ringmeow is still installed.\n' >&2
     return 0
   fi
@@ -928,10 +928,10 @@ install_missing() {
   done
   [ -n "$missing" ] || return 0
   # shellcheck disable=SC2086
-  if ! apt-get install -y --no-install-recommends $missing >/dev/null 2>&1; then
-    apt-get update >/dev/null 2>&1
+  if ! apt-get -o DPkg::Lock::Timeout=600 install -y --no-install-recommends $missing >/dev/null 2>&1; then
+    apt-get -o DPkg::Lock::Timeout=600 update >/dev/null 2>&1
     # shellcheck disable=SC2086
-    apt-get install -y --no-install-recommends $missing >/dev/null 2>&1 || return 1
+    apt-get -o DPkg::Lock::Timeout=600 install -y --no-install-recommends $missing >/dev/null 2>&1 || return 1
   fi
 }
 # Write plymouthd.conf from FILE with Theme=ringmeow in its [Daemon] part.
@@ -995,7 +995,7 @@ turn_off() {
   if [ -n "$packages" ] &&
      [ "$(apt-get -s remove $packages 2>/dev/null | grep -c '^Remv ')" = "$(printf '%s\n' $packages | wc -l)" ]; then
     # shellcheck disable=SC2086
-    apt-get remove -y $packages >/dev/null 2>&1 || :
+    apt-get -o DPkg::Lock::Timeout=600 remove -y $packages >/dev/null 2>&1 || :
   fi
   if dpkg-query -W -f='${db:Status-Status}' plymouth 2>/dev/null | grep -qx installed; then
     rebuild || :
@@ -1470,9 +1470,9 @@ installed_packages() { dpkg-query -W -f='${db:Status-Status} ${Package}\n' 2>/de
 apt_install() {
   before=$(mktemp) && after=$(mktemp) || return 1
   installed_packages > "$before"
-  if ! DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends -- "$@"; then
-    DEBIAN_FRONTEND=noninteractive apt-get update &&
-      DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends -- "$@" || { rm -f "$before" "$after"; return 1; }
+  if ! DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 install -y --no-install-recommends -- "$@"; then
+    DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 update &&
+      DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 install -y --no-install-recommends -- "$@" || { rm -f "$before" "$after"; return 1; }
   fi
   installed_packages > "$after"
   # Remember only what this helper added, so "remove" never takes away
@@ -1940,7 +1940,7 @@ cmd_remove() {
         say "ClamAV was left installed, because these other programs need it: $extra"
       else
         # shellcheck disable=SC2086
-        DEBIAN_FRONTEND=noninteractive apt-get purge -y -- $packages && purged=yes
+        DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 purge -y -- $packages && purged=yes
       fi
     fi
   fi
@@ -2540,9 +2540,9 @@ case "${1:-}" in
     fi
     if [ -t 0 ]; then check_ufw; fi
     if [ "$repair" = true ]; then
-      run_as_root apt-get install -y --reinstall -- "$package"
+      run_as_root apt-get -o DPkg::Lock::Timeout=600 install -y --reinstall -- "$package"
     else
-      run_as_root apt-get install -y -- "$package"
+      run_as_root apt-get -o DPkg::Lock::Timeout=600 install -y -- "$package"
     fi
     printf 'Ringmeow %s package installation completed.\n' "$package_version"
     run_as_root sh -c 'mkdir -p "${1%/*}" && printf "%s %s\n" "$2" "$(date -u +%Y-%m-%dT%H:%MZ)" > "$1"' sh "$setup_record" "$setup_version" || :
@@ -2601,7 +2601,7 @@ case "${1:-}" in
     status=$(dpkg-query -W -f='${db:Status-Status}' ringmeow 2>/dev/null || true)
     case "$status:$operation" in
       installed:*|unpacked:*|half-installed:*|half-configured:*|config-files:purge)
-        run_as_root apt-get "$operation" -y -- ringmeow
+        run_as_root apt-get -o DPkg::Lock::Timeout=600 "$operation" -y -- ringmeow
         ;;
     esac
     if run_as_root test -d "$boot_logo_state"; then
