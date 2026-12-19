@@ -29,7 +29,17 @@ grep -q 'splash' /boot/grub/grub.cfg
 lsinitramfs "$(newest_initrd)" | grep -q 'plymouth/themes/ringmeow/logo.png'
 test -e "$state/on"
 # Turning it on twice changes nothing.
-sh install.sh boot-logo on | grep -q 'already on'
+out=$(sh install.sh boot-logo on)
+grep -q 'already on' <<< "$out"
+# Refreshing with the same files changes nothing; a changed picture is put back.
+helper=$(mktemp)
+sed -n '/^boot_logo_helper_text() {$/,/^RINGMEOW_BOOT_LOGO_HELPER$/p' install.sh | sed '1,2d;$d' > "$helper"
+[ -z "$(sh "$helper" refresh)" ]
+printf 'old' > "$theme/logo.png"
+grep -q 'was updated' <<< "$(sh "$helper" refresh)"
+file "$theme/logo.png" | grep -q 'PNG image data'
+lsinitramfs "$(newest_initrd)" | grep -q 'plymouth/themes/ringmeow/logo.png'
+rm -f "$helper"
 
 sh install.sh boot-logo off
 [ "$(sh install.sh boot-logo status)" = 'off (turned off by you)' ]

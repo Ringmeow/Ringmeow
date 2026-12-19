@@ -601,6 +601,7 @@ boot_logo_helper_text() {
 #!/bin/sh
 # Ringmeow start-up logo: run as root by the Ringmeow setup script.
 #   on pi CMDLINE | on grub   add the logo
+#   refresh                   update the logo files if this script has new ones
 #   off remember | off forget take it away and put back what was there before
 set -u
 umask 022
@@ -620,7 +621,10 @@ rebuild() {
   case "$(cat "$state/method" 2>/dev/null)" in
     pi) grep -qsE '^[[:space:]]*(auto_initramfs=1|initramfs[[:space:]])' /boot/firmware/config.txt /boot/config.txt || return 0 ;;
   esac
-  update-initramfs -u -k all >/dev/null 2>&1
+  if ! update-initramfs -u -k all > "$state/initramfs.log" 2>&1; then
+    tail -n 5 "$state/initramfs.log" >&2
+    return 1
+  fi
 }
 
 # Write a Raspberry Pi kernel command line safely: one line that still
@@ -631,6 +635,7 @@ write_cmdline() {
 }
 
 theme_files() {
+  theme=${1:-$theme}
   mkdir -p "$theme"
   cat > "$theme/ringmeow.plymouth" <<'RINGMEOW_PLYMOUTH'
 [Plymouth Theme]
@@ -995,14 +1000,34 @@ turn_on() {
   : > "$state/on"
 }
 
+# When the logo is on, bring its files up to date with this setup script,
+# rebuilding the start-up files only if the picture has changed.
+refresh() {
+  [ -f "$state/on" ] || return 0
+  installed=$theme
+  fresh=$(mktemp -d) || return 1
+  ( theme_files "$fresh" ) || { rm -rf "$fresh"; return 1; }
+  changed=
+  for f in "$fresh"/*; do
+    cmp -s "$f" "$installed/${f##*/}" || changed=yes
+  done
+  if [ -n "$changed" ]; then
+    cp -p "$fresh"/* "$installed"/ && rebuild && say 'The Ringmeow start-up logo was updated.'
+  fi
+  result=$?
+  rm -rf "$fresh"
+  return $result
+}
+
 [ "$(id -u)" -eq 0 ] || { say 'Run this as root.' >&2; exit 1; }
 case "${1:-}" in
   on) turn_on "${2:-}" "${3:-}" ;;
+  refresh) refresh ;;
   off)
     turn_off
     if [ "${2:-}" = remember ]; then mkdir -p "$state" && : > "$state/off"; fi
     ;;
-  *) say 'Usage: on pi CMDLINE | on grub | off remember|forget' >&2; exit 2 ;;
+  *) say 'Usage: on pi CMDLINE | on grub | refresh | off remember|forget' >&2; exit 2 ;;
 esac
 RINGMEOW_BOOT_LOGO_HELPER
 }
@@ -1051,7 +1076,11 @@ boot_logo_turn_on() {
 # During setup: add the start-up logo, unless it is on already or was turned off.
 add_boot_logo() {
   method=$(boot_logo_method) || return 0
-  if run_as_root test -e "$boot_logo_state/on" || run_as_root test -e "$boot_logo_state/off"; then
+  if run_as_root test -e "$boot_logo_state/on"; then
+    boot_logo_run refresh || printf 'Could not update the start-up logo; the one from before stays.\n' >&2
+    return 0
+  fi
+  if run_as_root test -e "$boot_logo_state/off"; then
     return 0
   fi
   printf '\nAdding the Ringmeow start-up logo. This can take a minute...\n'
