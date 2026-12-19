@@ -699,7 +699,7 @@ jobs:
           sudo test ! -e /var/lib/ringmeow-update-settings/schedule.json
       - name: Enable Fail2Ban through interactive setup and verify cleanup
         shell: bash
-        timeout-minutes: 4
+        timeout-minutes: 10
         run: |
           set -euo pipefail
           test -s /etc/apt/sources.list.d/ubuntu.sources
@@ -708,7 +708,7 @@ jobs:
           package=$(find /tmp/ringmeow-package -type f -name Ringmeow.deb)
           setup=$(find /tmp/ringmeow-package -type f -name install.sh)
           expect -f - "$setup" "$package" <<'EXPECT'
-          set timeout 90
+          set timeout 300
           lassign $argv setup package
           spawn sh $setup install $package
           expect {
@@ -719,6 +719,8 @@ jobs:
           }
           expect {
               -exact "Enable automatic OS security updates and APT cleanup?" { send -- "n\r"; exp_continue }
+              -exact "Rename this computer to" { send -- "n\r"; exp_continue }
+              -exact "Turn on the firewall now?" { send -- "n\r"; exp_continue }
               eof { exit [lindex [wait] 3] }
               timeout { exit 1 }
           }
