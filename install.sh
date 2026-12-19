@@ -624,7 +624,7 @@ boot_logo_helper_text() {
 #!/bin/sh
 # Ringmeow start-up logo: run as root by the Ringmeow setup script.
 #   on pi CMDLINE | on grub   add the logo
-#   refresh                   update the logo files if this script has new ones
+#   refresh [pi CMDLINE|grub] put back what an upgrade took away, update the logo files
 #   off remember | off forget take it away and put back what was there before
 set -u
 umask 022
@@ -916,6 +916,49 @@ RINGMEOW_PNG
   chmod 0644 "$theme"/*
 }
 
+# Install whichever of Plymouth and its font settings are missing, and note
+# them, so turning the logo off removes just what was added.
+install_missing() {
+  missing=
+  for package in plymouth fontconfig; do
+    dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null | grep -qx installed && continue
+    missing="$missing $package"
+    grep -qsx "$package" "$state/packages" || printf '%s\n' "$package" >> "$state/packages"
+  done
+  [ -n "$missing" ] || return 0
+  # shellcheck disable=SC2086
+  if ! apt-get install -y --no-install-recommends $missing >/dev/null 2>&1; then
+    apt-get update >/dev/null 2>&1
+    # shellcheck disable=SC2086
+    apt-get install -y --no-install-recommends $missing >/dev/null 2>&1 || return 1
+  fi
+}
+# Write plymouthd.conf from FILE with Theme=ringmeow in its [Daemon] part.
+choose_theme_in() {
+  awk 'BEGIN { done = 0 }
+    /^\[/ { if (daemon && !done) { print "Theme=ringmeow"; done = 1 } daemon = ($0 == "[Daemon]") }
+    daemon && /^[[:space:]]*Theme[[:space:]]*=/ { if (!done) { print "Theme=ringmeow"; done = 1 } next }
+    { print }
+    END { if (!done) { if (!daemon) print "[Daemon]"; print "Theme=ringmeow" } }' "$1" > "$conf.ringmeow-new" &&
+    mv -f "$conf.ringmeow-new" "$conf"
+}
+theme_chosen() {
+  [ -f "$conf" ] && awk '/^\[/ { daemon = ($0 == "[Daemon]") }
+    daemon && /^[[:space:]]*Theme[[:space:]]*=/ { sub(/^[^=]*=[[:space:]]*/, ""); sub(/[[:space:]]*$/, ""); theme = $0 }
+    END { exit !(theme == "ringmeow") }' "$conf"
+}
+# Ubuntu chooses the start-up theme with update-alternatives instead.
+uses_alternative() {
+  grep -qs 'default.plymouth' /usr/share/initramfs-tools/hooks/plymouth && command -v update-alternatives >/dev/null 2>&1
+}
+choose_alternative() {
+  update-alternatives --install /usr/share/plymouth/themes/default.plymouth default.plymouth "$theme/ringmeow.plymouth" 300 >/dev/null 2>&1 &&
+    update-alternatives --set default.plymouth "$theme/ringmeow.plymouth" >/dev/null 2>&1
+}
+write_grub_cfg() {
+  mkdir -p "${grub_cfg%/*}" &&
+    printf '# Ringmeow start-up logo (turn it off from the Ringmeow setup menu)\nGRUB_CMDLINE_LINUX_DEFAULT="$GRUB_CMDLINE_LINUX_DEFAULT quiet splash"\n' > "$grub_cfg"
+}
 turn_off() {
   method=$(cat "$state/method" 2>/dev/null || :)
   if [ "$method" = pi ] && [ -f "$state/cmdline-file" ] && [ -f "$state/added-words" ]; then
@@ -974,19 +1017,7 @@ turn_on() {
   # Plymouth draws the start-up screen; its initramfs hook also needs the
   # font settings. Only packages that were missing are installed and noted,
   # so turning the logo off removes just those.
-  packages=
-  for package in plymouth fontconfig; do
-    dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null | grep -qx installed || packages="$packages $package"
-  done
-  if [ -n "$packages" ]; then
-    printf '%s\n' $packages > "$state/packages"
-    # shellcheck disable=SC2086 # one word per package
-    if ! apt-get install -y --no-install-recommends $packages >/dev/null 2>&1; then
-      apt-get update >/dev/null 2>&1
-      # shellcheck disable=SC2086
-      apt-get install -y --no-install-recommends $packages >/dev/null 2>&1 || fail 'Could not install Plymouth, the start-up screen program.'
-    fi
-  fi
+  install_missing || fail 'Could not install Plymouth, the start-up screen program.'
   script_support=
   for plugin in /usr/lib/*/plymouth/script.so /usr/lib/plymouth/script.so; do
     [ -e "$plugin" ] && script_support=yes
@@ -995,21 +1026,15 @@ turn_on() {
   theme_files || fail 'Could not write the logo files.'
   if [ -f "$conf" ]; then
     cp -p "$conf" "$state/plymouthd.conf" || fail "Could not back up $conf."
-    awk 'BEGIN { done = 0 }
-      /^\[/ { if (daemon && !done) { print "Theme=ringmeow"; done = 1 } daemon = ($0 == "[Daemon]") }
-      daemon && /^[[:space:]]*Theme[[:space:]]*=/ { if (!done) { print "Theme=ringmeow"; done = 1 } next }
-      { print }
-      END { if (!done) { if (!daemon) print "[Daemon]"; print "Theme=ringmeow" } }' "$state/plymouthd.conf" > "$conf" || fail "Could not update $conf."
+    choose_theme_in "$state/plymouthd.conf" || fail "Could not update $conf."
   else
     mkdir -p "${conf%/*}" && : > "$state/conf-created" && printf '[Daemon]\nTheme=ringmeow\n' > "$conf" || fail "Could not write $conf."
   fi
   # Ubuntu chooses the start-up theme with update-alternatives instead.
-  if grep -qs 'default.plymouth' /usr/share/initramfs-tools/hooks/plymouth && command -v update-alternatives >/dev/null 2>&1; then
+  if uses_alternative; then
     update-alternatives --query default.plymouth 2>/dev/null | sed -n 's/^Value: //p' > "$state/alternative-before"
     : > "$state/alternative"
-    update-alternatives --install /usr/share/plymouth/themes/default.plymouth default.plymouth "$theme/ringmeow.plymouth" 300 >/dev/null 2>&1 &&
-      update-alternatives --set default.plymouth "$theme/ringmeow.plymouth" >/dev/null 2>&1 ||
-      fail 'Could not choose the Ringmeow start-up theme.'
+    choose_alternative || fail 'Could not choose the Ringmeow start-up theme.'
   fi
   case "$method" in
     pi)
@@ -1026,9 +1051,7 @@ turn_on() {
       write_cmdline "$file" "$line" || fail "Could not update $file."
       ;;
     grub)
-      mkdir -p "${grub_cfg%/*}" &&
-        printf '# Ringmeow start-up logo (turn it off from the Ringmeow setup menu)\nGRUB_CMDLINE_LINUX_DEFAULT="$GRUB_CMDLINE_LINUX_DEFAULT quiet splash"\n' > "$grub_cfg" ||
-        fail "Could not write $grub_cfg."
+      write_grub_cfg || fail "Could not write $grub_cfg."
       update-grub >/dev/null 2>&1 || fail 'Could not update GRUB.'
       ;;
     *) fail 'Unknown start-up method.' ;;
@@ -1037,34 +1060,83 @@ turn_on() {
   : > "$state/on"
 }
 
-# When the logo is on, bring its files up to date with this setup script,
-# rebuilding the start-up files only if the picture has changed.
+# When the logo is on, put back anything a system upgrade took away (the
+# Plymouth package, the theme choice, the boot setting) and bring the logo
+# files up to date with this setup script. Rebuilds the start-up files only
+# if something changed. The backups from when the logo was first added are
+# kept, so turning it off still restores the computer as it was.
+# Arguments: the start-up method as found now (pi CMDLINE, or grub).
 refresh() {
   [ -f "$state/on" ] || return 0
-  installed=$theme
+  repaired=
+  changed=
+  if ! dpkg-query -W -f='${db:Status-Status}' plymouth 2>/dev/null | grep -qx installed; then
+    install_missing || { say 'Could not install Plymouth again.' >&2; return 1; }
+    repaired=yes
+  fi
   fresh=$(mktemp -d) || return 1
   ( theme_files "$fresh" ) || { rm -rf "$fresh"; return 1; }
-  changed=
   for f in "$fresh"/*; do
-    cmp -s "$f" "$installed/${f##*/}" || changed=yes
+    cmp -s "$f" "$theme/${f##*/}" || changed=yes
   done
   if [ -n "$changed" ]; then
-    cp -p "$fresh"/* "$installed"/ && rebuild && say 'The Ringmeow start-up logo was updated.'
+    mkdir -p "$theme" && cp -p "$fresh"/* "$theme"/ || { rm -rf "$fresh"; return 1; }
   fi
-  result=$?
   rm -rf "$fresh"
-  return $result
+  if ! theme_chosen; then
+    if [ -f "$conf" ]; then choose_theme_in "$conf"; else mkdir -p "${conf%/*}" && printf '[Daemon]\nTheme=ringmeow\n' > "$conf"; fi || return 1
+    repaired=yes
+  fi
+  if [ -f "$state/alternative" ] && uses_alternative &&
+     [ "$(update-alternatives --query default.plymouth 2>/dev/null | sed -n 's/^Value: //p')" != "$theme/ringmeow.plymouth" ]; then
+    choose_alternative || return 1
+    repaired=yes
+  fi
+  case "$(cat "$state/method" 2>/dev/null)" in
+    pi)
+      # A system upgrade can move the command line (for example from
+      # /boot to /boot/firmware), so use the one this computer has now.
+      file=${2:-$(cat "$state/cmdline-file" 2>/dev/null)}
+      if [ -n "$file" ] && [ -f "$file" ] && [ "$(wc -l < "$file")" -le 1 ]; then
+        line=$(head -n 1 "$file")
+        added=
+        for word in $words; do
+          case " $line " in *" $word "*) ;; *) line="$line $word"; added="$added $word" ;; esac
+        done
+        if [ -n "$added" ]; then
+          if [ "$file" != "$(cat "$state/cmdline-file" 2>/dev/null)" ]; then
+            cp -p "$file" "$state/cmdline.txt" && printf '%s\n' "$file" > "$state/cmdline-file" && : > "$state/added-words" || return 1
+          fi
+          write_cmdline "$file" "$line" || { say "Could not update $file." >&2; return 1; }
+          printf '%s\n' "$(cat "$state/added-words") $added" > "$state/added-words"
+          repaired=yes
+        fi
+      fi
+      ;;
+    grub)
+      if [ ! -f "$grub_cfg" ]; then
+        write_grub_cfg && update-grub >/dev/null 2>&1 || { say 'Could not update GRUB.' >&2; return 1; }
+        repaired=yes
+      fi
+      ;;
+  esac
+  [ -n "$repaired$changed" ] || return 0
+  rebuild || return 1
+  if [ -n "$repaired" ]; then
+    say 'The Ringmeow start-up logo was switched back on (a system change had turned part of it off).'
+  else
+    say 'The Ringmeow start-up logo was updated.'
+  fi
 }
-
 [ "$(id -u)" -eq 0 ] || { say 'Run this as root.' >&2; exit 1; }
 case "${1:-}" in
   on) turn_on "${2:-}" "${3:-}" ;;
-  refresh) refresh ;;
+  refresh) refresh "${2:-}" "${3:-}" ;;
   off)
     turn_off
     if [ "${2:-}" = remember ]; then mkdir -p "$state" && : > "$state/off"; fi
     ;;
-  *) say 'Usage: on pi CMDLINE | on grub | refresh | off remember|forget' >&2; exit 2 ;;
+  *) say 'Usage: on pi CMDLINE | on grub | refresh [pi CMDLINE | grub] | off remember|forget' >&2; exit 2 ;;
 esac
 RINGMEOW_BOOT_LOGO_HELPER
 }
@@ -1114,7 +1186,8 @@ boot_logo_turn_on() {
 add_boot_logo() {
   method=$(boot_logo_method) || return 0
   if run_as_root test -e "$boot_logo_state/on"; then
-    boot_logo_run refresh || printf 'Could not update the start-up logo; the one from before stays.\n' >&2
+    # shellcheck disable=SC2086 # the method is one or two words
+    boot_logo_run refresh $method || printf 'Could not check the start-up logo. Ringmeow works as normal; main menu option 12 can turn the logo off and on again.\n' >&2
     return 0
   fi
   if run_as_root test -e "$boot_logo_state/off"; then

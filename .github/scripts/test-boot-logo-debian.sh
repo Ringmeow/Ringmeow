@@ -22,6 +22,16 @@ grep -q ' quiet splash plymouth.ignore-serial-consoles$' /boot/firmware/cmdline.
 listing=$(lsinitramfs "$initrd")
 grep -q 'plymouth/themes/ringmeow/logo.png' <<<"$listing"
 grep -q 'plymouth/script.so' <<<"$listing"
+# A system upgrade that rewrites the command line and the theme choice:
+# refresh puts both back and the start-up files hold the logo again.
+printf 'console=tty1 root=PARTUUID=1234-02 rootwait\n' > /boot/firmware/cmdline.txt
+printf '[Daemon]\nTheme=text\n' > /etc/plymouth/plymouthd.conf
+update-initramfs -u -k all >/dev/null 2>&1
+grep -q 'switched back on' <<<"$(sh "$helper" refresh pi /boot/firmware/cmdline.txt)"
+grep -q ' quiet splash plymouth.ignore-serial-consoles$' /boot/firmware/cmdline.txt
+[ "$(plymouth-set-default-theme)" = ringmeow ]
+listing=$(lsinitramfs "$initrd")
+grep -q 'plymouth/themes/ringmeow/logo.png' <<<"$listing"
 sh "$helper" off forget
 [ "$(cat /boot/firmware/cmdline.txt)" = 'console=tty1 root=PARTUUID=1234-02 rootwait' ]
 if dpkg-query -W -f='${db:Status-Status}' plymouth 2>/dev/null | grep -qx installed; then echo 'FAIL: plymouth left installed' >&2; exit 1; fi

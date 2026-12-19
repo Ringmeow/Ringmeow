@@ -51,6 +51,27 @@ printf 'old' > "$theme/logo.png"
 grep -q 'was updated' <<< "$(sh "$helper" refresh)"
 file "$theme/logo.png" | grep -q 'PNG image data'
 grep -q 'plymouth/themes/ringmeow/logo.png' <<<"$(lsinitramfs "$(newest_initrd)")"
+# A system upgrade that removes Plymouth and resets the theme choice and the
+# boot setting: refresh puts all of it back.
+apt-get remove -y plymouth >/dev/null 2>&1
+printf '[Daemon]\nTheme=bgrt\n' > /etc/plymouth/plymouthd.conf
+rm -f "$grub_cfg"
+update-grub >/dev/null 2>&1
+if [ -f "$state/alternative" ]; then
+  other=$(update-alternatives --list default.plymouth 2>/dev/null | grep -v '/ringmeow/' | head -n 1 || true)
+  if [ -n "$other" ]; then update-alternatives --set default.plymouth "$other" >/dev/null; fi
+fi
+grep -q 'switched back on' <<< "$(sh "$helper" refresh grub)"
+dpkg-query -W -f='${db:Status-Status}' plymouth | grep -qx installed
+grep -qx 'Theme=ringmeow' /etc/plymouth/plymouthd.conf
+grep -q 'quiet splash' "$grub_cfg"
+[ "$(grep -c 'splash' /boot/grub/grub.cfg)" -gt "$grub_before" ]
+if [ -f "$state/alternative" ]; then
+  [ "$(update-alternatives --query default.plymouth | sed -n 's/^Value: //p')" = "$theme/ringmeow.plymouth" ]
+fi
+grep -q 'plymouth/themes/ringmeow/logo.png' <<<"$(lsinitramfs "$(newest_initrd)")"
+[ -z "$(sh "$helper" refresh grub)" ]
+if [ "$plymouth_before" != installed ]; then [ "$(grep -cx plymouth "$state/packages")" = 1 ]; fi
 rm -f "$helper"
 
 sh install.sh boot-logo off
@@ -85,6 +106,26 @@ rm -rf "$state"
 sh "$helper" on pi "$cmdline"
 [ "$(cat "$cmdline")" = "$original splash plymouth.ignore-serial-consoles" ]
 [ "$(wc -l < "$cmdline")" = 1 ]
+# An upgrade that rewrites the command line: refresh adds the words again,
+# and turning it off still gives back the original line.
+printf '%s\n' "$original" > "$cmdline"
+grep -q 'switched back on' <<< "$(sh "$helper" refresh pi "$cmdline")"
+[ "$(cat "$cmdline")" = "$original splash plymouth.ignore-serial-consoles" ]
+[ -z "$(sh "$helper" refresh pi "$cmdline")" ]
+# An upgrade that moves the command line (as from /boot to /boot/firmware).
+moved=$(mktemp)
+printf '%s\n' "$original" > "$moved"
+rm -f "$cmdline"
+grep -q 'switched back on' <<< "$(sh "$helper" refresh pi "$moved")"
+[ "$(cat "$moved")" = "$original splash plymouth.ignore-serial-consoles" ]
+sh "$helper" off forget
+[ "$(cat "$moved")" = "$original" ]
+test ! -e "$state"
+rm -f "$moved"
+sh "$helper" on pi "$cmdline" 2>/dev/null && fail 'used a command line that is gone'
+test ! -e "$state"
+printf '%s\n' "$original" > "$cmdline"
+sh "$helper" on pi "$cmdline"
 sh "$helper" off forget
 [ "$(cat "$cmdline")" = "$original" ]
 test ! -e "$state"
