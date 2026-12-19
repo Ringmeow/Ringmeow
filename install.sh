@@ -410,6 +410,7 @@ health_diagnostics() {
     printf '%s: ' "$unit"
     systemctl is-active "$unit" || :
   done
+  nightly_report
   printf '\nPackage integrity (no output means no detected differences):\n'
   run_as_root dpkg -V "$name" || :
   printf '\nDisk space:\n'
@@ -1097,6 +1098,11 @@ refresh() {
       # A system upgrade can move the command line (for example from
       # /boot to /boot/firmware), so use the one this computer has now.
       file=${2:-$(cat "$state/cmdline-file" 2>/dev/null)}
+      if [ ! -f "$file" ]; then
+        for candidate in /boot/firmware/cmdline.txt /boot/cmdline.txt; do
+          if [ -f "$candidate" ]; then file=$candidate; break; fi
+        done
+      fi
       if [ -n "$file" ] && [ -f "$file" ] && [ "$(wc -l < "$file")" -le 1 ]; then
         line=$(head -n 1 "$file")
         added=
@@ -1221,6 +1227,151 @@ boot_logo_menu() {
     case "$confirm" in
       ''|y|Y|yes|YES) printf 'This can take a minute...\n'; boot_logo_turn_on ;;
     esac
+  fi
+}
+
+# Nightly check: a small script and timer, added by interactive setup, that
+# each night puts back the start-up logo if an update reset it and checks
+# that what setup switched on (firewall, Fail2Ban, automatic security updates,
+# the Ringmeow service) is still on. It never changes the firewall or any
+# other setting by itself; it reports in health diagnostics (main menu 5).
+# Uninstall removes all of it.
+nightly_lib=/usr/local/lib/ringmeow-setup
+nightly_dir=/var/lib/ringmeow-setup
+nightly_unit=ringmeow-nightly-check
+
+nightly_check_text() {
+  cat <<'RINGMEOW_NIGHTLY'
+#!/bin/sh
+# Ringmeow nightly check, run as root by ringmeow-nightly-check.timer.
+#   check   (default) repair the start-up logo, compare with what setup left
+#   record  note what is switched on now, as what setup left
+# Written by the Ringmeow setup script; uninstalling Ringmeow removes it.
+set -u
+umask 022
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH LC_ALL=C
+lib=/usr/local/lib/ringmeow-setup
+dir=/var/lib/ringmeow-setup
+firewall_state() {
+  command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | head -n 1 | grep -qx 'Status: active' && echo on || echo off
+}
+fail2ban_state() {
+  command -v fail2ban-client >/dev/null 2>&1 && fail2ban-client status ringmeow-dashboard >/dev/null 2>&1 && echo on || echo off
+}
+updates_state() {
+  dpkg-query -W -f='${db:Status-Status}' unattended-upgrades 2>/dev/null | grep -qx installed &&
+    apt-config dump 2>/dev/null | grep -Eq '^APT::Periodic::Unattended-Upgrade "([1-9]|always)' &&
+    systemctl is-enabled --quiet apt-daily-upgrade.timer 2>/dev/null && echo on || echo off
+}
+service_state() {
+  systemctl is-active --quiet ringmeow.service && echo on || echo off
+}
+items='firewall fail2ban updates service'
+write() {
+  mkdir -p "$dir" && cat > "$dir/$1.new" && mv -f "$dir/$1.new" "$dir/$1"
+}
+case "${1:-check}" in
+  record)
+    for item in $items; do printf '%s=%s\n' "$item" "$("${item}_state")"; done | write expected
+    exit 0
+    ;;
+  check) ;;
+  *) echo 'Usage: nightly-check [check|record]' >&2; exit 2 ;;
+esac
+problems=
+problem() { problems="$problems$1
+"; }
+logo=
+if [ -f /var/lib/ringmeow-boot-logo/on ] && [ -f "$lib/boot-logo" ]; then
+  if out=$(sh "$lib/boot-logo" refresh 2>&1 < /dev/null); then
+    logo=$(printf '%s' "$out" | tail -n 1)
+  else
+    problem "The start-up logo could not be put back: $(printf '%s' "$out" | tail -n 1)"
+  fi
+fi
+for item in $items; do
+  [ "$(sed -n "s/^$item=//p" "$dir/expected" 2>/dev/null)" = on ] || continue
+  [ "$("${item}_state")" = on ] && continue
+  case "$item" in
+    firewall) problem 'The firewall (UFW) is off; setup had turned it on. To turn it on again: run the setup script, main menu option 8.' ;;
+    fail2ban) problem 'Fail2Ban login protection is not running. To repair: run the setup script and choose 1 (Install, upgrade or repair).' ;;
+    updates) problem 'Automatic security updates are off. To turn them on again: run the setup script, main menu option 6.' ;;
+    service) problem 'The Ringmeow service is not running. Main menu option 5 (health diagnostics) shows more.' ;;
+  esac
+done
+{
+  printf 'checked=%s\n' "$(date -u +%Y-%m-%dT%H:%MZ)"
+  if [ -z "$problems" ]; then printf 'result=purrfect\n'; else printf 'result=attention\n'; fi
+  [ -z "$logo" ] || printf 'logo=%s\n' "$logo"
+  printf '%s' "$problems" | sed '/^$/d; s/^/problem=/'
+} | write nightly
+[ -z "$logo" ] || echo "$logo"
+if [ -z "$problems" ]; then
+  echo 'Everything is purrrrfect.'
+else
+  printf '%s' "$problems"
+fi
+RINGMEOW_NIGHTLY
+}
+
+nightly_supported() {
+  command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]
+}
+
+# Add or update the nightly check, then note what is switched on now.
+install_nightly_check() {
+  nightly_supported || return 0
+  { nightly_check_text; printf '%s\n' '#RINGMEOW-SPLIT#'; boot_logo_helper_text; } | run_as_root sh -c '
+    set -e
+    lib=$1 unit=$2
+    mkdir -p "$lib"
+    tmp=$(mktemp -d)
+    trap "rm -rf \"$tmp\"" EXIT
+    awk -v a="$tmp/nightly-check" -v b="$tmp/boot-logo" '"'"'$0 == "#RINGMEOW-SPLIT#" { out = b; next } { print > (out ? out : a) }'"'"'
+    chmod 0755 "$tmp/nightly-check"; chmod 0644 "$tmp/boot-logo"
+    mv -f "$tmp/nightly-check" "$lib/nightly-check"; mv -f "$tmp/boot-logo" "$lib/boot-logo"
+    printf "%s\n" "[Unit]" "Description=Ringmeow nightly check (start-up logo, firewall, Fail2Ban, updates)" "After=network-online.target" "" "[Service]" "Type=oneshot" "ExecStart=/bin/sh $lib/nightly-check" "Nice=10" "IOSchedulingClass=idle" > "/etc/systemd/system/$unit.service"
+    printf "%s\n" "[Unit]" "Description=Ringmeow nightly check, after the night-time updates" "" "[Timer]" "OnCalendar=*-*-* 05:15" "RandomizedDelaySec=30min" "Persistent=true" "" "[Install]" "WantedBy=timers.target" > "/etc/systemd/system/$unit.timer"
+    chmod 0644 "/etc/systemd/system/$unit.service" "/etc/systemd/system/$unit.timer"
+    systemctl daemon-reload
+    systemctl enable --now "$unit.timer" >/dev/null 2>&1
+    sh "$lib/nightly-check" record
+  ' sh "$nightly_lib" "$nightly_unit" || { printf 'Could not add the nightly check; Ringmeow works as normal without it.\n' >&2; return 0; }
+  printf '\nEvery night Ringmeow checks that everything is still purrrrfect: main menu option 5 shows the result.\n'
+}
+
+# After a menu change (updates, firewall, security), note the new state.
+nightly_record() {
+  run_as_root test -f "$nightly_lib/nightly-check" || return 0
+  run_as_root sh "$nightly_lib/nightly-check" record || :
+}
+
+remove_nightly_check() {
+  run_as_root sh -c '
+    unit=$1
+    if [ -f "/etc/systemd/system/$unit.timer" ] || [ -f "/etc/systemd/system/$unit.service" ]; then
+      systemctl disable --now "$unit.timer" >/dev/null 2>&1 || :
+      rm -f "/etc/systemd/system/$unit.timer" "/etc/systemd/system/$unit.service"
+      systemctl daemon-reload 2>/dev/null || :
+    fi
+    rm -rf -- "$2" "$3"
+  ' sh "$nightly_unit" "$nightly_lib" "$nightly_dir"
+}
+
+nightly_report() {
+  if run_as_root test -f "$nightly_dir/nightly"; then
+    report=$(run_as_root cat "$nightly_dir/nightly")
+    checked=$(printf '%s\n' "$report" | sed -n 's/^checked=//p')
+    if printf '%s\n' "$report" | grep -qx 'result=purrfect'; then
+      printf 'Nightly check (%s): everything is purrrrfect.\n' "$checked"
+    else
+      printf 'Nightly check (%s): needs your attention:\n' "$checked"
+      printf '%s\n' "$report" | sed -n 's/^problem=/  - /p'
+    fi
+    printf '%s\n' "$report" | sed -n 's/^logo=/  /p'
+  elif run_as_root test -f "/etc/systemd/system/$nightly_unit.timer"; then
+    printf 'Nightly check: it runs for the first time tonight.\n'
   fi
 }
 
@@ -2072,12 +2223,12 @@ while [ "$#" -eq 0 ]; do
       esac
       ;;
     5) health_diagnostics ;;
-    6) configure_os_updates ;;
+    6) configure_os_updates; nightly_record ;;
     7) network_review ;;
-    8) firewall_review ;;
+    8) firewall_review; nightly_record ;;
     9) change_hostname ;;
     10) change_linux_password ;;
-    11) antivirus_menu ;;
+    11) antivirus_menu; nightly_record ;;
     12) boot_logo_menu ;;
     0) printf '\nThank you for using Ringmeow. Goodbye!\n'; exit 0 ;;
     '') continue ;;
@@ -2360,6 +2511,7 @@ case "${1:-}" in
       printf '  - automatic security updates, but never automatic reboots, so calls are not cut off\n'
       printf '  - the name ringmeow, if this computer still has a factory name such as raspberrypi or debian\n'
       [ "$express_logo" = no ] || printf '  - the Ringmeow logo on the start-up screen\n'
+      printf '  - a nightly check that everything is still purrrrfect (main menu option 5 shows it)\n'
       printf '\nAnything already set up on this computer is kept. Antivirus is not included (main menu option 11).\n'
       printf 'You can change all of this later from the main menu. Choose n to answer each question yourself.\n'
       printf 'Use Express setup? (recommended) [Y/n] '
@@ -2414,7 +2566,7 @@ case "${1:-}" in
         printf 'Could not read the Dashboard address. Check the service with: sudo systemctl status %s\n' "$name"
         ;;
     esac
-    if [ -t 0 ]; then turn_on_firewall; fi
+    if [ -t 0 ]; then turn_on_firewall; install_nightly_check; fi
     if run_as_root test -s "/var/lib/$name/secrets/admin-password"; then
       printf 'For a new installation, read the initial admin password on the server with:\n'
       printf '  sudo cat /var/lib/%s/secrets/admin-password\n' "$name"
@@ -2452,6 +2604,9 @@ case "${1:-}" in
     esac
     if run_as_root test -d "$boot_logo_state"; then
       boot_logo_run off forget && printf 'The Ringmeow start-up logo was removed.\n'
+    fi
+    if run_as_root test -e "$nightly_dir" || run_as_root test -e "$nightly_lib" || run_as_root test -e "/etc/systemd/system/$nightly_unit.timer"; then
+      remove_nightly_check && printf 'The nightly check was removed.\n'
     fi
     if [ "$operation" = purge ]; then
       run_as_root rm -rf --one-file-system -- /var/lib/ringmeow

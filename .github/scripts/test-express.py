@@ -68,4 +68,77 @@ assert run("hostname").strip() == "ringmeow"
 assert os.path.exists("/var/lib/ringmeow-boot-logo/on")
 version = re.search(r"^setup_version=(\S+)$", open("install.sh").read(), re.M).group(1)
 assert open("/var/lib/ringmeow-setup/version").read().split()[0] == version
+
+# The nightly check is in place, and tonight everything would be purrrrfect.
+assert "Every night Ringmeow checks that everything is still purrrrfect" in out, out
+assert run("systemctl", "is-enabled", "ringmeow-nightly-check.timer").strip() == "enabled"
+expected = open("/var/lib/ringmeow-setup/expected").read()
+for item in ("firewall=on", "fail2ban=on", "updates=on", "service=on"):
+    assert item in expected, expected
+
+
+def nightly():
+    subprocess.run(["systemctl", "start", "ringmeow-nightly-check.service"], check=True)
+    return open("/var/lib/ringmeow-setup/nightly").read()
+
+
+report = nightly()
+assert "result=purrfect" in report, report
+
+# It notices a firewall that was turned off, and leaves it to the owner.
+run("ufw", "disable")
+report = nightly()
+assert "result=attention" in report and "The firewall (UFW) is off" in report, report
+assert run("ufw", "status").startswith("Status: inactive")
+
+
+def menu(*choices):
+    """Runs the main menu in a terminal with these answers; returns its output."""
+    master, slave = pty.openpty()
+    proc = subprocess.Popen(["sh", "install.sh"], stdin=slave, stdout=slave, stderr=slave, env=env)
+    os.close(slave)
+    text, pos = b"", 0
+    try:
+        for choice in choices:
+            deadline = time.monotonic() + 120
+            while b"Choose an option" not in text[pos:]:
+                assert select.select([master], [], [], max(0, deadline - time.monotonic()))[0], text.decode(errors="replace")
+                text += os.read(master, 65536)
+            pos = text.index(b"Choose an option", pos) + 1
+            os.write(master, choice)
+        proc.wait(timeout=120)
+        while select.select([master], [], [], 0.5)[0]:
+            try:
+                text += os.read(master, 65536)
+            except OSError:
+                break
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        os.close(master)
+    return text.decode(errors="replace")
+
+
+health = menu(b"5\n", b"0\n")
+assert "Nightly check (" in health and "needs your attention" in health and "firewall (UFW) is off" in health, health
+run("ufw", "--force", "enable")
+assert "result=purrfect" in nightly()
+assert "everything is purrrrfect" in menu(b"5\n", b"0\n")
+
+# A system upgrade that took away the start-up logo's boot setting: the
+# nightly check puts it back by itself.
+grub_cfg = "/etc/default/grub.d/ringmeow-boot-logo.cfg"
+os.remove(grub_cfg)
+run("update-grub")
+report = nightly()
+assert os.path.exists(grub_cfg) and "switched back on" in report and "result=purrfect" in report, report
+
+# Uninstall leaves nothing of setup's own behind.
+subprocess.run(["sh", "install.sh", "uninstall"], check=True, stdin=subprocess.DEVNULL)
+for path in ("/usr/local/lib/ringmeow-setup", "/var/lib/ringmeow-setup", "/var/lib/ringmeow-boot-logo",
+             "/etc/systemd/system/ringmeow-nightly-check.timer", "/etc/systemd/system/ringmeow-nightly-check.service",
+             "/usr/share/plymouth/themes/ringmeow", grub_cfg):
+    assert not os.path.exists(path), path
+assert run("systemctl", "is-enabled", "ringmeow-nightly-check.timer").strip() != "enabled"
+assert "ringmeow" not in run("systemctl", "list-timers", "--all")
 print("Express setup test passed.")
