@@ -19,6 +19,18 @@ grub_before=$(grep -c 'splash' /boot/grub/grub.cfg || true)
 [ "$(sh install.sh boot-logo status)" = off ]
 
 sh install.sh boot-logo on
+if [ "${EXPECT_ROLLBACK:-}" = 1 ]; then
+  # Where a step fails, everything must be put back as it was.
+  [ "$(sh install.sh boot-logo status)" = off ] || fail 'status after a failed start-up logo'
+  test ! -e "$grub_cfg" && test ! -e "$theme" && test ! -e "$state"
+  [ "$(grep -c 'splash' /boot/grub/grub.cfg || true)" = "$grub_before" ]
+  [ "$(cat /etc/plymouth/plymouthd.conf 2>/dev/null || echo NONE)" = "$conf_before" ]
+  if [ "$plymouth_before" != installed ] && dpkg-query -W -f='${db:Status-Status}' plymouth 2>/dev/null | grep -qx installed; then
+    fail 'plymouth was left installed after a failed start-up logo'
+  fi
+  echo 'Start-up logo failed safely and nothing was left behind.'
+  exit 0
+fi
 [ "$(sh install.sh boot-logo status)" = on ]
 grep -qx 'Theme=ringmeow' /etc/plymouth/plymouthd.conf
 for f in ringmeow.plymouth ringmeow.script logo.png prompt.png box.png bullet.png; do test -s "$theme/$f"; done
