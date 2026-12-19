@@ -1,0 +1,79 @@
+#!/bin/sh
+# Sends each published file to VirusTotal (about 70 antivirus engines) and
+# writes the result to the run summary. Report only: it never fails a
+# release, but anything flagged shows as a warning.
+# Usage: VT_API_KEY=... virustotal.sh FILE...
+set -eu
+api=https://www.virustotal.com/api/v3
+summary=${GITHUB_STEP_SUMMARY:-/dev/stdout}
+if [ -z "${VT_API_KEY:-}" ]; then
+  echo "::notice::No VT_API_KEY secret, so nothing was sent to VirusTotal."
+  exit 0
+fi
+# The key goes to curl in a private file, never on its command line, so it
+# can't show up in the process list. curl only talks HTTPS and never follows
+# redirects.
+umask 077
+header=$(mktemp)
+trap 'rm -f "$header"' EXIT
+printf 'x-apikey: %s\n' "$VT_API_KEY" > "$header"
+unset VT_API_KEY
+vt() { curl -sS --proto =https --retry 3 --max-time 300 -H "@$header" "$@"; }
+report_line() {
+  if [ "$flagged" -gt 0 ]; then
+    echo "::warning::VirusTotal: $name: $stats. Check for a false alarm: $report"
+  fi
+  printf '| %s | %s | [report](%s) |\n' "$name" "$stats" "$report" >> "$summary"
+}
+printf '### VirusTotal\n\n| File | Flagged | Report |\n|---|---|---|\n' >> "$summary"
+for file in "$@"; do
+  name=$(basename "$file")
+  sha=$(sha256sum "$file" | cut -d ' ' -f1)
+  report="https://www.virustotal.com/gui/file/$sha"
+  size=$(wc -c < "$file")
+  # A file VirusTotal already knows (say, on a re-run) isn't sent again.
+  known=$(vt "$api/files/$sha" | jq -c '.data.attributes.last_analysis_stats // empty' 2>/dev/null || :)
+  if [ -n "$known" ]; then
+    stats=$(printf '%s' "$known" | jq -r '"\(.malicious) malicious, \(.suspicious) suspicious, out of \(.malicious + .suspicious + .undetected + .harmless)"')
+    flagged=$(printf '%s' "$known" | jq -r '.malicious + .suspicious')
+    report_line
+    continue
+  fi
+  url="$api/files"
+  if [ "$size" -gt 33554432 ]; then
+    url=$(vt "$api/files/upload_url" | jq -r '.data // empty' 2>/dev/null || :)
+    # Large files go to an upload address VirusTotal hands out. The key and
+    # the file are only sent there if it is on www.virustotal.com.
+    case "$url" in
+      https://www.virustotal.com/*) ;;
+      *) url= ;;
+    esac
+  fi
+  id=
+  if [ -n "$url" ]; then
+    id=$(vt -F "file=@$file" "$url" | jq -r '.data.id // empty' 2>/dev/null || :)
+  fi
+  if [ -z "$id" ]; then
+    echo "::warning::$name could not be sent to VirusTotal."
+    printf '| %s | not sent | |\n' "$name" >> "$summary"
+    continue
+  fi
+  # The free API allows 4 requests a minute: check every 20 seconds, for up
+  # to 20 minutes.
+  stats=
+  for _ in $(seq 1 60); do
+    sleep 20
+    result=$(vt "$api/analyses/$id" 2>/dev/null || :)
+    if [ "$(printf '%s' "$result" | jq -r '.data.attributes.status // empty')" = completed ]; then
+      stats=$(printf '%s' "$result" | jq -r '.data.attributes.stats | "\(.malicious) malicious, \(.suspicious) suspicious, out of \(.malicious + .suspicious + .undetected + .harmless)"')
+      flagged=$(printf '%s' "$result" | jq -r '.data.attributes.stats | .malicious + .suspicious')
+      break
+    fi
+  done
+  if [ -z "$stats" ]; then
+    echo "::warning::VirusTotal had not finished with $name after 20 minutes: $report"
+    printf '| %s | still scanning | [report](%s) |\n' "$name" "$report" >> "$summary"
+    continue
+  fi
+  report_line
+done

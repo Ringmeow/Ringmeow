@@ -61,5 +61,12 @@ func outgoingNumber(user, region string) (string, bool) {
 	if region != "ZZ" && int(number.GetCountryCode()) != phonenumbers.GetCountryCodeForRegion(region) {
 		return "", false
 	}
-	return phonenumbers.Format(number, phonenumbers.E164), true
+	// E.164 numbers have at most 15 digits. The phone number library accepts
+	// a few longer national numbers (found by FuzzOutgoingNumber), which
+	// cannot be dialled internationally.
+	formatted := phonenumbers.Format(number, phonenumbers.E164)
+	if len(formatted) > 16 {
+		return "", false
+	}
+	return formatted, true
 }

@@ -13,7 +13,12 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 )
+
+// maxInvalidListCopy is the largest invalid caller list file Ringmeow keeps a
+// copy of before replacing it.
+const maxInvalidListCopy = 1 << 20
 
 type caller struct {
 	Important bool   `json:"important,omitempty"`
@@ -26,7 +31,9 @@ var callerName = regexp.MustCompile(`^[\p{L}\p{M}\p{N} ._'’‐-]{1,40}$`)
 var phoneNumber = regexp.MustCompile(`^[1-9][0-9]{2,14}$`)
 
 func loadAllowList(path string) (map[string]caller, error) {
-	file, err := os.Open(path)
+	// O_NONBLOCK: opening a pipe or device left in place of the list must not
+	// hang Ringmeow. Only an ordinary file is read.
+	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if os.IsNotExist(err) {
 		return map[string]caller{}, nil
 	}
@@ -34,6 +41,11 @@ func loadAllowList(path string) (map[string]caller, error) {
 		return nil, err
 	}
 	defer file.Close()
+	if info, err := file.Stat(); err != nil {
+		return nil, err
+	} else if !info.Mode().IsRegular() {
+		return nil, errors.New("not an ordinary file")
+	}
 	decoder := json.NewDecoder(io.LimitReader(file, 65537))
 	decoder.DisallowUnknownFields()
 	var configured []caller
@@ -259,9 +271,15 @@ func (l *allowedCallers) change(key string, replacement *caller) error {
 	if err != nil {
 		return err
 	}
-	_, statErr := os.Lstat(l.legacy)
+	info, statErr := os.Lstat(l.legacy)
 	invalidFile := l.invalid && l.legacy != "" && statErr == nil
+	backupName := ""
 	if invalidFile {
+		// Only an ordinary file is copied: a pipe or device could block or
+		// never end.
+		if !info.Mode().IsRegular() {
+			return errors.New("The old caller list is not an ordinary file. Remove it from Ringmeow's data folder and save again.")
+		}
 		old, readErr := os.Open(l.legacy)
 		if readErr != nil {
 			return errors.New("Cannot preserve the old caller list. Check storage permissions.")
@@ -271,14 +289,26 @@ func (l *allowedCallers) change(key string, replacement *caller) error {
 		if createErr != nil {
 			return errors.New("Could not back up the old caller list.")
 		}
-		_, copyErr := io.Copy(backup, old)
+		// A caller list is small; a copy is never more than 1 MiB, so an
+		// oversized file cannot fill the storage.
+		copied, copyErr := io.Copy(backup, io.LimitReader(old, maxInvalidListCopy+1))
 		closeErr := backup.Close()
+		if copyErr == nil && copied > maxInvalidListCopy {
+			_ = os.Remove(backup.Name())
+			return errors.New("The old caller list file is too large to keep a copy of. Remove it from Ringmeow's data folder and save again.")
+		}
 		if copyErr != nil || closeErr != nil {
 			_ = os.Remove(backup.Name())
 			return errors.New("Could not back up the old caller list.")
 		}
+		backupName = backup.Name()
 	}
 	if err = l.store(context.Background(), uniqueCallers(index)); err != nil {
+		// The old file stays in place, so its copy isn't needed; removing
+		// it stops repeated tries from leaving a copy each time.
+		if backupName != "" {
+			_ = os.Remove(backupName)
+		}
 		return errors.New("Could not save the caller list.")
 	}
 	if invalidFile {

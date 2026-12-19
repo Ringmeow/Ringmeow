@@ -7,7 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 func TestSessionDatabaseURIPath(t *testing.T) {
@@ -236,6 +238,99 @@ func TestInvalidCallerFileBlocksUntilCorrected(t *testing.T) {
 	}
 }
 
+// ChatGPT, 2026-12-19 review: the copy of an invalid caller list is
+// bounded, so a huge file cannot fill the storage when it is set aside.
+func TestOversizedInvalidCallerFileIsNotCopied(t *testing.T) {
+	root := t.TempDir()
+	db, err := openSessionDB(filepath.Join(root, "session.db"), strings.Repeat("1234", 16))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	allowFile := filepath.Join(root, "allowlist.json")
+	if err := os.WriteFile(allowFile, []byte(strings.Repeat("x", maxInvalidListCopy+1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lists, err := openCallerLists(t.Context(), db, root)
+	if err != nil || !lists.invalidFile() {
+		t.Fatalf("oversized file was accepted: %v", err)
+	}
+	err = lists.change("", &caller{Phone: "+447700900100"})
+	if err == nil || !strings.Contains(err.Error(), "too large") {
+		t.Fatalf("oversized invalid file: %v", err)
+	}
+	if kept, _ := filepath.Glob(allowFile + "-invalid-*"); len(kept) != 0 {
+		t.Fatal("a partial copy of the oversized file was left behind")
+	}
+	if _, err := os.Stat(allowFile); err != nil {
+		t.Fatal("the oversized file was removed without a copy")
+	}
+	if !lists.invalidFile() {
+		t.Fatal("list marked valid although nothing was saved")
+	}
+}
+
+// ChatGPT, 1.0.17 review: a file of exactly the limit is still kept, and a
+// pipe or other special file is refused rather than read.
+func TestInvalidCallerFileLimitAndSpecialFiles(t *testing.T) {
+	root := t.TempDir()
+	db, err := openSessionDB(filepath.Join(root, "session.db"), strings.Repeat("1234", 16))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	allowFile := filepath.Join(root, "allowlist.json")
+	if err := os.WriteFile(allowFile, []byte(strings.Repeat("x", maxInvalidListCopy)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lists, err := openCallerLists(t.Context(), db, root)
+	if err != nil || !lists.invalidFile() {
+		t.Fatalf("invalid file was accepted: %v", err)
+	}
+	if err := lists.change("", &caller{Phone: "+447700900100"}); err != nil {
+		t.Fatalf("a file of exactly the limit: %v", err)
+	}
+	kept, _ := filepath.Glob(allowFile + "-invalid-*")
+	if len(kept) != 1 {
+		t.Fatal("the file at the limit was not kept")
+	}
+	if info, err := os.Stat(kept[0]); err != nil || info.Size() != maxInvalidListCopy {
+		t.Fatalf("the kept copy is incomplete: %v", err)
+	}
+
+	other := t.TempDir()
+	db2, err := openSessionDB(filepath.Join(other, "session.db"), strings.Repeat("1234", 16))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db2.Close()
+	if err := os.WriteFile(filepath.Join(other, "allowlist.json"), []byte("not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	special, err := openCallerLists(t.Context(), db2, other)
+	if err != nil || !special.invalidFile() {
+		t.Fatalf("invalid file was accepted: %v", err)
+	}
+	// Swap the file for a pipe after it was read: saving must not block on it.
+	pipe := filepath.Join(other, "allowlist.json")
+	if err := os.Remove(pipe); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(pipe, 0o600); err != nil {
+		t.Skipf("no pipes here: %v", err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- special.change("", &caller{Phone: "+447700900100"}) }()
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), "not an ordinary file") {
+			t.Fatalf("a pipe in place of the caller list: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("saving blocked on a pipe")
+	}
+}
+
 // Codex, 1.0.4 review: a dangling symlink must not save an empty list.
 func TestBrokenCallerFileLinkDoesNotSaveAnEmptyList(t *testing.T) {
 	root := t.TempDir()
@@ -296,5 +391,28 @@ func TestRestoreFinishesBesideAnUndeletableCallerFile(t *testing.T) {
 	lists, err := openCallerLists(t.Context(), db, root)
 	if err != nil || len(lists.blocked.entries) != 2 || !lists.blocked.fileIgnored() {
 		t.Fatalf("restored lists: %v", err)
+	}
+}
+
+// Codex, 1.0.17 re-review: a pipe left where a caller list is read at start
+// (or when a pending list is loaded) is refused straight away instead of
+// hanging Ringmeow.
+func TestCallerListPipeDoesNotHang(t *testing.T) {
+	pipe := filepath.Join(t.TempDir(), "allowed.json")
+	if err := syscall.Mkfifo(pipe, 0o600); err != nil {
+		t.Skip("no FIFOs here:", err)
+	}
+	done := make(chan error, 2)
+	go func() { _, err := loadAllowList(pipe); done <- err }()
+	go func() { _, err := loadCallerFile(pipe); done <- err }()
+	for range 2 {
+		select {
+		case err := <-done:
+			if err == nil || !strings.Contains(err.Error(), "not an ordinary file") {
+				t.Fatalf("pipe read as a caller list: %v", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("reading a pipe as a caller list hung")
+		}
 	}
 }

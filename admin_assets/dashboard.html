@@ -150,7 +150,7 @@
       <section class="panel overview-panel overview-quick"><div class="section-head"><div><h2>What would you like to do?</h2><p class="detail">Go straight to the settings you need.</p></div><a class="setup-guide-link" href="https://github.com/Ringmeow/Ringmeow/blob/main/docs/SETUP.md#6-configure-a-desk-phone-or-softphone" target="_blank" rel="noopener noreferrer">SIP device setup guide ↗</a></div><div class="overview-quick-grid">
         <a href="#add-caller"><span aria-hidden="true" class="quick-icon">＋</span><span><strong>Add a caller</strong><small>Allow someone to ring</small></span><b aria-hidden="true">›</b></a>
         <a href="#pairing"><span aria-hidden="true" class="quick-icon">◉</span><span><strong>Link WhatsApp</strong><small>Manage your accounts</small></span><b aria-hidden="true">›</b></a>
-        {{if .SIPAddress}}<a href="#sip-setup"><span aria-hidden="true" class="quick-icon">☎</span><span><strong>Set up a phone</strong><small>Desk phone, FRITZ!Box, PBX or app</small></span><b aria-hidden="true">›</b></a>{{end}}
+        {{if .SIPAddress}}<a href="#sip-setup"><span aria-hidden="true" class="quick-icon">☎</span><span><strong>Set up a phone</strong><small>Home phone, FRITZ!Box, PBX or app</small></span><b aria-hidden="true">›</b></a>{{end}}
         <a href="#outgoing"><span aria-hidden="true" class="quick-icon">↗</span><span><strong>Outgoing calls</strong><small>Call WhatsApp from SIP</small></span><b aria-hidden="true">›</b></a>
         {{if .CanBackup}}<a href="#updates"><span aria-hidden="true" class="quick-icon">↻</span><span><strong>Software updates</strong><small>Check for a new version</small></span><b aria-hidden="true">›</b></a>
         <a href="#backup"><span aria-hidden="true" class="quick-icon">▤</span><span><strong>Backup &amp; restore</strong><small>Keep your settings safe</small></span><b aria-hidden="true">›</b></a>{{end}}
@@ -425,7 +425,7 @@
       {{end}}
     </section>
     {{if .SIPAddress}}
-    <details class="panel settings-view" id="sip-setup" data-dashboard-view="sip-setup" data-title="Phones" data-description="Connect a desk phone, FRITZ!Box, PBX or phone app (SIP).">
+    <details class="panel settings-view" id="sip-setup" data-dashboard-view="sip-setup" data-title="Phones" data-description="Connect a home phone, FRITZ!Box, PBX or phone app (SIP).">
       <summary class="password-summary"><h2>Phones</h2></summary>
       {{if .StaleSIPLogins}}<p class="notice" role="alert"><strong>Enter your SIP passwords again.</strong> This version stores SIP passwords in a new way, so phones that log in as{{range $i, $u := .StaleSIPLogins}}{{if $i}},{{end}} <strong>{{$u}}</strong>{{end}} cannot log in until you enter the same password again: the shared line under <a href="#passwords">Passwords → SIP credentials</a>, a WhatsApp account's own login under its <strong>SIP settings</strong>. Your phones keep the same password.</p>{{end}}
       {{if .CanScheduleUpdates}}
@@ -522,7 +522,7 @@
           <li>Enter the <strong>Server</strong> as the registrar, and the <strong>Port</strong> if asked. Leave proxy and STUN empty.</li>
           <li>Save, then under <strong>Telephony → Telephony Devices</strong> choose which handsets ring for this number.</li>
         </ol></details>
-        <details><summary>Yealink and other desk phones</summary><ol>
+        <details><summary>Yealink and other home phones</summary><ol>
           <li>Open the phone's web page and go to <strong>Account → Register</strong>.</li>
           <li>Turn the line on. Enter the username as register name and user name, the SIP password, the <strong>Server</strong> and <strong>Port</strong>.</li>
           <li>Choose the transport shown in Phone settings. Under <strong>Codec</strong>, allow PCMA and PCMU.</li>

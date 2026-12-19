@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -25,6 +26,17 @@ type sipNetworkState struct {
 
 	mu      sync.Mutex
 	runtime func(peer netip.Addr, extra []netip.Addr, network netip.Prefix) error
+
+	// closeRetrying is set while one worker keeps trying to close the home
+	// network after a failure; a second failure never starts another.
+	closeRetrying atomic.Bool
+	// closeAgain records a failed close that arrived while that worker was
+	// already running, so a worker that is just finishing checks once more.
+	closeAgain atomic.Bool
+	// retryWorkers counts running retry workers (never more than one).
+	retryWorkers atomic.Int32
+	// retryFirst is the first wait before retrying (30 seconds; shorter in tests).
+	retryFirst time.Duration
 }
 
 func (s *sipNetworkState) setRuntime(update func(peer netip.Addr, extra []netip.Addr, network netip.Prefix) error) {
@@ -70,24 +82,54 @@ func (s *sipNetworkState) addPhoneChanged(open bool) {
 	if open {
 		return
 	}
-	// The home network must not stay open: keep trying to close it.
-	go func() {
-		for attempt := 0; attempt < 20; attempt++ {
-			select {
-			case <-s.ctx.Done():
-				return
-			case <-time.After(30 * time.Second):
-			}
-			if _, _, open := s.access.learning(time.Now()); open {
-				return // Add a phone opened again; its close retries.
-			}
-			if err := s.refresh(); err == nil {
-				log.Print("SIP firewall closed to the home network again.")
-				return
-			}
+	// The home network must not stay open: keep trying to close it until it
+	// works or Ringmeow stops, waiting 30 seconds at first and at most five
+	// minutes between tries.
+	s.closeAgain.Store(true)
+	if !s.closeRetrying.CompareAndSwap(false, true) {
+		return // already retrying; that worker reads the current state each time
+	}
+	go s.retryClose()
+}
+
+// retryClose is the one worker that keeps trying to close the home network.
+func (s *sipNetworkState) retryClose() {
+	s.retryWorkers.Add(1)
+	wait := 30 * time.Second
+	if s.retryFirst > 0 {
+		wait = s.retryFirst
+	}
+	for attempt := 1; ; attempt++ {
+		select {
+		case <-s.ctx.Done():
+			s.retryWorkers.Add(-1)
+			s.closeRetrying.Store(false)
+			return
+		case <-time.After(wait):
 		}
-		log.Print("Could not close the SIP firewall to the home network. Restart Ringmeow.")
-	}()
+		s.closeAgain.Store(false) // this try covers every failure so far
+		done := false
+		if _, _, open := s.access.learning(time.Now()); open {
+			done = true // Add a phone opened again; its close retries.
+		} else if err := s.refresh(); err == nil {
+			log.Print("SIP firewall closed to the home network again.")
+			done = true
+		} else if attempt%10 == 0 {
+			log.Printf("Still trying to close the SIP firewall to the home network: %v. Restarting Ringmeow also closes it.", err)
+		}
+		if done {
+			s.retryWorkers.Add(-1)
+			s.closeRetrying.Store(false)
+			// A failure reported after this try, before the flag was cleared,
+			// could not start a worker of its own: carry on for it.
+			if !s.closeAgain.Load() || !s.closeRetrying.CompareAndSwap(false, true) {
+				return
+			}
+			s.retryWorkers.Add(1)
+			continue
+		}
+		wait = min(wait*2, 5*time.Minute)
+	}
 }
 
 // keep saves the address of a phone that Add a phone found, so it keeps
