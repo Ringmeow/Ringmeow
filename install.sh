@@ -922,10 +922,15 @@ turn_off() {
     fi
   fi
   rm -rf "$theme"
-  if [ -f "$state/installed-plymouth" ] &&
-     [ "$(apt-get -s remove plymouth 2>/dev/null | grep -c '^Remv ')" = 1 ]; then
-    apt-get remove -y plymouth >/dev/null 2>&1 || :
-  elif dpkg-query -W -f='${db:Status-Status}' plymouth 2>/dev/null | grep -qx installed; then
+  packages=$(cat "$state/packages" 2>/dev/null || :)
+  # Remove what was added only if nothing else would go with it.
+  # shellcheck disable=SC2086 # one word per package
+  if [ -n "$packages" ] &&
+     [ "$(apt-get -s remove $packages 2>/dev/null | grep -c '^Remv ')" = "$(printf '%s\n' $packages | wc -l)" ]; then
+    # shellcheck disable=SC2086
+    apt-get remove -y $packages >/dev/null 2>&1 || :
+  fi
+  if dpkg-query -W -f='${db:Status-Status}' plymouth 2>/dev/null | grep -qx installed; then
     rebuild || :
   fi
   rm -rf "$state"
@@ -943,11 +948,20 @@ turn_on() {
   if [ -f "$state/on" ]; then say 'The Ringmeow start-up logo is already on.'; return 0; fi
   rm -rf "$state"
   mkdir -p "$state" && printf '%s\n' "$method" > "$state/method" || exit 1
-  if ! dpkg-query -W -f='${db:Status-Status}' plymouth 2>/dev/null | grep -qx installed; then
-    : > "$state/installed-plymouth"
-    if ! apt-get install -y --no-install-recommends plymouth >/dev/null 2>&1; then
+  # Plymouth draws the start-up screen; its initramfs hook also needs the
+  # font settings. Only packages that were missing are installed and noted,
+  # so turning the logo off removes just those.
+  packages=
+  for package in plymouth fontconfig-config; do
+    dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null | grep -qx installed || packages="$packages $package"
+  done
+  if [ -n "$packages" ]; then
+    printf '%s\n' $packages > "$state/packages"
+    # shellcheck disable=SC2086 # one word per package
+    if ! apt-get install -y --no-install-recommends $packages >/dev/null 2>&1; then
       apt-get update >/dev/null 2>&1
-      apt-get install -y --no-install-recommends plymouth >/dev/null 2>&1 || fail 'Could not install Plymouth, the start-up screen program.'
+      # shellcheck disable=SC2086
+      apt-get install -y --no-install-recommends $packages >/dev/null 2>&1 || fail 'Could not install Plymouth, the start-up screen program.'
     fi
   fi
   script_support=
