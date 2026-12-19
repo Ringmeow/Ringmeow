@@ -38,7 +38,7 @@ for f in logo prompt box bullet; do file "$theme/$f.png" | grep -q 'PNG image da
 grep -q 'quiet splash' "$grub_cfg"
 grep -q 'splash' /boot/grub/grub.cfg
 [ "$(grep -c 'splash' /boot/grub/grub.cfg)" -gt "$grub_before" ]
-lsinitramfs "$(newest_initrd)" | grep -q 'plymouth/themes/ringmeow/logo.png'
+grep -q 'plymouth/themes/ringmeow/logo.png' <<<"$(lsinitramfs "$(newest_initrd)")"
 test -e "$state/on"
 # Turning it on twice changes nothing.
 out=$(sh install.sh boot-logo on)
@@ -50,7 +50,7 @@ sed -n '/^boot_logo_helper_text() {$/,/^RINGMEOW_BOOT_LOGO_HELPER$/p' install.sh
 printf 'old' > "$theme/logo.png"
 grep -q 'was updated' <<< "$(sh "$helper" refresh)"
 file "$theme/logo.png" | grep -q 'PNG image data'
-lsinitramfs "$(newest_initrd)" | grep -q 'plymouth/themes/ringmeow/logo.png'
+grep -q 'plymouth/themes/ringmeow/logo.png' <<<"$(lsinitramfs "$(newest_initrd)")"
 rm -f "$helper"
 
 sh install.sh boot-logo off
@@ -62,7 +62,7 @@ test ! -e "$theme"
 if [ "$plymouth_before" != installed ]; then
   if dpkg-query -W -f='${db:Status-Status}' plymouth 2>/dev/null | grep -qx installed; then fail 'plymouth was left installed'; fi
 fi
-if lsinitramfs "$(newest_initrd)" | grep -q 'plymouth/themes/ringmeow'; then fail 'theme left in initramfs'; fi
+if grep -q 'plymouth/themes/ringmeow' <<<"$(lsinitramfs "$(newest_initrd)")"; then fail 'theme left in initramfs'; fi
 
 # An existing plymouthd.conf keeps its other settings and comes back as it was.
 mkdir -p /etc/plymouth

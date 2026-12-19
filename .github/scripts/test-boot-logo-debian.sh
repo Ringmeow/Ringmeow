@@ -19,10 +19,12 @@ sed -n '/^boot_logo_helper_text() {$/,/^RINGMEOW_BOOT_LOGO_HELPER$/p' install.sh
 sh "$helper" on pi /boot/firmware/cmdline.txt
 grep -q ' quiet splash plymouth.ignore-serial-consoles$' /boot/firmware/cmdline.txt
 [ "$(plymouth-set-default-theme)" = ringmeow ]
-lsinitramfs "$initrd" | grep -q 'plymouth/themes/ringmeow/logo.png'
-lsinitramfs "$initrd" | grep -q 'plymouth/script.so'
+listing=$(lsinitramfs "$initrd")
+grep -q 'plymouth/themes/ringmeow/logo.png' <<<"$listing"
+grep -q 'plymouth/script.so' <<<"$listing"
 sh "$helper" off forget
 [ "$(cat /boot/firmware/cmdline.txt)" = 'console=tty1 root=PARTUUID=1234-02 rootwait' ]
 if dpkg-query -W -f='${db:Status-Status}' plymouth 2>/dev/null | grep -qx installed; then echo 'FAIL: plymouth left installed' >&2; exit 1; fi
-if lsinitramfs "$initrd" | grep -q 'plymouth/themes/ringmeow'; then echo 'FAIL: theme left in initramfs' >&2; exit 1; fi
+listing=$(lsinitramfs "$initrd")
+if grep -q 'plymouth/themes/ringmeow' <<<"$listing"; then echo 'FAIL: theme left in initramfs' >&2; exit 1; fi
 echo 'Debian start-up logo test passed.'
