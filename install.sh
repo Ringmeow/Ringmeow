@@ -43,8 +43,25 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+# The setup script's own version: shown in the menu, saved when setup
+# installs or repairs, and reported by health diagnostics.
+setup_version=2026.12.19
+setup_record=/var/lib/ringmeow-setup/version
+
+# Reads an answer into the variable named $1. Express setup answers by itself
+# with $2 (the recommended answer) and shows it, so the screen reads the same.
+express=no
+read_answer() {
+  if [ "$express" = yes ]; then
+    eval "$1=\$2"
+    printf '%s\n' "$2"
+    return 0
+  fi
+  IFS= read -r "$1"
+}
+
 usage() {
-  printf 'Usage: %s install [PACKAGE.deb] | uninstall [--backup FILE | --purge] | backup FILE | restore FILE [SIP_IP|--local-only] [--available-ports] | security-check | antivirus on|status|report|scan quick|full|schedule on|off|realtime on|off|update|quarantine ...|remove\n' "$0" >&2
+  printf 'Usage: %s install [PACKAGE.deb] | uninstall [--backup FILE | --purge] | backup FILE | restore FILE [SIP_IP|--local-only] [--available-ports] | security-check | boot-logo on|off|status | antivirus on|status|report|scan quick|full|schedule on|off|realtime on|off|update|quarantine ...|remove\n' "$0" >&2
   exit 2
 }
 
@@ -63,7 +80,7 @@ check_ufw() {
     printf 'Ringmeow manages rules for its Dashboard and approved SIP devices.\n'
     printf 'After Ringmeow is installed, you can turn UFW on with your SSH port kept open.\n\n'
     printf 'Install UFW now? (recommended) [Y/n] '
-    IFS= read -r choice || return 0
+    read_answer choice y || return 0
     case "$choice" in
       ''|y|Y|yes|YES)
         if ! run_as_root apt-get install -y -- ufw; then
@@ -120,7 +137,7 @@ turn_on_firewall() {
     printf 'SSH is not in use on this computer, so no SSH rule is needed.\n'
   fi
   printf 'Turn on the firewall now? (recommended) [Y/n] '
-  IFS= read -r choice || return 0
+  read_answer choice y || return 0
   case "$choice" in
     ''|y|Y|yes|YES) ;;
     *)
@@ -282,7 +299,7 @@ offer_os_maintenance() {
   fi
   [ -d /run/systemd/system ] || return 0
   printf '\nEnable automatic OS security updates and APT cleanup? [y/N] '
-  IFS= read -r choice || return 0
+  read_answer choice y || return 0
   case "$choice" in y|Y|yes|YES) ;; *) return 0 ;; esac
   if ! run_as_root apt-get install -y -- unattended-upgrades; then
     printf '%s\n' 'OS maintenance setup failed; Ringmeow remains installed.' >&2
@@ -296,7 +313,7 @@ offer_os_maintenance() {
   fi
   if reboot_supported; then
     printf '\nAllow automatic reboots at 04:00 local time when required by updates? Active calls may be interrupted. [y/N] '
-    IFS= read -r reboot_choice || reboot_choice=no
+    read_answer reboot_choice n || reboot_choice=no
     case "$reboot_choice" in y|Y|yes|YES) automatic_reboot=true ;; esac
   fi
   if ! run_as_root sh -c 'umask 022; set -C; cat > "$1"' sh /etc/apt/apt.conf.d/52ringmeow-os-maintenance <<MAINTENANCE
@@ -345,7 +362,7 @@ offer_fail2ban() {
 
   printf '\nFail2Ban blocks new TCP connections from an IP for 15 minutes after five failed Dashboard logins.\n'
   printf 'Enable this protection for direct Dashboard connections? [y/N] '
-  IFS= read -r choice || return 0
+  read_answer choice y || return 0
   case "$choice" in y|Y|yes|YES) ;; *) return 0 ;; esac
 
   if ! run_as_root apt-get install -y -- fail2ban python3-systemd nftables; then
@@ -383,6 +400,12 @@ health_diagnostics() {
   printf '\nRingmeow health diagnostics\n'
   name=ringmeow
   dpkg-query -W -f='${Package} ${Version} ${db:Status-Status}\n' "$name" 2>/dev/null || printf 'Package not installed.\n'
+  printf 'Setup assistant: this copy is version %s' "$setup_version"
+  if last=$(cat "$setup_record" 2>/dev/null) && [ -n "$last" ]; then
+    printf '; last install or repair used %s (at %s)\n' "${last%% *}" "${last#* }"
+  else
+    printf '\n'
+  fi
   for unit in "$name.service" apt-daily.timer apt-daily-upgrade.timer; do
     printf '%s: ' "$unit"
     systemctl is-active "$unit" || :
@@ -462,7 +485,7 @@ offer_default_hostname() {
   printf 'Ringmeow can rename it to %s, so on your home network it can be found as %s.local.\n' "$new_name" "$new_name"
   printf 'If you have more than one Ringmeow computer, give each its own name from main menu option 9.\n'
   printf 'Rename this computer to %s? (recommended) [Y/n] ' "$new_name"
-  IFS= read -r confirm || return 0
+  read_answer confirm y || return 0
   case "$confirm" in
     ''|y|Y|yes|YES) rename_computer ;;
     *) printf 'The name stays %s. You can change it later from main menu option 9.\n' "$current" ;;
@@ -586,6 +609,618 @@ rename_computer() {
     printf 'Open terminals show the new name after you log in again. The previous /etc/hosts was saved as /etc/hosts.ringmeow-before-rename.\n'
   else
     printf 'The computer name could not be changed.\n' >&2
+  fi
+}
+
+# Start-up logo: a Plymouth boot screen with the Ringmeow logo. Setup adds it
+# by itself on a Raspberry Pi or a Debian PC that starts with GRUB (never in
+# containers, WSL or on a Proxmox host). Main menu option 12 turns it off and
+# setup then leaves it off; uninstall takes it away. Turning it off puts back
+# everything it changed.
+boot_logo_state=/var/lib/ringmeow-boot-logo
+
+boot_logo_helper_text() {
+  cat <<'RINGMEOW_BOOT_LOGO_HELPER'
+#!/bin/sh
+# Ringmeow start-up logo: run as root by the Ringmeow setup script.
+#   on pi CMDLINE | on grub   add the logo
+#   refresh [pi CMDLINE|grub] put back what an upgrade took away, update the logo files
+#   off remember | off forget take it away and put back what was there before
+set -u
+umask 022
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH DEBIAN_FRONTEND=noninteractive
+state=/var/lib/ringmeow-boot-logo
+theme=/usr/share/plymouth/themes/ringmeow
+grub_cfg=/etc/default/grub.d/ringmeow-boot-logo.cfg
+conf=/etc/plymouth/plymouthd.conf
+words='quiet splash plymouth.ignore-serial-consoles'
+
+say() { printf '%s\n' "$*"; }
+
+# Rebuild the start-up files (initramfs) where this computer uses them.
+rebuild() {
+  command -v update-initramfs >/dev/null 2>&1 || return 0
+  case "$(cat "$state/method" 2>/dev/null)" in
+    pi) grep -qsE '^[[:space:]]*(auto_initramfs=1|initramfs[[:space:]])' /boot/firmware/config.txt /boot/config.txt || return 0 ;;
+  esac
+  if ! update-initramfs -u -k all > "$state/initramfs.log" 2>&1; then
+    tail -n 5 "$state/initramfs.log" >&2
+    return 1
+  fi
+}
+
+# Write a Raspberry Pi kernel command line safely: one line that still
+# names the root file system, written next to the old one and then moved.
+write_cmdline() {
+  case "$2" in *root=*) ;; *) return 1 ;; esac
+  printf '%s\n' "$2" > "$1.ringmeow-new" && sync && mv -f "$1.ringmeow-new" "$1" && sync
+}
+
+theme_files() {
+  theme=${1:-$theme}
+  mkdir -p "$theme"
+  cat > "$theme/ringmeow.plymouth" <<'RINGMEOW_PLYMOUTH'
+[Plymouth Theme]
+Name=Ringmeow
+Description=Ringmeow start-up logo
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/ringmeow
+ScriptFile=/usr/share/plymouth/themes/ringmeow/ringmeow.script
+RINGMEOW_PLYMOUTH
+  cat > "$theme/ringmeow.script" <<'RINGMEOW_SCRIPT'
+# Ringmeow start-up logo: the logo in the middle of a navy screen, and a
+# password box if the disk needs unlocking. Written by the Ringmeow setup
+# script; "Start-up logo" in its menu turns it off.
+Window.SetBackgroundTopColor(0.043, 0.184, 0.329);
+Window.SetBackgroundBottomColor(0.043, 0.184, 0.329);
+
+screen_width = Window.GetWidth();
+screen_height = Window.GetHeight();
+
+logo.image = Image("logo.png");
+if (logo.image.GetWidth() > screen_width * 0.8) {
+  scale = screen_width * 0.8 / logo.image.GetWidth();
+  logo.image = logo.image.Scale(Math.Int(logo.image.GetWidth() * scale), Math.Int(logo.image.GetHeight() * scale));
+}
+logo.sprite = Sprite(logo.image);
+logo.x = Window.GetX() + screen_width / 2 - logo.image.GetWidth() / 2;
+logo.y = Window.GetY() + screen_height / 2 - logo.image.GetHeight() / 2;
+logo.sprite.SetPosition(logo.x, logo.y, 1);
+
+prompt.image = Image("prompt.png");
+box.image = Image("box.png");
+bullet.image = Image("bullet.png");
+prompt.sprite = Sprite(prompt.image);
+box.sprite = Sprite(box.image);
+prompt.sprite.SetOpacity(0);
+box.sprite.SetOpacity(0);
+bullets = [];
+
+fun hide_password() {
+  prompt.sprite.SetOpacity(0);
+  box.sprite.SetOpacity(0);
+  for (i = 0; bullets[i]; i++)
+    bullets[i].SetOpacity(0);
+}
+
+fun show_password(prompt_text, count) {
+  top = logo.y + logo.image.GetHeight() + 40;
+  prompt.sprite.SetPosition(Window.GetX() + screen_width / 2 - prompt.image.GetWidth() / 2, top, 2);
+  box.x = Window.GetX() + screen_width / 2 - box.image.GetWidth() / 2;
+  box.y = top + prompt.image.GetHeight() + 12;
+  box.sprite.SetPosition(box.x, box.y, 2);
+  prompt.sprite.SetOpacity(1);
+  box.sprite.SetOpacity(1);
+  room = Math.Int((box.image.GetWidth() - 24) / (bullet.image.GetWidth() + 6));
+  for (i = 0; bullets[i]; i++)
+    bullets[i].SetOpacity(0);
+  for (i = 0; i < count && i < room; i++) {
+    if (!bullets[i])
+      bullets[i] = Sprite(bullet.image);
+    bullets[i].SetPosition(box.x + 12 + i * (bullet.image.GetWidth() + 6), box.y + box.image.GetHeight() / 2 - bullet.image.GetHeight() / 2, 3);
+    bullets[i].SetOpacity(1);
+  }
+}
+
+Plymouth.SetDisplayPasswordFunction(show_password);
+Plymouth.SetDisplayNormalFunction(hide_password);
+RINGMEOW_SCRIPT
+  base64 -d > "$theme/logo.png" <<'RINGMEOW_PNG'
+iVBORw0KGgoAAAANSUhEUgAAAjAAAACWCAMAAAD39UKHAAABj1BMVEVHcEz///8As6T///8As6Ud
+u6n///8ONFr///8As6QAtKUNNVsAtKUAtKX///8As6QAtKUAt6UAtKX///8AtKYAtKX///8AtKUA
+tKX///8As6X///////8As6T///////////////////////////////////8AtKQAsqP///8ONFr/
+//8FU2wBjY4ONFoNNFoDdH8ONFoLOl4FUGoDbnsOM1kCkI8OM1oONFoApp0Appz/tNwONFr///8B
+tKUI8NwMOV0LPV8JQWIApJsDc34DbnsIRWQHSGUBiYwNNlsAppwDaXgBjY4BkZACfIMCgogEZHYC
+eYIClJMBmZUCdoAEX3MChokBnZgFT2oHSmcEWnAEVm4BfoUGTGgFU2zq7vEBoJkAp50cP2Pz9vir
+usfX3+XDztcBo5sBgIYtTm+Fmq1hepNSb4pHZYHf5ut5kKQ8W3qTprfM1963xdAH5dQIv7prhZsk
+R2mfsL8JqasH0scQfoxNkp4jYXl+tLszboQPWnRmoawxgo8AGjdHcEwmfQAMAAAAhXRSTlMADkG/
+gAmPwIDAUlPd89Ki6BKwFxwoqDPQZGEixY/Nm0FzVOAxt+5wmvUw2FW/8adVj7y/vxNVcdnp+f//
+////////////////////////////////////////////////////////////////////////////
+//////////////////8AX3j0lwAAGqFJREFUeNrsnetPGtsWwBHBigUVFAUVxfpA25Mam5y0HxhE
+U23JvTl93Z62aVpueJ2AoIIianOT/umXee/X2mxHRqXdiy8yMwzI+rnee+vxQPL44fPn21vPHrgi
+W9vbzx8+9kj5VeTx9ou0+/J066FffteSlmsyI7/wwZY/t9K3Kw8kMoOMy3YufevyTEYzAyr+7afp
+O5EticxABi8v0nclOemXBpCXp+k7lOdSAQMmD++Ul3R6W6pgsHjJpe9YtmRRZpB4Sd+9SBsj4xdL
+vlzunLXf7Mo45hcpv7idH30729GkffmKd5nMlQZEHrjtbf7ZseTqzR7cKZD1mIGQbdfDk/YOKrCZ
+efGn1MYABDDu1+VwYHbO3mdl4CsdEkfe7xBytS+dksyoYTm4IonZuWQbmS2pkPsut9NB+vn2DQHN
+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
+bl/WpJAiBFQAAAAASUVORK5CYII=
+RINGMEOW_PNG
+  base64 -d > "$theme/prompt.png" <<'RINGMEOW_PNG'
+iVBORw0KGgoAAAANSUhEUgAAAT4AAAAmCAMAAABqFAdAAAAAY1BMVEVHcEz/////////////////
+////////////////////////////////////////////////////////////////////////////
+//////////////////////////////////80LMUcAAAAIHRSTlMAjr2EsvfOUDB0BllBE6CV++rY
+JvGlZODHDRxtfDlJq48cRYkAAAZvSURBVGje7VnZutsoDI7xjje8xPui93/KAQTYJE7OSTvtN51a
+N4ljIaQfreR2u+iiiy666KKLLrroop+kpCcfroj6vuYfQ9+v/4K0X0dF7+wPLuxUnFoVph9AYJhj
+8D9UKwWI+EcGkDy9+1zaryMC3gfw3SH4vuid+e+Brw0VRf8F+GgYjn8UfPU3Efk98J3SHwPfEIbZ
+LQvdFn8dQwLV7pl0ad1EO8cSLuIHp9Vrj8zS4Dpxk2yXna3xvGYnGVMKffK+dXLndrHhy8JjKpbK
+jonb7rhHSewmB4u4wm67Doo/iZ0Y364hMqVhSJVgZKLp5Br/r8NViHRduXp1p5S+hy8CSAuZCT0h
+I9F5MZcFsNzf3G4ekLQTj6Y+Hpi5wRkR35lD8S11GT4PNniZJ9fcH3Jf0qGsJj3AN1ZQLpay6x1V
+wlNZ1aIq0dUcn9ksbW3wqaTChzbJ4XN7xecETOqZIE8+6GMbhYiGfw/lmzL9Cr4Nuq0IAHrx6ARQ
+OpyEPjmIN8SHpkb4gpKRghhpR2a+MYEgz7k9WOczLjG451wZOxkMFQAptgo8C77FB7/PC6+CcIcv
+KqGrbWU9qLhKHLAMza1ILjQEGRIZ352/9gJWyJfQkOJOSqDC7lJlDJCutQFRcNjyuBV9fu8EvtJ4
+VvavSseAGsE24IvUTmchwCxOqK5QgCfO4nXu49wCHQKNPMkCmlA6iA/xcYkLvoCLCi86wFdAiT4e
+RQa+tIEgezhruAuVEh9BWGrt0OUgw4FhD5kJPQMgGAgr/1hwNxc66Sa3TgqIGPRiYcuwDRFWTCih
+ASL2Tkt41bhEqFEnN6Eluo1BhHYYwfLIMoRvelM6VHRwgSEqpnLkbLkfVwul8v2O8BG92Z77Qh+I
+HfgRBqIMjOYI7MDkpjNUhx8baK2nWG4zMRG1NToL4SlHGcKioxU3B9io1P8CPldXmM1CZOWJRi0q
+pXIeNPQdfOlRT+5kVNvMDssSU28dC77NClMB38Rge9gv0plBfLO6xUqe7KS974YO5h3Q9wQKlAFP
+KqHYQKQ3anrfCGNntyLQoPGTeZ/7lB45erVBhAd/oqK8khB71tk+wzdoSxwJR6VzhFFJ8d2M/AN8
+HFZ/aw8zjGOgspTV/g+YEoY56HzpC4K55l/JpOsuT91lkURGZCNcIuBpwlFgCnmtcU6VLkftMc5+
+Cu8rr94tsBBxDn4Kd6y83+n7KqlIf1x9iHkHUzim1mPljWWh67BuxwBWzOzKhrejebVoDcqg71VK
+wErc3CUGQy43Dya9duG7F3zfQCyfUQV9YOhtMTCVucBk7P5H4fMdQ8nn8HX76uUb8N2yua9EDzKi
+tBzD6S18tIKuzdB6lVFbEujuh6Pr9OJQNrVi5lqFPIBZpgrJCXzKCh7lPwlfiwXjmD0+gC9/jnQd
+svQseJU2BZOOLqQ5JiufBC+V3/bBpTxUniwuVTmUdc9TEcpblYGxQeCRzHiI9XPw+iZkix8K3lwj
+sjzO8ifw5S/hm00utGk1Ur3TK4NC5nQpzX261IhMRCeyrk2SGYUcC3ciAtWQqgIT+KFM7y4Unmmi
+9+YitqzotWURfAQf74zMtgH9Ar6d+RG+0T+/0OH9CkoZ2Sl82N6itBlzrqWsaieI7GASHSCFDV9q
+wafGBu5qvfTnFKpGebGnG5eNjxuWFbEWkcOrtjk9g681AbLocW2Ig/Ecvp35ET5hO5aB0SEP0VuI
+xiuw4SOOPNWlO+agvQ3b4Qs4Hy0w6momu+iBd20SviKXJo9EnEEdTNL/eYs9qyhUrZgo1ehDvDsV
+8kSiKGwreNfbCWEzY6/6vuAMvqw0M68rp55NGPoCvp35CT7KJ6HOKzwxR1lrNl4r74T5sQWfYPMK
+Xq/lgKilcaw9asEX+4zcSw2rGCtzjw8IWDr4JFMSOcMl0ttYkN95OQp0q62kCs12OHwpzwxtxoNL
+YD2fQT3yEXy3Mee+jbGQVjiABy49h29nfoKP247TuN+39ppZ/F6u9pVBjt0b2xbLDO7ehFqZZhUn
+1qiiPOItRT4gfBOeJvRCYqZ6p6YYd1l6kDCh/nRlYDar5XqPkpMO6tu38Yk7LfQHF4vrrvbkTo+G
+bvIkc0hnZ16H99qIs6aJG+6r19hts+NdmLPfmWWh68RfaW9dWNlUz1P0f/o/KrIGmIsu+C74Lvj+
+Dhodp75QuOiiiy76jfQPC9y/6CkXj6EAAAAASUVORK5CYII=
+RINGMEOW_PNG
+  base64 -d > "$theme/box.png" <<'RINGMEOW_PNG'
+iVBORw0KGgoAAAANSUhEUgAAAWgAAAAuCAMAAAAyTXMiAAAASFBMVEVHcEwA9uAH8NwG8d0H8NwH
+8t0H8NwH8NwH8dwF890H8NwI8NwGHTYI8NwFQlIH69gFYWwFMUUG0cQHx7wGjY8GgYQFJDsGe4AV
+44sjAAAADHRSTlMAErla2kWu9Gwih8LISc+bAAABMUlEQVR42u3bu7LCMAyEYce5hyMwucD7v+mR
+CDDQZ6n+rZL2G4/sYpXSnmromt7Ioembrq7SZ6oJZBX29EHdwqykbl/OQ/wua7n+kUNzLesStsPu
+XPvn5Q6LJtvFeetwHv1jPiOiynl24NGhOz/POCul/Ux3/uBwb+aGNHcnruImXLDQZon78GRWoNCm
+mJ2SP6GZ0Oop7Y/p5PPjBoX4Pf2ERkIdRwYaaKAJ0EADDTTQQBOggQYaaKCBJkADDTTQQANNgAYa
+aCB+Ad2bUdcV51E3aGgqyVPMmiiTblBos0WddDCbqSpJc5uj5Bg99BUMZda9iZ4pomsTRfTMaoXe
+2QdHP76XhbgQVRfhe1mI9Tfd+/l7/Y2Fzl8tdPqcznioksevbfB2yizdH790n6fXcf4Hhw4MomE/
+H7MAAAAASUVORK5CYII=
+RINGMEOW_PNG
+  base64 -d > "$theme/bullet.png" <<'RINGMEOW_PNG'
+iVBORw0KGgoAAAANSUhEUgAAAA4AAAAOBAMAAADtZjDiAAAAKlBMVEVHcEz/////////////////
+//////////////////////////////////+LBpLMAAAADXRSTlMA6+RIuRCBUIggqHARxx3nMgAA
+AE1JREFUCNdjYGBNEXQLYGBgMLp7964yAwPzXRAwYDgEpnUY9oLp2wxrwfQtBl0wfYlBFkxfZPAF
+01cYesH0DYaJYFqSgR1MF8DNhdoDAFc9PPeb/d30AAAAAElFTkSuQmCC
+RINGMEOW_PNG
+  chmod 0644 "$theme"/*
+}
+
+# Install whichever of Plymouth and its font settings are missing, and note
+# them, so turning the logo off removes just what was added.
+install_missing() {
+  missing=
+  for package in plymouth fontconfig; do
+    dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null | grep -qx installed && continue
+    missing="$missing $package"
+    grep -qsx "$package" "$state/packages" || printf '%s\n' "$package" >> "$state/packages"
+  done
+  [ -n "$missing" ] || return 0
+  # shellcheck disable=SC2086
+  if ! apt-get install -y --no-install-recommends $missing >/dev/null 2>&1; then
+    apt-get update >/dev/null 2>&1
+    # shellcheck disable=SC2086
+    apt-get install -y --no-install-recommends $missing >/dev/null 2>&1 || return 1
+  fi
+}
+# Write plymouthd.conf from FILE with Theme=ringmeow in its [Daemon] part.
+choose_theme_in() {
+  awk 'BEGIN { done = 0 }
+    /^\[/ { if (daemon && !done) { print "Theme=ringmeow"; done = 1 } daemon = ($0 == "[Daemon]") }
+    daemon && /^[[:space:]]*Theme[[:space:]]*=/ { if (!done) { print "Theme=ringmeow"; done = 1 } next }
+    { print }
+    END { if (!done) { if (!daemon) print "[Daemon]"; print "Theme=ringmeow" } }' "$1" > "$conf.ringmeow-new" &&
+    mv -f "$conf.ringmeow-new" "$conf"
+}
+theme_chosen() {
+  [ -f "$conf" ] && awk '/^\[/ { daemon = ($0 == "[Daemon]") }
+    daemon && /^[[:space:]]*Theme[[:space:]]*=/ { sub(/^[^=]*=[[:space:]]*/, ""); sub(/[[:space:]]*$/, ""); theme = $0 }
+    END { exit !(theme == "ringmeow") }' "$conf"
+}
+# Ubuntu chooses the start-up theme with update-alternatives instead.
+uses_alternative() {
+  grep -qs 'default.plymouth' /usr/share/initramfs-tools/hooks/plymouth && command -v update-alternatives >/dev/null 2>&1
+}
+choose_alternative() {
+  update-alternatives --install /usr/share/plymouth/themes/default.plymouth default.plymouth "$theme/ringmeow.plymouth" 300 >/dev/null 2>&1 &&
+    update-alternatives --set default.plymouth "$theme/ringmeow.plymouth" >/dev/null 2>&1
+}
+write_grub_cfg() {
+  mkdir -p "${grub_cfg%/*}" &&
+    printf '# Ringmeow start-up logo (turn it off from the Ringmeow setup menu)\nGRUB_CMDLINE_LINUX_DEFAULT="$GRUB_CMDLINE_LINUX_DEFAULT quiet splash"\n' > "$grub_cfg"
+}
+turn_off() {
+  method=$(cat "$state/method" 2>/dev/null || :)
+  if [ "$method" = pi ] && [ -f "$state/cmdline-file" ] && [ -f "$state/added-words" ]; then
+    file=$(cat "$state/cmdline-file")
+    if [ -f "$file" ]; then
+      line=$(head -n 1 "$file")
+      for word in $(cat "$state/added-words"); do
+        line=$(printf ' %s \n' "$line" | sed "s/ $word / /" | sed 's/^ *//;s/ *$//')
+      done
+      write_cmdline "$file" "$line" || say "Could not restore $file; the copy from before is in $state/cmdline.txt." >&2
+    fi
+  fi
+  if [ -f "$grub_cfg" ]; then
+    rm -f "$grub_cfg"
+    update-grub >/dev/null 2>&1 || say 'Could not update GRUB; run sudo update-grub.' >&2
+  fi
+  if [ -f "$state/plymouthd.conf" ]; then
+    cp -p "$state/plymouthd.conf" "$conf"
+  elif [ -f "$state/on" ] || [ -f "$state/conf-created" ]; then
+    rm -f "$conf"
+  fi
+  if [ -f "$state/alternative" ]; then
+    update-alternatives --remove default.plymouth "$theme/ringmeow.plymouth" >/dev/null 2>&1 || :
+    before=$(cat "$state/alternative-before" 2>/dev/null || :)
+    if [ -n "$before" ] && [ -f "$before" ]; then
+      update-alternatives --set default.plymouth "$before" >/dev/null 2>&1 || :
+    fi
+  fi
+  rm -rf "$theme"
+  packages=$(cat "$state/packages" 2>/dev/null || :)
+  # Remove what was added only if nothing else would go with it.
+  # shellcheck disable=SC2086 # one word per package
+  if [ -n "$packages" ] &&
+     [ "$(apt-get -s remove $packages 2>/dev/null | grep -c '^Remv ')" = "$(printf '%s\n' $packages | wc -l)" ]; then
+    # shellcheck disable=SC2086
+    apt-get remove -y $packages >/dev/null 2>&1 || :
+  fi
+  if dpkg-query -W -f='${db:Status-Status}' plymouth 2>/dev/null | grep -qx installed; then
+    rebuild || :
+  fi
+  rm -rf "$state"
+}
+
+fail() {
+  say "$*" >&2
+  turn_off
+  say 'The start-up logo was not added, and nothing was changed.' >&2
+  exit 1
+}
+
+turn_on() {
+  method=$1
+  if [ -f "$state/on" ]; then say 'The Ringmeow start-up logo is already on.'; return 0; fi
+  rm -rf "$state"
+  mkdir -p "$state" && printf '%s\n' "$method" > "$state/method" || exit 1
+  # Plymouth draws the start-up screen; its initramfs hook also needs the
+  # font settings. Only packages that were missing are installed and noted,
+  # so turning the logo off removes just those.
+  install_missing || fail 'Could not install Plymouth, the start-up screen program.'
+  script_support=
+  for plugin in /usr/lib/*/plymouth/script.so /usr/lib/plymouth/script.so; do
+    [ -e "$plugin" ] && script_support=yes
+  done
+  [ -n "$script_support" ] || fail 'This Plymouth has no script support.'
+  theme_files || fail 'Could not write the logo files.'
+  if [ -f "$conf" ]; then
+    cp -p "$conf" "$state/plymouthd.conf" || fail "Could not back up $conf."
+    choose_theme_in "$state/plymouthd.conf" || fail "Could not update $conf."
+  else
+    mkdir -p "${conf%/*}" && : > "$state/conf-created" && printf '[Daemon]\nTheme=ringmeow\n' > "$conf" || fail "Could not write $conf."
+  fi
+  # Ubuntu chooses the start-up theme with update-alternatives instead.
+  if uses_alternative; then
+    update-alternatives --query default.plymouth 2>/dev/null | sed -n 's/^Value: //p' > "$state/alternative-before"
+    : > "$state/alternative"
+    choose_alternative || fail 'Could not choose the Ringmeow start-up theme.'
+  fi
+  case "$method" in
+    pi)
+      file=$2
+      [ "$(wc -l < "$file")" -le 1 ] || fail "$file has more than one line; leaving it alone."
+      line=$(head -n 1 "$file")
+      case "$line" in *root=*) ;; *) fail "$file does not look like a kernel command line; leaving it alone." ;; esac
+      cp -p "$file" "$state/cmdline.txt" && printf '%s\n' "$file" > "$state/cmdline-file" || fail "Could not back up $file."
+      added=
+      for word in $words; do
+        case " $line " in *" $word "*) ;; *) line="$line $word"; added="$added $word" ;; esac
+      done
+      printf '%s\n' "$added" > "$state/added-words"
+      write_cmdline "$file" "$line" || fail "Could not update $file."
+      ;;
+    grub)
+      write_grub_cfg || fail "Could not write $grub_cfg."
+      update-grub >/dev/null 2>&1 || fail 'Could not update GRUB.'
+      ;;
+    *) fail 'Unknown start-up method.' ;;
+  esac
+  rebuild || fail 'Could not rebuild the start-up files (initramfs).'
+  : > "$state/on"
+}
+
+# When the logo is on, put back anything a system upgrade took away (the
+# Plymouth package, the theme choice, the boot setting) and bring the logo
+# files up to date with this setup script. Rebuilds the start-up files only
+# if something changed. The backups from when the logo was first added are
+# kept, so turning it off still restores the computer as it was.
+# Arguments: the start-up method as found now (pi CMDLINE, or grub).
+refresh() {
+  [ -f "$state/on" ] || return 0
+  repaired=
+  changed=
+  if ! dpkg-query -W -f='${db:Status-Status}' plymouth 2>/dev/null | grep -qx installed; then
+    install_missing || { say 'Could not install Plymouth again.' >&2; return 1; }
+    repaired=yes
+  fi
+  fresh=$(mktemp -d) || return 1
+  ( theme_files "$fresh" ) || { rm -rf "$fresh"; return 1; }
+  for f in "$fresh"/*; do
+    cmp -s "$f" "$theme/${f##*/}" || changed=yes
+  done
+  if [ -n "$changed" ]; then
+    mkdir -p "$theme" && cp -p "$fresh"/* "$theme"/ || { rm -rf "$fresh"; return 1; }
+  fi
+  rm -rf "$fresh"
+  if ! theme_chosen; then
+    if [ -f "$conf" ]; then choose_theme_in "$conf"; else mkdir -p "${conf%/*}" && printf '[Daemon]\nTheme=ringmeow\n' > "$conf"; fi || return 1
+    repaired=yes
+  fi
+  if [ -f "$state/alternative" ] && uses_alternative &&
+     [ "$(update-alternatives --query default.plymouth 2>/dev/null | sed -n 's/^Value: //p')" != "$theme/ringmeow.plymouth" ]; then
+    choose_alternative || return 1
+    repaired=yes
+  fi
+  case "$(cat "$state/method" 2>/dev/null)" in
+    pi)
+      # A system upgrade can move the command line (for example from
+      # /boot to /boot/firmware), so use the one this computer has now.
+      file=${2:-$(cat "$state/cmdline-file" 2>/dev/null)}
+      if [ -n "$file" ] && [ -f "$file" ] && [ "$(wc -l < "$file")" -le 1 ]; then
+        line=$(head -n 1 "$file")
+        added=
+        for word in $words; do
+          case " $line " in *" $word "*) ;; *) line="$line $word"; added="$added $word" ;; esac
+        done
+        if [ -n "$added" ]; then
+          if [ "$file" != "$(cat "$state/cmdline-file" 2>/dev/null)" ]; then
+            cp -p "$file" "$state/cmdline.txt" && printf '%s\n' "$file" > "$state/cmdline-file" && : > "$state/added-words" || return 1
+          fi
+          write_cmdline "$file" "$line" || { say "Could not update $file." >&2; return 1; }
+          printf '%s\n' "$(cat "$state/added-words") $added" > "$state/added-words"
+          repaired=yes
+        fi
+      fi
+      ;;
+    grub)
+      if [ ! -f "$grub_cfg" ]; then
+        write_grub_cfg && update-grub >/dev/null 2>&1 || { say 'Could not update GRUB.' >&2; return 1; }
+        repaired=yes
+      fi
+      ;;
+  esac
+  [ -n "$repaired$changed" ] || return 0
+  rebuild || return 1
+  if [ -n "$repaired" ]; then
+    say 'The Ringmeow start-up logo was switched back on (a system change had turned part of it off).'
+  else
+    say 'The Ringmeow start-up logo was updated.'
+  fi
+}
+[ "$(id -u)" -eq 0 ] || { say 'Run this as root.' >&2; exit 1; }
+case "${1:-}" in
+  on) turn_on "${2:-}" "${3:-}" ;;
+  refresh) refresh "${2:-}" "${3:-}" ;;
+  off)
+    turn_off
+    if [ "${2:-}" = remember ]; then mkdir -p "$state" && : > "$state/off"; fi
+    ;;
+  *) say 'Usage: on pi CMDLINE | on grub | refresh [pi CMDLINE | grub] | off remember|forget' >&2; exit 2 ;;
+esac
+RINGMEOW_BOOT_LOGO_HELPER
+}
+
+# Prints "pi CMDLINE" or "grub" where the start-up logo is supported.
+boot_logo_method() {
+  maintenance_supported || return 1
+  command -v systemd-detect-virt >/dev/null 2>&1 || return 1
+  case "$(systemd-detect-virt --container 2>/dev/null || :)" in none) ;; *) return 1 ;; esac
+  if grep -qiE 'microsoft|wsl' /proc/sys/kernel/osrelease 2>/dev/null; then return 1; fi
+  if grep -qs 'Raspberry Pi' /proc/device-tree/model; then
+    for file in /boot/firmware/cmdline.txt /boot/cmdline.txt; do
+      if [ -f "$file" ]; then printf 'pi %s\n' "$file"; return 0; fi
+    done
+    return 1
+  fi
+  if [ -f /etc/default/grub ] && command -v update-grub >/dev/null 2>&1; then
+    printf 'grub\n'
+    return 0
+  fi
+  return 1
+}
+
+boot_logo_run() {
+  boot_logo_helper_text | run_as_root sh -c 'umask 077; helper=$(mktemp) || exit 1; cat > "$helper"; sh "$helper" "$@" < /dev/null; result=$?; rm -f "$helper"; exit $result' sh "$@"
+}
+
+boot_logo_status() {
+  method=$(boot_logo_method) || { printf 'unsupported\n'; return 0; }
+  if run_as_root test -e "$boot_logo_state/on"; then printf 'on\n'
+  elif run_as_root test -e "$boot_logo_state/off"; then printf 'off (turned off by you)\n'
+  else printf 'off\n'
+  fi
+}
+
+boot_logo_turn_on() {
+  # shellcheck disable=SC2086 # $method is "pi FILE" or "grub"
+  if boot_logo_run on $method; then
+    printf 'The Ringmeow logo will show the next time this computer starts.\n'
+    printf 'To turn it off: main menu option 12 (Start-up logo).\n'
+  else
+    printf 'Ringmeow works as normal without it.\n' >&2
+  fi
+}
+
+# During setup: add the start-up logo, unless it is on already or was turned off.
+add_boot_logo() {
+  method=$(boot_logo_method) || return 0
+  if run_as_root test -e "$boot_logo_state/on"; then
+    # shellcheck disable=SC2086 # the method is one or two words
+    boot_logo_run refresh $method || printf 'Could not check the start-up logo. Ringmeow works as normal; main menu option 12 can turn the logo off and on again.\n' >&2
+    return 0
+  fi
+  if run_as_root test -e "$boot_logo_state/off"; then
+    return 0
+  fi
+  printf '\nAdding the Ringmeow start-up logo. This can take a minute...\n'
+  boot_logo_turn_on
+}
+
+boot_logo_menu() {
+  printf '\n'
+  if ! method=$(boot_logo_method); then
+    printf 'The start-up logo works on a Raspberry Pi or a Debian PC that starts with GRUB.\n'
+    printf 'This computer has no start-up screen it can change (for example a container or WSL).\n'
+    return 0
+  fi
+  if run_as_root test -e "$boot_logo_state/on"; then
+    printf 'The Ringmeow start-up logo is on.\n'
+    printf 'Turn it off and put back the start-up screen from before? [y/N] '
+    IFS= read -r confirm || return 0
+    case "$confirm" in
+      y|Y|yes|YES)
+        if boot_logo_run off remember; then
+          printf 'The start-up logo is off from the next start. Setup will leave it off.\n'
+        fi
+        ;;
+    esac
+  else
+    printf 'Show the Ringmeow logo when this computer starts? [Y/n] '
+    IFS= read -r confirm || return 0
+    case "$confirm" in
+      ''|y|Y|yes|YES) printf 'This can take a minute...\n'; boot_logo_turn_on ;;
+    esac
   fi
 }
 
@@ -1387,10 +2022,11 @@ fi
 while [ "$#" -eq 0 ]; do
   printf '\n============================================\n'
   printf '          Welcome to Ringmeow™\n'
-  printf '============================================\n\n'
+  printf '============================================\n'
+  printf 'Setup assistant version %s\n\n' "$setup_version"
   printf 'Bring your WhatsApp calls to your SIP phones.\n\n'
   printf 'This setup assistant will help you install,\nupdate and maintain Ringmeow.\n\n'
-  printf '  1) Install, upgrade or repair\n  2) Back up your settings\n  3) Restore a backup\n  4) Uninstall Ringmeow\n  5) Run health diagnostics\n  6) Configure operating system updates\n  7) Review network / static IP address\n  8) Check firewall\n  9) Change the computer name (hostname)\n 10) Change your Linux user password\n 11) Security and virus protection\n  0) Exit\n\n'
+  printf '  1) Install, upgrade or repair\n  2) Back up your settings\n  3) Restore a backup\n  4) Uninstall Ringmeow\n  5) Run health diagnostics\n  6) Configure operating system updates\n  7) Review network / static IP address\n  8) Check firewall\n  9) Change the computer name (hostname)\n 10) Change your Linux user password\n 11) Security and virus protection\n 12) Start-up logo\n  0) Exit\n\n'
   printf '© Ringmeow.com · Ringmeow™ is a trade mark of the Ringmeow project\nWhatsApp is a trade mark of WhatsApp LLC\nChoose an option: '
   IFS= read -r choice || { printf '\nInput closed; setup cancelled.\n' >&2; exit 1; }
   choice=$(printf '%s' "$choice" | LC_ALL=C sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
@@ -1442,9 +2078,10 @@ while [ "$#" -eq 0 ]; do
     9) change_hostname ;;
     10) change_linux_password ;;
     11) antivirus_menu ;;
+    12) boot_logo_menu ;;
     0) printf '\nThank you for using Ringmeow. Goodbye!\n'; exit 0 ;;
     '') continue ;;
-    *) printf 'Choose an option from 0 to 11.\n' ;;
+    *) printf 'Choose an option from 0 to 12.\n' ;;
   esac
 done
 
@@ -1706,6 +2343,29 @@ case "${1:-}" in
         case "$choice" in y|Y|yes|YES) repair=true ;; *) exit 0 ;; esac
       fi
     fi
+    if [ -t 0 ]; then
+      express_logo=no
+      if boot_logo_method >/dev/null 2>&1 && ! run_as_root test -e "$boot_logo_state/off"; then express_logo=yes; fi
+      printf '\nExpress setup: everything in one go, with the recommended answers.\n'
+      printf '\nIt installs (only what this computer does not have yet):\n'
+      printf '  - Ringmeow itself\n'
+      printf '  - UFW, the firewall\n'
+      printf '  - Fail2Ban, which blocks anyone who keeps guessing Dashboard passwords\n'
+      printf '  - unattended-upgrades, which installs security updates automatically\n'
+      [ "$express_logo" = no ] || printf '  - Plymouth, which shows the Ringmeow logo while the computer starts\n'
+      printf '\nIt sets up:\n'
+      [ "$installed_status" = installed ] || printf '  - this computer as your home phone system, used just for Ringmeow\n'
+      printf '  - the firewall, turned on: the Dashboard and SSH stay reachable\n'
+      printf '  - Fail2Ban protection for Dashboard logins\n'
+      printf '  - automatic security updates, but never automatic reboots, so calls are not cut off\n'
+      printf '  - the name ringmeow, if this computer still has a factory name such as raspberrypi or debian\n'
+      [ "$express_logo" = no ] || printf '  - the Ringmeow logo on the start-up screen\n'
+      printf '\nAnything already set up on this computer is kept. Antivirus is not included (main menu option 11).\n'
+      printf 'You can change all of this later from the main menu. Choose n to answer each question yourself.\n'
+      printf 'Use Express setup? (recommended) [Y/n] '
+      IFS= read -r choice || exit 0
+      case "$choice" in ''|y|Y|yes|YES) express=yes ;; esac
+    fi
     if [ -t 0 ] && [ "$installed_status" != installed ]; then
       printf '\nBefore you start: Ringmeow needs a computer just for itself.\n'
       printf 'It turns this computer into your home phone system (a PBX server) that runs all the time.\n'
@@ -1714,7 +2374,7 @@ case "${1:-}" in
       printf 'A Raspberry Pi, a spare PC, or a virtual machine or container used only for Ringmeow is ideal.\n'
       printf 'Want full control instead? Install the Ringmeow.deb package yourself: it installs Ringmeow only.\n'
       printf 'Is this computer just for Ringmeow? [Y/n] '
-      IFS= read -r choice || exit 0
+      read_answer choice y || exit 0
       case "$choice" in
         ''|y|Y|yes|YES) ;;
         *)
@@ -1731,13 +2391,14 @@ case "${1:-}" in
       run_as_root apt-get install -y -- "$package"
     fi
     printf 'Ringmeow %s package installation completed.\n' "$package_version"
+    run_as_root sh -c 'mkdir -p "${1%/*}" && printf "%s %s\n" "$2" "$(date -u +%Y-%m-%dT%H:%MZ)" > "$1"' sh "$setup_record" "$setup_version" || :
     name=ringmeow
     if run_as_root systemctl is-active --quiet "$name.service"; then
       printf 'Health check: Ringmeow service is running.\n'
     else
       printf 'Health check: Ringmeow service is not running. Check sudo systemctl status %s.\n' "$name" >&2
     fi
-    if [ -t 0 ]; then offer_fail2ban; offer_os_maintenance; offer_default_hostname; fi
+    if [ -t 0 ]; then offer_fail2ban; offer_os_maintenance; offer_default_hostname; add_boot_logo; fi
     printf '\n'
     dashboard=$(run_as_root python3 -c 'import json, sys; p=json.load(open(sys.argv[1])); ip=p.get("adminLan"); print("https://%s:%d/" % (ip, p["webPort"]) if ip else "http://127.0.0.1:%d/" % p["webPort"])' "/run/$name/connection.json" 2>/dev/null || true)
     case "$dashboard" in
@@ -1789,6 +2450,9 @@ case "${1:-}" in
         run_as_root apt-get "$operation" -y -- ringmeow
         ;;
     esac
+    if run_as_root test -d "$boot_logo_state"; then
+      boot_logo_run off forget && printf 'The Ringmeow start-up logo was removed.\n'
+    fi
     if [ "$operation" = purge ]; then
       run_as_root rm -rf --one-file-system -- /var/lib/ringmeow
       printf 'Ringmeow and its local data were removed.\n'
@@ -1810,6 +2474,16 @@ case "${1:-}" in
   security-check)
     [ "$#" -eq 1 ] || usage
     security_check
+    ;;
+  boot-logo)
+    # The start-up logo, for scripts and tests: sh install.sh boot-logo on|off|status
+    [ "$#" -eq 2 ] || usage
+    case "$2" in
+      on) method=$(boot_logo_method) || { printf 'The start-up logo is not supported on this computer.\n' >&2; exit 1; }; boot_logo_turn_on ;;
+      off) boot_logo_run off remember && printf 'The start-up logo is off from the next start.\n' ;;
+      status) boot_logo_status ;;
+      *) usage ;;
+    esac
     ;;
   antivirus)
     # Optional virus protection, for scripts and tests: sh install.sh antivirus on
