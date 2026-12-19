@@ -8,7 +8,7 @@ Please **don't** report security problems in public issues or discussions.
 
 Report them privately instead: open the repository's **Security** tab and choose **Report a vulnerability** (https://github.com/Ringmeow/Ringmeow/security/advisories/new). Only the maintainers can see the report.
 
-If that form isn't available, email **support@ringmeow.com** with "Security" in the subject line. Keep the first email short and leave out exploit details; we'll reply and agree a private way to share them.
+Or email **security@ringmeow.com**. Keep the first email short and leave out exploit details; we'll reply and agree a private way to share them.
 
 Please include:
 - what the problem is and what someone could do with it,
