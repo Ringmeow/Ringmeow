@@ -59,13 +59,13 @@ run_as_root() {
 check_ufw() {
   installed=$(dpkg-query -W -f='${db:Status-Status}' ufw 2>/dev/null || true)
   if [ "$installed" != installed ]; then
-    printf '\nUFW is a firewall. When enabled, it uses rules to decide which incoming connections to allow.\n'
+    printf '\nUFW is a firewall. It blocks incoming connections you have not allowed.\n'
     printf 'Ringmeow manages rules for its Dashboard and approved SIP devices.\n'
-    printf 'Installing UFW leaves it off so you can review your rules before enabling it.\n\n'
-    printf 'Install UFW now? [y/N] '
+    printf 'After Ringmeow is installed, you can turn UFW on with your SSH port kept open.\n\n'
+    printf 'Install UFW now? (recommended) [Y/n] '
     IFS= read -r choice || return 0
     case "$choice" in
-      y|Y|yes|YES)
+      ''|y|Y|yes|YES)
         if ! run_as_root apt-get install -y -- ufw; then
           printf 'UFW installation failed. Continuing with Ringmeow setup.\n' >&2
           return 0
@@ -78,9 +78,112 @@ check_ufw() {
   status=$(run_as_root env LC_ALL=C ufw status 2>/dev/null || true)
   case "$status" in
     'Status: active'*) printf 'UFW is active. Ringmeow manages firewall rules for Dashboard access and approved SIP devices.\n' ;;
-    'Status: inactive'*) printf 'UFW is installed and inactive. Ringmeow saves a Dashboard rule for when you enable UFW.\n' ;;
+    'Status: inactive'*) printf 'UFW is installed and off. You can turn it on after Ringmeow is installed.\n' ;;
     *) printf 'UFW is installed. Its status could not be checked.\n' ;;
   esac
+}
+
+# The TCP ports the SSH server listens on, one per line; nothing when SSH is
+# not in use. Includes the port of the current SSH session.
+ssh_ports() {
+  {
+    if [ -n "${SSH_CONNECTION:-}" ]; then
+      printf '%s\n' "$SSH_CONNECTION" | awk '{print $4}'
+    fi
+    if run_as_root systemctl is-active --quiet ssh.service 2>/dev/null \
+      || run_as_root systemctl is-active --quiet sshd.service 2>/dev/null; then
+      run_as_root /usr/sbin/sshd -T 2>/dev/null | awk '$1 == "port" {print $2}'
+    fi
+    if run_as_root systemctl is-active --quiet ssh.socket 2>/dev/null; then
+      run_as_root systemctl show -p Listen --value ssh.socket 2>/dev/null \
+        | grep -oE ':[0-9]+ \(Stream\)' | tr -dc '0-9\n'
+    fi
+  } | grep -E '^[0-9]{1,5}$' | awk '$1 >= 1 && $1 <= 65535' | sort -un
+}
+
+# The address the current SSH session comes from, if any.
+ssh_client() {
+  client=
+  if [ -n "${SSH_CONNECTION:-}" ]; then
+    client=$(printf '%s\n' "$SSH_CONNECTION" | awk '{print $1}')
+  elif [ -n "${SUDO_USER:-}" ]; then
+    # sudo usually drops SSH_CONNECTION; the login record still has the address.
+    client=$(LC_ALL=C who -m 2>/dev/null | sed -n 's/.*(\([0-9A-Fa-f.:]*\)).*/\1/p' | head -n 1)
+  fi
+  client=${client#::ffff:}
+  case "$client" in
+    *[!0-9A-Fa-f.:]*|'') ;;
+    *) printf '%s\n' "$client" ;;
+  esac
+}
+
+# Whether an address is on a home (private) network or this computer.
+home_address() {
+  case "$1" in
+    10.*|192.168.*|127.*|::1|[Ff][Ee][89AaBb]*|[Ff][CcDd]*) return 0 ;;
+    172.*)
+      second=$(printf '%s' "$1" | cut -d. -f2)
+      case "$second" in *[!0-9]*|'') return 1 ;; esac
+      [ "$second" -ge 16 ] && [ "$second" -le 31 ] ;;
+    *) return 1 ;;
+  esac
+}
+
+# Offer to turn on UFW, first allowing SSH from the home network (and from
+# the address of the current SSH session, so it cannot lock anyone out).
+# Ringmeow's own Dashboard and SIP rules are managed by the service.
+turn_on_firewall() {
+  [ -x /usr/sbin/ufw ] || return 0
+  case "$(run_as_root env LC_ALL=C ufw status 2>/dev/null || true)" in
+    'Status: inactive'*) ;;
+    *) return 0 ;;
+  esac
+  ports=$(ssh_ports | tr '\n' ' ' | sed 's/ $//')
+  client=$(ssh_client)
+  outside=
+  if [ -n "$client" ] && [ -n "$ports" ] && ! home_address "$client"; then
+    outside=$client
+  fi
+  printf '\nThe firewall (UFW) is off.\n'
+  printf 'When on, it blocks incoming connections you have not allowed. Ringmeow allows its Dashboard and the phones you approve.\n'
+  if [ -n "$ports" ]; then
+    printf 'SSH stays open on port %s from your home network only; repeated attempts are slowed down.\n' "$ports"
+    if [ -n "$outside" ]; then
+      printf 'You are connected from %s, outside your home network, so that address stays allowed too.\n' "$outside"
+    fi
+  else
+    printf 'SSH is not in use on this computer, so no SSH rule is needed.\n'
+  fi
+  printf 'Turn on the firewall now? (recommended) [Y/n] '
+  IFS= read -r choice || return 0
+  case "$choice" in
+    ''|y|Y|yes|YES) ;;
+    *)
+      printf 'The firewall stays off. You can turn it on later from main menu option 8 (Check firewall).\n'
+      return 0
+      ;;
+  esac
+  sources='10.0.0.0/8 172.16.0.0/12 192.168.0.0/16'
+  if grep -qs '^IPV6=yes' /etc/default/ufw; then
+    sources="$sources fe80::/10 fc00::/7"
+  fi
+  [ -z "$outside" ] || sources="$sources $outside"
+  for port in $ports; do
+    for source in $sources; do
+      if ! run_as_root env LC_ALL=C ufw limit from "$source" to any port "$port" proto tcp comment 'Ringmeow (SSH)' >/dev/null; then
+        printf 'Could not add the SSH rule for port %s from %s. The firewall stays off.\n' "$port" "$source" >&2
+        return 0
+      fi
+    done
+  done
+  if run_as_root env LC_ALL=C ufw --force enable >/dev/null 2>&1 \
+    && run_as_root env LC_ALL=C ufw status 2>/dev/null | grep -q '^Status: active'; then
+    printf 'The firewall is on.'
+    [ -z "$ports" ] || printf ' SSH is allowed on port %s from your home network.' "$ports"
+    printf '\nTo see the rules: sudo ufw status. To turn it off: sudo ufw disable.\n'
+  else
+    printf 'The firewall could not be turned on here (some containers do not allow it). Nothing else was changed.\n' >&2
+  fi
 }
 
 maintenance_supported() {
@@ -367,13 +470,45 @@ firewall_review() {
   if [ -n "${SSH_CONNECTION:-}" ]; then
     printf 'SSH connection (client IP, client port, server IP, server port): %s\n' "$SSH_CONNECTION"
   fi
-  printf 'Firewall activation and rule changes must be reviewed from a local console to avoid SSH lockout.\n'
-  printf 'No firewall rules have been changed.\n'
+  if [ -t 0 ]; then turn_on_firewall; fi
   if run_as_root fail2ban-client status "ringmeow-dashboard" >/dev/null 2>&1; then
     printf 'Ringmeow Dashboard Fail2Ban protection: Enabled (active).\n'
   else
     offer_fail2ban
   fi
+}
+
+# Whether a computer name is one the system came with rather than one
+# someone chose. Uses $container_type (WSL copies Windows' own names).
+factory_hostname() {
+  case "$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]')" in
+    raspberrypi|raspberry|pi|debian|ubuntu|dietpi|armbian|localhost|localhost.localdomain) return 0 ;;
+    desktop-???????|laptop-???????) [ "$container_type" = wsl ] ;;
+    *) return 1 ;;
+  esac
+}
+
+# During setup: offer to rename a computer that still has its factory name
+# to ringmeow. A name someone chose is left alone, and so are containers,
+# whose names are set where they are managed.
+offer_default_hostname() {
+  current=$(hostname 2>/dev/null || cat /etc/hostname 2>/dev/null || :)
+  container_type=$(systemd-detect-virt --container 2>/dev/null || :)
+  if [ "$container_type" = wsl ] || grep -qiE 'microsoft|wsl' /proc/sys/kernel/osrelease 2>/dev/null; then
+    container_type=wsl
+  fi
+  case "$container_type" in ''|none|wsl) ;; *) return 0 ;; esac
+  factory_hostname "$current" || return 0
+  new_name=ringmeow
+  printf '\nThis computer still has its factory name, %s.\n' "$current"
+  printf 'Ringmeow can rename it to %s, so on your home network it can be found as %s.local.\n' "$new_name" "$new_name"
+  printf 'If you have more than one Ringmeow computer, give each its own name from main menu option 9.\n'
+  printf 'Rename this computer to %s? (recommended) [Y/n] ' "$new_name"
+  IFS= read -r confirm || return 0
+  case "$confirm" in
+    ''|y|Y|yes|YES) rename_computer ;;
+    *) printf 'The name stays %s. You can change it later from main menu option 9.\n' "$current" ;;
+  esac
 }
 
 change_hostname() {
@@ -419,6 +554,12 @@ change_hostname() {
   printf 'Rename this computer from %s to %s? [y/N] ' "${current:-unknown}" "$new_name"
   IFS= read -r confirm || return 0
   case "$confirm" in y|Y|yes|YES) ;; *) printf 'No changes have been made.\n'; return 0 ;; esac
+  rename_computer
+}
+
+# Renames this computer from $current to $new_name; $container_type is empty,
+# none or wsl. On WSL the name is saved for the next time WSL starts.
+rename_computer() {
   if [ "$container_type" = wsl ]; then
     # Set [network] hostname in /etc/wsl.conf, keeping every other setting.
     if run_as_root sh -c '
@@ -1607,6 +1748,24 @@ case "${1:-}" in
         case "$choice" in y|Y|yes|YES) repair=true ;; *) exit 0 ;; esac
       fi
     fi
+    if [ -t 0 ] && [ "$installed_status" != installed ]; then
+      printf '\nBefore you start: Ringmeow needs a computer just for itself.\n'
+      printf 'It turns this computer into your home phone system (a PBX server) that runs all the time.\n'
+      printf 'Setup will offer to turn on the firewall and to rename the computer to ringmeow.\n'
+      printf 'Do not use a computer that is also used for other things, such as a family PC or another server.\n'
+      printf 'A Raspberry Pi, a spare PC, or a virtual machine or container used only for Ringmeow is ideal.\n'
+      printf 'Want full control instead? Install the Ringmeow.deb package yourself: it installs Ringmeow only.\n'
+      printf 'Is this computer just for Ringmeow? [Y/n] '
+      IFS= read -r choice || exit 0
+      case "$choice" in
+        ''|y|Y|yes|YES) ;;
+        *)
+          printf 'Nothing has been installed. Run setup again on a computer used only for Ringmeow,\n'
+          printf 'or install the Ringmeow.deb package yourself: https://github.com/Ringmeow/Ringmeow#downloads\n'
+          exit 0
+          ;;
+      esac
+    fi
     if [ -t 0 ]; then check_ufw; fi
     if [ "$repair" = true ]; then
       run_as_root apt-get install -y --reinstall -- "$package"
@@ -1620,7 +1779,7 @@ case "${1:-}" in
     else
       printf 'Health check: Ringmeow service is not running. Check sudo systemctl status %s.\n' "$name" >&2
     fi
-    if [ -t 0 ]; then offer_fail2ban; offer_os_maintenance; fi
+    if [ -t 0 ]; then offer_fail2ban; offer_os_maintenance; offer_default_hostname; fi
     printf '\n'
     dashboard=$(run_as_root python3 -c 'import json, sys; p=json.load(open(sys.argv[1])); ip=p.get("adminLan"); print("https://%s:%d/" % (ip, p["webPort"]) if ip else "http://127.0.0.1:%d/" % p["webPort"])' "/run/$name/connection.json" 2>/dev/null || true)
     case "$dashboard" in
@@ -1636,21 +1795,7 @@ case "${1:-}" in
         printf 'Could not read the Dashboard address. Check the service with: sudo systemctl status %s\n' "$name"
         ;;
     esac
-    if [ -t 0 ] && [ -x /usr/sbin/ufw ]; then
-      case "$(run_as_root env LC_ALL=C ufw status 2>/dev/null || true)" in
-        'Status: inactive'*)
-          printf '\nUFW is a firewall that controls which incoming connections the server accepts.\n'
-          printf 'Ringmeow saves a rule for its Dashboard port. If you connect over SSH, allow your SSH port before enabling UFW.\n'
-          printf 'For SSH on the default TCP port 22, run:\n'
-          printf '  sudo ufw allow 22/tcp\n'
-          printf 'If SSH uses a custom port, replace 22 with that port. Skip this rule if you do not use SSH.\n'
-          printf 'Review the saved rules before enabling UFW:\n'
-          printf '  sudo ufw show added\n'
-          printf 'When you are ready to enable UFW, run this from the server console.\n'
-          printf '  sudo ufw enable\n'
-          ;;
-      esac
-    fi
+    if [ -t 0 ]; then turn_on_firewall; fi
     if run_as_root test -s "/var/lib/$name/secrets/admin-password"; then
       printf 'For a new installation, read the initial admin password on the server with:\n'
       printf '  sudo cat /var/lib/%s/secrets/admin-password\n' "$name"
