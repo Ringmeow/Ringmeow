@@ -43,6 +43,23 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+# The setup script's own version: shown in the menu, saved when setup
+# installs or repairs, and reported by health diagnostics.
+setup_version=2026.12.19
+setup_record=/var/lib/ringmeow-setup/version
+
+# Reads an answer into the variable named $1. Express setup answers by itself
+# with $2 (the recommended answer) and shows it, so the screen reads the same.
+express=no
+read_answer() {
+  if [ "$express" = yes ]; then
+    eval "$1=\$2"
+    printf '%s\n' "$2"
+    return 0
+  fi
+  IFS= read -r "$1"
+}
+
 usage() {
   printf 'Usage: %s install [PACKAGE.deb] | uninstall [--backup FILE | --purge] | backup FILE | restore FILE [SIP_IP|--local-only] [--available-ports] | security-check | boot-logo on|off|status | antivirus on|status|report|scan quick|full|schedule on|off|realtime on|off|update|quarantine ...|remove\n' "$0" >&2
   exit 2
@@ -63,7 +80,7 @@ check_ufw() {
     printf 'Ringmeow manages rules for its Dashboard and approved SIP devices.\n'
     printf 'After Ringmeow is installed, you can turn UFW on with your SSH port kept open.\n\n'
     printf 'Install UFW now? (recommended) [Y/n] '
-    IFS= read -r choice || return 0
+    read_answer choice y || return 0
     case "$choice" in
       ''|y|Y|yes|YES)
         if ! run_as_root apt-get install -y -- ufw; then
@@ -120,7 +137,7 @@ turn_on_firewall() {
     printf 'SSH is not in use on this computer, so no SSH rule is needed.\n'
   fi
   printf 'Turn on the firewall now? (recommended) [Y/n] '
-  IFS= read -r choice || return 0
+  read_answer choice y || return 0
   case "$choice" in
     ''|y|Y|yes|YES) ;;
     *)
@@ -282,7 +299,7 @@ offer_os_maintenance() {
   fi
   [ -d /run/systemd/system ] || return 0
   printf '\nEnable automatic OS security updates and APT cleanup? [y/N] '
-  IFS= read -r choice || return 0
+  read_answer choice y || return 0
   case "$choice" in y|Y|yes|YES) ;; *) return 0 ;; esac
   if ! run_as_root apt-get install -y -- unattended-upgrades; then
     printf '%s\n' 'OS maintenance setup failed; Ringmeow remains installed.' >&2
@@ -296,7 +313,7 @@ offer_os_maintenance() {
   fi
   if reboot_supported; then
     printf '\nAllow automatic reboots at 04:00 local time when required by updates? Active calls may be interrupted. [y/N] '
-    IFS= read -r reboot_choice || reboot_choice=no
+    read_answer reboot_choice n || reboot_choice=no
     case "$reboot_choice" in y|Y|yes|YES) automatic_reboot=true ;; esac
   fi
   if ! run_as_root sh -c 'umask 022; set -C; cat > "$1"' sh /etc/apt/apt.conf.d/52ringmeow-os-maintenance <<MAINTENANCE
@@ -345,7 +362,7 @@ offer_fail2ban() {
 
   printf '\nFail2Ban blocks new TCP connections from an IP for 15 minutes after five failed Dashboard logins.\n'
   printf 'Enable this protection for direct Dashboard connections? [y/N] '
-  IFS= read -r choice || return 0
+  read_answer choice y || return 0
   case "$choice" in y|Y|yes|YES) ;; *) return 0 ;; esac
 
   if ! run_as_root apt-get install -y -- fail2ban python3-systemd nftables; then
@@ -383,6 +400,12 @@ health_diagnostics() {
   printf '\nRingmeow health diagnostics\n'
   name=ringmeow
   dpkg-query -W -f='${Package} ${Version} ${db:Status-Status}\n' "$name" 2>/dev/null || printf 'Package not installed.\n'
+  printf 'Setup assistant: this copy is version %s' "$setup_version"
+  if last=$(cat "$setup_record" 2>/dev/null) && [ -n "$last" ]; then
+    printf '; last install or repair used %s (at %s)\n' "${last%% *}" "${last#* }"
+  else
+    printf '\n'
+  fi
   for unit in "$name.service" apt-daily.timer apt-daily-upgrade.timer; do
     printf '%s: ' "$unit"
     systemctl is-active "$unit" || :
@@ -462,7 +485,7 @@ offer_default_hostname() {
   printf 'Ringmeow can rename it to %s, so on your home network it can be found as %s.local.\n' "$new_name" "$new_name"
   printf 'If you have more than one Ringmeow computer, give each its own name from main menu option 9.\n'
   printf 'Rename this computer to %s? (recommended) [Y/n] ' "$new_name"
-  IFS= read -r confirm || return 0
+  read_answer confirm y || return 0
   case "$confirm" in
     ''|y|Y|yes|YES) rename_computer ;;
     *) printf 'The name stays %s. You can change it later from main menu option 9.\n' "$current" ;;
@@ -952,7 +975,7 @@ turn_on() {
   # font settings. Only packages that were missing are installed and noted,
   # so turning the logo off removes just those.
   packages=
-  for package in plymouth fontconfig-config; do
+  for package in plymouth fontconfig; do
     dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null | grep -qx installed || packages="$packages $package"
   done
   if [ -n "$packages" ]; then
@@ -1926,7 +1949,8 @@ fi
 while [ "$#" -eq 0 ]; do
   printf '\n============================================\n'
   printf '          Welcome to Ringmeow™\n'
-  printf '============================================\n\n'
+  printf '============================================\n'
+  printf 'Setup assistant version %s\n\n' "$setup_version"
   printf 'Bring your WhatsApp calls to your SIP phones.\n\n'
   printf 'This setup assistant will help you install,\nupdate and maintain Ringmeow.\n\n'
   printf '  1) Install, upgrade or repair\n  2) Back up your settings\n  3) Restore a backup\n  4) Uninstall Ringmeow\n  5) Run health diagnostics\n  6) Configure operating system updates\n  7) Review network / static IP address\n  8) Check firewall\n  9) Change the computer name (hostname)\n 10) Change your Linux user password\n 11) Security and virus protection\n 12) Start-up logo\n  0) Exit\n\n'
@@ -2246,6 +2270,19 @@ case "${1:-}" in
         case "$choice" in y|Y|yes|YES) repair=true ;; *) exit 0 ;; esac
       fi
     fi
+    if [ -t 0 ]; then
+      printf '\nExpress setup does everything in one go with the recommended answers:\n'
+      [ "$installed_status" = installed ] || printf '  - this computer is used just for Ringmeow (it becomes your home phone system)\n'
+      printf '  - install and turn on the firewall (UFW), keeping SSH open\n'
+      printf '  - Fail2Ban login protection for the Dashboard\n'
+      printf '  - automatic security updates, without automatic reboots, so calls are never cut off\n'
+      printf '  - rename a computer that still has its factory name, such as raspberrypi, to ringmeow\n'
+      printf '  - the Ringmeow start-up logo\n'
+      printf 'Choose n to answer each question yourself.\n'
+      printf 'Use Express setup? (recommended) [Y/n] '
+      IFS= read -r choice || exit 0
+      case "$choice" in ''|y|Y|yes|YES) express=yes ;; esac
+    fi
     if [ -t 0 ] && [ "$installed_status" != installed ]; then
       printf '\nBefore you start: Ringmeow needs a computer just for itself.\n'
       printf 'It turns this computer into your home phone system (a PBX server) that runs all the time.\n'
@@ -2254,7 +2291,7 @@ case "${1:-}" in
       printf 'A Raspberry Pi, a spare PC, or a virtual machine or container used only for Ringmeow is ideal.\n'
       printf 'Want full control instead? Install the Ringmeow.deb package yourself: it installs Ringmeow only.\n'
       printf 'Is this computer just for Ringmeow? [Y/n] '
-      IFS= read -r choice || exit 0
+      read_answer choice y || exit 0
       case "$choice" in
         ''|y|Y|yes|YES) ;;
         *)
@@ -2271,6 +2308,7 @@ case "${1:-}" in
       run_as_root apt-get install -y -- "$package"
     fi
     printf 'Ringmeow %s package installation completed.\n' "$package_version"
+    run_as_root sh -c 'mkdir -p "${1%/*}" && printf "%s %s\n" "$2" "$(date -u +%Y-%m-%dT%H:%MZ)" > "$1"' sh "$setup_record" "$setup_version" || :
     name=ringmeow
     if run_as_root systemctl is-active --quiet "$name.service"; then
       printf 'Health check: Ringmeow service is running.\n'
