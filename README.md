@@ -286,3 +286,9 @@ To restore, choose the backup, enter its passphrase and your current admin passw
 Live PBX tests confirmed inbound ringing, two-way audio, hangup from either end, and recovery after restarting Ringmeow. A live group voice test also passed with an allowed caller starting the call. Outgoing WhatsApp voice calls are experimental and require further physical-device validation. Video calls are outside the current scope.
 
 [Installer test workflows](.github/workflows) · [Historical test and dependency notes](https://github.com/Ringmeow/Ringmeow/blob/97add2d71339e47eefe6d9fd18171fd90543a7b5/README.md#upstream-api-and-license-verification)
+
+## Thanks
+
+Ringmeow is built on great open-source projects: [whatsmeow](https://github.com/tulir/whatsmeow) and [HyperMeow](https://github.com/polymorfa/hypermeow), [meowcaller](https://github.com/purpshell/meowcaller), [diago](https://github.com/emiago/diago) and [sipgo](https://github.com/emiago/sipgo). Thanks also to UFW, Fail2Ban and ClamAV, which help keep your Ringmeow server safe.
+
+A big thank you to Cloudflare, whose amazing protection and features keep [www.ringmeow.com](https://www.ringmeow.com) fast and safe; to GitHub, which looks after Ringmeow's code and builds, checks and signs every release; and to the Open Source Security Foundation, the Linux Foundation and everyone in the open-source community. Open source rules! Meow! 🐾
