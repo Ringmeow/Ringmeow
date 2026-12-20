@@ -1452,28 +1452,79 @@ login_hook=/etc/update-motd.d/60-ringmeow
 login_marker=/var/lib/ringmeow-setup/login-message
 add_login_message() {
   run_as_root sh -c '
+    set -eu
+    umask 022
     hook=$1 marker=$2 src=/usr/lib/ringmeow/60-ringmeow
-    [ -f "$src" ] || exit 0
-    # A message already in place (from an older package, or edited by its
-    # owner) is left exactly as it is; only the note that setup added it is
-    # made. Once deleted, it stays deleted.
+    hookdir=${hook%/*} markdir=${marker%/*}
+    [ -f "$src" ] && [ ! -L "$src" ] || exit 0
+    # Only write into real directories owned by root that nobody else can
+    # write to.
+    safe_dir() {
+      [ -d "$1" ] && [ ! -L "$1" ] && [ "$(stat -c %u "$1")" = 0 ] || return 1
+      case $(stat -c %A "$1") in ?????w????|????????w?) return 1 ;; esac
+    }
+    [ -e "$hookdir" ] || mkdir -m 0755 "$hookdir"
+    [ -e "$markdir" ] || mkdir -m 0755 "$markdir"
+    if ! safe_dir "$hookdir" || ! safe_dir "$markdir"; then
+      echo "$hookdir or $markdir is not a safe folder." >&2
+      exit 1
+    fi
+    # The note that setup has dealt with the message. It is put in place by
+    # renaming, so it never follows a link or lands inside a folder.
+    note() {
+      if [ -f "$marker" ] && [ ! -L "$marker" ]; then return 0; fi
+      t=$(mktemp "$markdir/.login-message.XXXXXX")
+      mv -fT "$t" "$marker" || { rm -f "$t"; return 1; }
+    }
+    # A message already there (from an older package, or edited by its
+    # owner) is left exactly as it is. Anything else at that name (a link, a
+    # folder) is left alone too.
     if [ -e "$hook" ] || [ -L "$hook" ]; then
-      if [ -f "$hook" ] && [ ! -L "$hook" ] && [ ! -e "$marker" ]; then
-        mkdir -p "${marker%/*}" && : > "$marker"
-      fi
-      exit 0
-    elif [ -e "$marker" ]; then
+      if [ -f "$hook" ] && [ ! -L "$hook" ]; then note; fi
       exit 0
     fi
-    mkdir -p "${hook%/*}" "${marker%/*}"
-    tmp=$(mktemp "${hook%/*}/.60-ringmeow.XXXXXX")
-    cat "$src" > "$tmp" && chmod 0755 "$tmp" && mv -f "$tmp" "$hook" || { rm -f "$tmp"; exit 1; }
-    : > "$marker"
+    # Deleted after setup added it: it stays deleted.
+    if [ -e "$marker" ] || [ -L "$marker" ]; then exit 0; fi
+    # Deleted while an older package (1.0.17 or earlier) owned it: dpkg still
+    # lists it among the package files, so it stays deleted too.
+    if dpkg-query -W -f="\${Conffiles}\n" ringmeow 2>/dev/null |
+      awk -v f="$hook" "\$1 == f { found = 1 } END { exit !found }"; then
+      note
+      exit 0
+    fi
+    # Published with a hard link, which never replaces anything that
+    # appeared meanwhile. If setup stops before the note is made, the next
+    # run finds the message and makes the note.
+    t=$(mktemp "$hookdir/.60-ringmeow.XXXXXX")
+    if cat "$src" > "$t" && chmod 0755 "$t" && ln -T -- "$t" "$hook"; then
+      rm -f -- "$t"
+    else
+      rm -f -- "$t"
+      exit 1
+    fi
+    note
   ' sh "$login_hook" "$login_marker" || printf 'Could not add the login message; Ringmeow works as normal without it.\n' >&2
 }
 
+login_message_present() {
+  run_as_root sh -c '[ -e "$1" ] || [ -L "$1" ] || [ -e "$2" ] || [ -L "$2" ]' sh "$login_hook" "$login_marker"
+}
+
+# Removes the login message and setup's note. A link is removed itself
+# (never what it points to); a folder at either name is left and reported.
 remove_login_message() {
-  run_as_root rm -f -- "$login_hook" "$login_marker" || :
+  run_as_root sh -c '
+    status=0
+    for f in "$1" "$2"; do
+      if [ -L "$f" ] || [ -f "$f" ]; then
+        rm -f -- "$f" || status=1
+      elif [ -e "$f" ]; then
+        echo "Left $f in place: it is not a file." >&2
+        status=1
+      fi
+    done
+    exit "$status"
+  ' sh "$login_hook" "$login_marker"
 }
 
 # After a menu change (updates, firewall, security), note the new state.
@@ -2743,11 +2794,16 @@ case "${1:-}" in
     if run_as_root test -d "$boot_logo_state"; then
       boot_logo_run off forget && printf 'The Ringmeow start-up logo was removed.\n'
     fi
+    # Before the nightly check, whose folder also holds the login note.
+    if login_message_present; then
+      if remove_login_message; then
+        printf 'The Ringmeow login message was removed.\n'
+      else
+        printf 'Could not fully remove the Ringmeow login message (%s).\n' "$login_hook" >&2
+      fi
+    fi
     if run_as_root test -e "$nightly_dir" || run_as_root test -e "$nightly_lib" || run_as_root test -e "/etc/systemd/system/$nightly_unit.timer"; then
       remove_nightly_check && printf 'The nightly check was removed.\n'
-    fi
-    if run_as_root test -e "$login_hook" || run_as_root test -e "$login_marker"; then
-      remove_login_message && printf 'The Ringmeow login message was removed.\n'
     fi
     if [ "$operation" = purge ]; then
       run_as_root rm -rf --one-file-system -- /var/lib/ringmeow

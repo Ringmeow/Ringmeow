@@ -11,14 +11,14 @@ if [ -z "${VT_API_KEY:-}" ]; then
   exit 0
 fi
 # The key goes to curl in a private file, never on its command line, so it
-# can't show up in the process list. curl only talks HTTPS and never follows
-# redirects.
+# can't show up in the process list. curl ignores any curl config file (-q),
+# only talks HTTPS, never follows redirects and reads URLs literally.
 umask 077
 header=$(mktemp)
 trap 'rm -f "$header"' EXIT
 printf 'x-apikey: %s\n' "$VT_API_KEY" > "$header"
 unset VT_API_KEY
-vt() { curl -sS --proto =https --retry 3 --max-time 300 -H "@$header" "$@"; }
+vt() { curl -q -sS --globoff --proto =https --retry 3 --max-time 300 -H "@$header" "$@"; }
 report_line() {
   if [ "$flagged" -gt 0 ]; then
     echo "::warning::VirusTotal: $name: $stats. Check for a false alarm: $report"
@@ -51,14 +51,17 @@ for file in "$@"; do
       '') url=
         echo "::warning::VirusTotal did not give an upload address for $name." ;;
       *) url=
-        # Only the scheme and host are shown, never the rest of the address.
-        host=$(printf '%s' "$given" | head -n 1 | sed -n 's#^\([A-Za-z][A-Za-z0-9+.-]*://\)\([^/?\#]*@\)\{0,1\}\([^/?\#@]*\).*#\1\3#p' | tr -cd 'A-Za-z0-9+.:/-')
-        echo "::warning::VirusTotal gave an upload address on ${host:-an unreadable address}, not https://www.virustotal.com, so $name was not sent." ;;
+        # Only a plain scheme and host name are shown, never the rest of the
+        # address; anything unusual is not echoed at all.
+        host=$(printf '%s\n' "$given" | head -n 1 | cut -c1-200 |
+          sed -nE 's#^(https?://[A-Za-z0-9.-]{1,100}(:[0-9]{1,5})?)([/?\#].*)?$#\1#p')
+        echo "::warning::VirusTotal gave an upload address ${host:+on $host }that is not on https://www.virustotal.com, so $name was not sent." ;;
     esac
   fi
   id=
   if [ -n "$url" ]; then
-    id=$(vt -F "file=@$file" "$url" | jq -r '.data.id // empty' 2>/dev/null || :)
+    # curl's own errors could include the upload address, so they are not shown.
+    id=$(vt -F "file=@$file" "$url" 2>/dev/null | jq -r '.data.id // empty' 2>/dev/null || :)
   fi
   if [ -z "$id" ]; then
     echo "::warning::$name could not be sent to VirusTotal."

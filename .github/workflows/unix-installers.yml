@@ -152,6 +152,7 @@ jobs:
             exit 1
           fi
           grep -Fq "./usr/lib/ringmeow/60-ringmeow" /tmp/ringmeow-files
+          dpkg-deb -c "$package" | grep -Eq '^-rw-r--r-- .* \./usr/lib/ringmeow/60-ringmeow$'
           grep -Fq "./usr/lib/ringmeow/login-message" /tmp/ringmeow-files
           if dpkg-deb --ctrl-tarfile "$package" | tar -xOf - ./conffiles | grep -Fq update-motd; then
             echo "The login message must not be a package conffile." >&2
@@ -233,6 +234,11 @@ jobs:
           rm /etc/update-motd.d/60-ringmeow
           sh install.sh install "$(realpath "$package")"
           test ! -e /etc/update-motd.d/60-ringmeow
+          # Removing setup's note lets setup add it again (and gives the
+          # uninstall check below a message to remove).
+          rm /var/lib/ringmeow-setup/login-message
+          sh install.sh install "$(realpath "$package")"
+          test -x /etc/update-motd.d/60-ringmeow
           test "$(dpkg-query -W -f='${db:Status-Status}' ringmeow)" = installed
           test "$(dpkg-query -W -f='${Version}' ringmeow)" = "$(dpkg-deb -f "$package" Version)"
           cmp admin_assets/ringmeow-logo.svg /usr/lib/ringmeow/logo.svg
@@ -317,25 +323,74 @@ jobs:
           test ! -e /var/lib/ringmeow
           if getent passwd ringmeow || getent group ringmeow; then exit 1; fi
           # Upgrading from 1.0.17, the last package that installed the login
-          # message itself: the message (even an edited one) is left as it is
-          # by both the package and the setup assistant, and stays deleted.
+          # message itself. The package and the setup assistant both leave the
+          # message as it is: unedited, edited, or deleted before or after
+          # the upgrade.
           curl -fsSL --proto '=https' -o /tmp/ringmeow-1.0.17.deb https://github.com/Ringmeow/Ringmeow/releases/download/v1.0.17-1/Ringmeow.deb
           printf '%s  /tmp/ringmeow-1.0.17.deb\n' 78f98af6b503673d35594400ea3e09ed5ec82ae61fd4b34464928c79b5f14617 | sha256sum -c -
-          DEBIAN_FRONTEND=noninteractive apt-get install -y /tmp/ringmeow-1.0.17.deb
-          test -x /etc/update-motd.d/60-ringmeow
-          printf '# Edited by its owner\n' >> /etc/update-motd.d/60-ringmeow
-          cp /etc/update-motd.d/60-ringmeow /tmp/ringmeow-motd-edited
-          DEBIAN_FRONTEND=noninteractive apt-get install -y "$(realpath "$package")"
+          hook=/etc/update-motd.d/60-ringmeow
+          marker=/var/lib/ringmeow-setup/login-message
+          old_install() {
+            DEBIAN_FRONTEND=noninteractive apt-get install -y /tmp/ringmeow-1.0.17.deb
+            test -x "$hook"
+          }
+          fresh_start() {
+            printf 'DELETE\n' | sh install.sh uninstall --purge
+            test ! -e "$hook"; test ! -e "$marker"
+          }
+          # Unedited, upgraded through the setup assistant.
+          old_install
+          cp "$hook" /tmp/ringmeow-motd-original
+          sh install.sh install "$(realpath "$package")"
           test "$(dpkg-query -W -f='${Version}' ringmeow)" = "$version"
-          cmp /tmp/ringmeow-motd-edited /etc/update-motd.d/60-ringmeow
+          cmp /tmp/ringmeow-motd-original "$hook"
+          test -e "$marker"
+          fresh_start
+          # Deleted on 1.0.17, upgraded through the setup assistant.
+          old_install
+          rm "$hook"
           sh install.sh install "$(realpath "$package")"
-          cmp /tmp/ringmeow-motd-edited /etc/update-motd.d/60-ringmeow
-          test -e /var/lib/ringmeow-setup/login-message
-          rm /etc/update-motd.d/60-ringmeow
+          test ! -e "$hook"; test -e "$marker"
+          fresh_start
+          # Deleted on 1.0.17, upgraded with apt, then the setup assistant.
+          old_install
+          rm "$hook"
+          DEBIAN_FRONTEND=noninteractive apt-get install -y "$(realpath "$package")"
+          test ! -e "$hook"
           sh install.sh install "$(realpath "$package")"
-          test ! -e /etc/update-motd.d/60-ringmeow
-          printf 'DELETE\n' | sh install.sh uninstall --purge
-          test ! -e /var/lib/ringmeow-setup/login-message
+          test ! -e "$hook"; test -e "$marker"
+          fresh_start
+          # Edited on 1.0.17, upgraded with apt, then the setup assistant;
+          # deleting it afterwards keeps it deleted.
+          old_install
+          printf '# Edited by its owner\n' >> "$hook"
+          cp "$hook" /tmp/ringmeow-motd-edited
+          DEBIAN_FRONTEND=noninteractive apt-get install -y "$(realpath "$package")"
+          cmp /tmp/ringmeow-motd-edited "$hook"
+          sh install.sh install "$(realpath "$package")"
+          cmp /tmp/ringmeow-motd-edited "$hook"
+          test -e "$marker"
+          rm "$hook"
+          sh install.sh install "$(realpath "$package")"
+          test ! -e "$hook"
+          fresh_start
+          # A link or a folder at the message's name is left alone, and
+          # uninstalling removes a link itself, never what it points to.
+          sh install.sh install "$(realpath "$package")"
+          test -x "$hook"
+          rm "$hook" "$marker"
+          ln -s /etc/hostname "$hook"
+          sh install.sh install "$(realpath "$package")"
+          test "$(readlink "$hook")" = /etc/hostname; test ! -e "$marker"
+          fresh_start
+          test ! -L "$hook"; test -s /etc/hostname
+          mkdir "$hook"
+          sh install.sh install "$(realpath "$package")"
+          test -d "$hook"; test ! -e "$marker"
+          printf 'DELETE\n' | sh install.sh uninstall --purge 2> /tmp/ringmeow-uninstall.err
+          test -d "$hook"
+          grep -F 'Could not fully remove the Ringmeow login message' /tmp/ringmeow-uninstall.err
+          rmdir "$hook"
 
   linux-firewall:
     strategy:
@@ -940,9 +995,10 @@ jobs:
           ### The setup assistant adds the login message, not the package
 
           - Installing the Ringmeow package by itself no longer adds the **Welcome to Ringmeow** login message. The package is just the software; the setup assistant now adds the message when you install, upgrade or repair with it.
-          - The setup assistant (`bash <(curl -fsSL https://install.ringmeow.com)`) was updated on 20 December 2026, to version `2026.12.20.1`, to do this. If you deleted `/etc/update-motd.d/60-ringmeow` to turn the message off, it stays off. Uninstalling with the setup assistant removes it.
-          - If you already have the message, nothing changes for you. Nothing else in Ringmeow or the Dashboard changes.
-          - **VirusTotal:** the release package is now sent to VirusTotal automatically again. In 1.0.17 it was too large for the normal upload and VirusTotal's large-file upload address was refused, so it was uploaded by hand.
+          - The setup assistant (`bash <(curl -fsSL https://install.ringmeow.com)`) was updated on 20 December 2026, to version `2026.12.20.1`, to do this. If you deleted `/etc/update-motd.d/60-ringmeow` to turn the message off (before or after this update), it stays off. Uninstalling with the setup assistant removes it.
+          - If you already have the message, it is left exactly as it is, including any changes you made to it.
+          - **VirusTotal:** each release again tries to send the package to VirusTotal automatically. In 1.0.17 the large-file upload address VirusTotal gave was refused by a safety check, so the package was sent by hand. Sending is best effort: if VirusTotal is busy, the report may appear later.
+          - Nothing else in Ringmeow or the Dashboard changes.
 
           ### Earlier in 1.0.17: More testing before every release
 
