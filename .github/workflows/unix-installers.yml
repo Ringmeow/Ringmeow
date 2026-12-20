@@ -942,6 +942,7 @@ jobs:
           - Installing the Ringmeow package by itself no longer adds the **Welcome to Ringmeow** login message. The package is just the software; the setup assistant now adds the message when you install, upgrade or repair with it.
           - The setup assistant (`bash <(curl -fsSL https://install.ringmeow.com)`) was updated on 20 December 2026, to version `2026.12.20.1`, to do this. If you deleted `/etc/update-motd.d/60-ringmeow` to turn the message off, it stays off. Uninstalling with the setup assistant removes it.
           - If you already have the message, nothing changes for you. Nothing else in Ringmeow or the Dashboard changes.
+          - **VirusTotal:** the release package is now sent to VirusTotal automatically again. In 1.0.17 it was too large for the normal upload and VirusTotal's large-file upload address was refused, so it was uploaded by hand.
 
           ### Earlier in 1.0.17: More testing before every release
 

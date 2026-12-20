@@ -41,12 +41,19 @@ for file in "$@"; do
   fi
   url="$api/files"
   if [ "$size" -gt 33554432 ]; then
-    url=$(vt "$api/files/upload_url" | jq -r '.data // empty' 2>/dev/null || :)
+    given=$(vt "$api/files/upload_url" | jq -r '.data // empty' 2>/dev/null || :)
     # Large files go to an upload address VirusTotal hands out. The key and
-    # the file are only sent there if it is on www.virustotal.com.
-    case "$url" in
-      https://www.virustotal.com/*) ;;
-      *) url= ;;
+    # the file are only sent there if it is on www.virustotal.com, and only
+    # over HTTPS (VirusTotal's addresses may start with http://).
+    case "$given" in
+      https://www.virustotal.com/*) url=$given ;;
+      http://www.virustotal.com/*) url="https://${given#http://}" ;;
+      '') url=
+        echo "::warning::VirusTotal did not give an upload address for $name." ;;
+      *) url=
+        # Only the scheme and host are shown, never the rest of the address.
+        host=$(printf '%s' "$given" | head -n 1 | sed -n 's#^\([A-Za-z][A-Za-z0-9+.-]*://\)\([^/?\#]*@\)\{0,1\}\([^/?\#@]*\).*#\1\3#p' | tr -cd 'A-Za-z0-9+.:/-')
+        echo "::warning::VirusTotal gave an upload address on ${host:-an unreadable address}, not https://www.virustotal.com, so $name was not sent." ;;
     esac
   fi
   id=
