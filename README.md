@@ -243,7 +243,7 @@ Open **Software updates**, select **Check for updates**, then choose **Install u
 ## Connect a SIP device
 
 1. In the Ringmeow dashboard, open **Set up a SIP device** for the registrar address, port, transport, and allowed device address.
-2. Add a SIP account to your desk phone, softphone, or PBX. Enter the same configured SIP username for the username and authentication name, and use the matching SIP password. The shared credentials are managed under **Passwords**. Dedicated credentials are managed under the linked account’s **SIP settings**.
+2. Add a SIP account to your home phone, softphone, or PBX. Enter the same configured SIP username for the username and authentication name, and use the matching SIP password. The shared credentials are managed under **Passwords**. Dedicated credentials are managed under the linked account’s **SIP settings**.
 3. Select G.711 A-law (PCMA) or G.711 μ-law (PCMU) and match the configured SIP and media modes. New Debian installs default to SIP over UDP with RTP. In **Connection and ports**, choose **TLS (encrypted SIP)** for SIP TLS and SDES-SRTP. Upgrades keep the existing transport until you change it. On Debian, UDP defaults to MD5 Digest for compatibility with softphones such as Zoiper. TLS uses SHA-256 Digest. Administrators can set `RINGMEOW_SIP_LAB_MD5=0` to require SHA-256 Digest on UDP.
 4. Choose which phones may connect under **Set up a SIP device**:
    - **Any phone on my home network** (recommended, the default for new setups): any device on the network of Ringmeow's SIP address that logs in with a valid SIP username and password is accepted. You do not need its IP address, and it keeps working when the router gives it a new one. The network must be private and between a /16 and a /30. Give each phone its own SIP login: phones sharing one login take turns as the line's phone.
@@ -279,7 +279,7 @@ Open **Backup and restore** in the Dashboard over either HTTP or HTTPS. The back
 
 The overview reminds you to download a backup if you have never downloaded one from the Dashboard or the last one is more than 90 days old. **Backup and restore** shows the date of the last download.
 
-To restore, choose the backup, enter its passphrase and your current admin password, and confirm replacement. The app checks the backup before scheduling a restart. Sign in with the admin password and MFA from the restored backup. Update any SIP clients and firewall rules if the restored ports differ. Ringmeow keeps the prior database and caller lists in the protected state directory for rollback. On a different installation, pair again. Dedicated SIP logins stay inactive until you pair the same WhatsApp identity.
+To restore, choose the backup, enter its passphrase and your current admin password, and confirm replacement. Ringmeow checks the backup before scheduling a restart. Sign in with the admin password and MFA from the restored backup. Update any SIP clients and firewall rules if the restored ports differ. Ringmeow keeps the prior database and caller lists in the protected state directory for rollback. On a different installation, pair again. Dedicated SIP logins stay inactive until you pair the same WhatsApp identity.
 
 ## Testing and technical notes
 

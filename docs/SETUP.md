@@ -78,7 +78,7 @@ Phones still need a valid SIP username and password, and devices outside your ho
 
 **Only these addresses** (stricter). Use this for a PBX or FRITZ!Box with a fixed address, a VPN, or a network shared with people you do not trust:
 
-1. Find the IP address of your desk phone, PBX, or softphone. On a Yealink phone, its IP address is shown in the phone's status screen. Reserve it in your router so it stays the same.
+1. Find the IP address of your home phone, PBX, or softphone. On a Yealink phone, its IP address is shown in the phone's status screen. Reserve it in your router so it stays the same.
 2. Select **Only these addresses** and enter the IP address of your primary SIP device.
 3. If you have more devices, enter the other IP addresses under **Additional SIP device IPs**, separating them with commas. For example, `192.168.50.21, 192.168.50.22`.
 4. Enter the current admin password, save, and allow Ringmeow to restart.

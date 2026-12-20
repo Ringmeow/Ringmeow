@@ -25,6 +25,6 @@ Fixes go into the latest release only. Ringmeow updates itself automatically if 
 
 ## Scope
 
-In scope: the Ringmeow app, its Dashboard, the updater and release signing, the setup script at install.ringmeow.com, and the Docker image.
+In scope: the Ringmeow software, its Dashboard, the updater and release signing, the setup script at install.ringmeow.com, and the Docker image.
 
 Out of scope: WhatsApp itself, and the libraries Ringmeow uses (please report those to their projects; we update them regularly). The website www.ringmeow.com can be reported the same way.
