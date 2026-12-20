@@ -6,3 +6,24 @@ case "$arch" in
   amd64|arm64) ;;
   *) printf 'Ringmeow requires Debian amd64 or arm64 (detected %s).\n' "$arch" >&2; exit 1 ;;
 esac
+
+# Up to 1.0.17 the package itself installed the login message. dpkg forgets
+# a deleted one during this upgrade, so if it was deleted (turned off), note
+# that for the setup assistant, which then keeps it off. This only records
+# the owner's choice; the login itself is not changed.
+hook=/etc/update-motd.d/60-ringmeow
+note=/var/lib/ringmeow-setup/login-message
+if [ "${1:-}" = upgrade ] && [ ! -e "$hook" ] && [ ! -L "$hook" ] &&
+  dpkg-query -W -f='${Conffiles}\n' ringmeow 2>/dev/null |
+  awk -v f="$hook" '$1 == f { found = 1 } END { exit !found }'; then
+  dir=${note%/*}
+  [ -e "$dir" ] || [ -L "$dir" ] || mkdir -m 0755 "$dir" || :
+  if [ -d "$dir" ] && [ ! -L "$dir" ] && [ "$(stat -c %u "$dir")" = 0 ] &&
+    [ ! -e "$note" ] && [ ! -L "$note" ]; then
+    case $(stat -c %A "$dir") in
+      ?????w????|????????w?) ;;
+      *) tmp=$(mktemp "$dir/.login-message.XXXXXX") && { mv -fT "$tmp" "$note" || rm -f "$tmp"; } || : ;;
+    esac
+  fi
+fi
+exit 0
