@@ -391,6 +391,15 @@ jobs:
           test -d "$hook"
           grep -F 'Could not fully remove the Ringmeow login message' /tmp/ringmeow-uninstall.err
           rmdir "$hook"
+          # A folder at the note's name counts as "deleted"; uninstall removes
+          # setup's whole state folder, note included.
+          sh install.sh install "$(realpath "$package")"
+          rm "$hook" "$marker"
+          mkdir "$marker"
+          sh install.sh install "$(realpath "$package")"
+          test ! -e "$hook"; test -d "$marker"
+          test "$(stat -c %a /var/lib/ringmeow-setup/version)" = 644
+          fresh_start
 
   linux-firewall:
     strategy:

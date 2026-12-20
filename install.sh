@@ -1450,25 +1450,35 @@ install_nightly_check() {
 # someone deleted stays deleted on upgrade and repair.
 login_hook=/etc/update-motd.d/60-ringmeow
 login_marker=/var/lib/ringmeow-setup/login-message
+
+# Makes sure a folder setup writes into as root is safe: it (created 0755 if
+# missing) and every folder above it are real folders owned by root that
+# nobody else can write to. Only root can change such folders afterwards.
+safe_root_dir() {
+  run_as_root sh -c '
+    d=$1
+    [ -e "$d" ] || [ -L "$d" ] || mkdir -m 0755 -- "$d" || exit 1
+    while :; do
+      [ -d "$d" ] && [ ! -L "$d" ] && [ "$(stat -c %u -- "$d")" = 0 ] || exit 1
+      case $(stat -c %A -- "$d") in ?????w????|????????w?) exit 1 ;; esac
+      [ "$d" = / ] && exit 0
+      d=${d%/*}
+      [ -n "$d" ] || d=/
+    done
+  ' sh "$1"
+}
+
 add_login_message() {
+  if ! safe_root_dir "${login_hook%/*}" || ! safe_root_dir "${login_marker%/*}"; then
+    printf 'Could not add the login message (%s or %s is not a safe folder); Ringmeow works as normal without it.\n' "${login_hook%/*}" "${login_marker%/*}" >&2
+    return 0
+  fi
   run_as_root sh -c '
     set -eu
     umask 022
     hook=$1 marker=$2 src=/usr/lib/ringmeow/60-ringmeow
     hookdir=${hook%/*} markdir=${marker%/*}
     [ -f "$src" ] && [ ! -L "$src" ] || exit 0
-    # Only write into real directories owned by root that nobody else can
-    # write to.
-    safe_dir() {
-      [ -d "$1" ] && [ ! -L "$1" ] && [ "$(stat -c %u "$1")" = 0 ] || return 1
-      case $(stat -c %A "$1") in ?????w????|????????w?) return 1 ;; esac
-    }
-    [ -e "$hookdir" ] || mkdir -m 0755 "$hookdir"
-    [ -e "$markdir" ] || mkdir -m 0755 "$markdir"
-    if ! safe_dir "$hookdir" || ! safe_dir "$markdir"; then
-      echo "$hookdir or $markdir is not a safe folder." >&2
-      exit 1
-    fi
     # The note that setup has dealt with the message. It is put in place by
     # renaming, so it never follows a link or lands inside a folder.
     note() {
@@ -1510,19 +1520,21 @@ login_message_present() {
   run_as_root sh -c '[ -e "$1" ] || [ -L "$1" ] || [ -e "$2" ] || [ -L "$2" ]' sh "$login_hook" "$login_marker"
 }
 
-# Removes the login message and setup's note. A link is removed itself
-# (never what it points to); a folder at either name is left and reported.
+# Removes the login message and setup's note. The message is only removed
+# from a safe folder; a link is removed itself (never what it points to) and
+# a folder at its name is left and reported. The note lives in setup's own
+# state folder, which uninstall then removes as a whole.
 remove_login_message() {
+  safe_root_dir "${login_hook%/*}" || { printf '%s is not a safe folder.\n' "${login_hook%/*}" >&2; return 1; }
   run_as_root sh -c '
     status=0
-    for f in "$1" "$2"; do
-      if [ -L "$f" ] || [ -f "$f" ]; then
-        rm -f -- "$f" || status=1
-      elif [ -e "$f" ]; then
-        echo "Left $f in place: it is not a file." >&2
-        status=1
-      fi
-    done
+    if [ -L "$1" ] || [ -f "$1" ]; then
+      rm -f -- "$1" || status=1
+    elif [ -e "$1" ]; then
+      echo "Left $1 in place: it is not a file." >&2
+      status=1
+    fi
+    if [ -L "$2" ] || [ -e "$2" ]; then rm -rf -- "$2" || status=1; fi
     exit "$status"
   ' sh "$login_hook" "$login_marker"
 }
@@ -2731,7 +2743,10 @@ case "${1:-}" in
       run_as_root apt-get -o DPkg::Lock::Timeout=600 install -y -- "$package"
     fi
     printf 'Ringmeow %s package installation completed.\n' "$package_version"
-    run_as_root sh -c 'mkdir -p "${1%/*}" && printf "%s %s\n" "$2" "$(date -u +%Y-%m-%dT%H:%MZ)" > "$1"' sh "$setup_record" "$setup_version" || :
+    # Only into a safe folder, and put in place by rename (never through a link).
+    if safe_root_dir "${setup_record%/*}"; then
+      run_as_root sh -c 'umask 022; t=$(mktemp "${1%/*}/.version.XXXXXX") && printf "%s %s\n" "$2" "$(date -u +%Y-%m-%dT%H:%MZ)" > "$t" && chmod 0644 "$t" && mv -fT "$t" "$1" || { rm -f -- "$t"; exit 1; }' sh "$setup_record" "$setup_version" || :
+    fi
     add_login_message
     name=ringmeow
     if run_as_root systemctl is-active --quiet "$name.service"; then
