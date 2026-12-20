@@ -152,7 +152,8 @@ jobs:
             exit 1
           fi
           grep -Fq "./usr/lib/ringmeow/60-ringmeow" /tmp/ringmeow-files
-          dpkg-deb -c "$package" | grep -Eq '^-rw-r--r-- .* \./usr/lib/ringmeow/60-ringmeow$'
+          dpkg-deb -c "$package" > /tmp/ringmeow-listing
+          grep -Eq '^-rw-r--r-- .* \./usr/lib/ringmeow/60-ringmeow$' /tmp/ringmeow-listing
           grep -Fq "./usr/lib/ringmeow/login-message" /tmp/ringmeow-files
           if dpkg-deb --ctrl-tarfile "$package" | tar -xOf - ./conffiles | grep -Fq update-motd; then
             echo "The login message must not be a package conffile." >&2
