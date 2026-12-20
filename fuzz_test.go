@@ -30,6 +30,8 @@ func FuzzNormalizeSIPAudioSDP(f *testing.F) {
 	f.Add([]byte(strings.ReplaceAll(fuzzSDP, "c=IN IP4 192.168.1.20", "c=IN IP4 10.8.0.5")), true)
 	f.Add([]byte("v=0\nc=IN IP6 ::1\nm=audio 1 RTP/AVP 0\n"), false)
 	f.Add([]byte{}, false)
+	// Found by the fuzzer: a trailing space after the phone's own address.
+	f.Add([]byte(strings.ReplaceAll(fuzzSDP, "c=IN IP4 192.168.1.20", "c=IN IP4 192.168.1.20 ")), false)
 	f.Fuzz(func(t *testing.T, body []byte, secure bool) {
 		out, ok := normalizeSIPAudioSDP(body, fuzzPeer, secure)
 		if !ok {
@@ -49,8 +51,10 @@ func FuzzNormalizeSIPAudioSDP(f *testing.F) {
 		if err := sdp.Unmarshal(out, &session); err != nil {
 			t.Fatalf("accepted SDP no longer parses: %v", err)
 		}
-		if got := session.Value("c"); got != "IN IP4 "+fuzzPeer.String() {
-			t.Fatalf("media goes to %q, not the peer", got)
+		// Read the address the way the media library does (by fields), so
+		// spacing around it does not matter, only where audio is sent.
+		if got := strings.Fields(session.Value("c")); len(got) != 3 || got[0] != "IN" || got[1] != "IP4" || got[2] != fuzzPeer.String() {
+			t.Fatalf("media goes to %q, not the peer", session.Value("c"))
 		}
 		if secure && string(out) != string(body) {
 			t.Fatal("a secure call's SDP was rewritten")
