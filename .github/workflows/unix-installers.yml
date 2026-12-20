@@ -401,6 +401,30 @@ jobs:
           test ! -e "$hook"; test -d "$marker"
           test "$(stat -c %a /var/lib/ringmeow-setup/version)" = 644
           fresh_start
+          # Uninstall removes nothing through a linked state folder.
+          sh install.sh install "$(realpath "$package")"
+          rm -rf /var/lib/ringmeow-setup
+          mkdir /root/ringmeow-elsewhere
+          touch /root/ringmeow-elsewhere/login-message
+          ln -s /root/ringmeow-elsewhere /var/lib/ringmeow-setup
+          printf 'DELETE\n' | sh install.sh uninstall --purge 2> /tmp/ringmeow-uninstall.err
+          test -e /root/ringmeow-elsewhere/login-message
+          grep -F 'is not a safe folder' /tmp/ringmeow-uninstall.err
+          rm -f /var/lib/ringmeow-setup
+          rm -rf /root/ringmeow-elsewhere
+          # Deleted on 1.0.17 while setup's folder cannot be used: the
+          # package keeps the deletion in its spare note, and setup honours it.
+          old_install
+          rm "$hook"
+          rm -rf /var/lib/ringmeow-setup
+          touch /var/lib/ringmeow-setup
+          DEBIAN_FRONTEND=noninteractive apt-get install -y "$(realpath "$package")"
+          test -f /var/lib/ringmeow-login-message-off
+          rm /var/lib/ringmeow-setup
+          sh install.sh install "$(realpath "$package")"
+          test ! -e "$hook"; test -e "$marker"
+          test ! -e /var/lib/ringmeow-login-message-off
+          fresh_start
 
   linux-firewall:
     strategy:

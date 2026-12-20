@@ -13,17 +13,36 @@ esac
 # the owner's choice; the login itself is not changed.
 hook=/etc/update-motd.d/60-ringmeow
 note=/var/lib/ringmeow-setup/login-message
+spare=/var/lib/ringmeow-login-message-off
+# A folder root writes into: a real folder owned by root that nobody else can
+# write to.
+safe_dir() {
+  [ -d "$1" ] && [ ! -L "$1" ] && [ "$(stat -c %u -- "$1")" = 0 ] || return 1
+  case $(stat -c %A -- "$1") in ?????w????|????????w?) return 1 ;; esac
+}
+# Puts a note in place by renaming, so it never follows a link.
+put_note() {
+  dir=${1%/*}
+  if [ -f "$1" ] && [ ! -L "$1" ]; then return 0; fi
+  [ ! -e "$1" ] && [ ! -L "$1" ] || return 1
+  tmp=$(mktemp "$dir/.login-message.XXXXXX") || return 1
+  mv -fT "$tmp" "$1" || { rm -f "$tmp"; return 1; }
+}
+# Before 1.0.18 the package owned the login message. If its owner deleted it,
+# dpkg forgets it during this upgrade, so note the deletion now: the setup
+# assistant then leaves the message off. If setup's folder cannot be used,
+# the note goes straight into /var/lib instead.
 if [ "${1:-}" = upgrade ] && [ ! -e "$hook" ] && [ ! -L "$hook" ] &&
   dpkg-query -W -f='${Conffiles}\n' ringmeow 2>/dev/null |
   awk -v f="$hook" '$1 == f { found = 1 } END { exit !found }'; then
-  dir=${note%/*}
-  [ -e "$dir" ] || [ -L "$dir" ] || mkdir -m 0755 "$dir" || :
-  if [ -d "$dir" ] && [ ! -L "$dir" ] && [ "$(stat -c %u "$dir")" = 0 ] &&
-    [ ! -e "$note" ] && [ ! -L "$note" ]; then
-    case $(stat -c %A "$dir") in
-      ?????w????|????????w?) ;;
-      *) tmp=$(mktemp "$dir/.login-message.XXXXXX") && { mv -fT "$tmp" "$note" || rm -f "$tmp"; } || : ;;
-    esac
+  noted=
+  if safe_dir / && safe_dir /var && safe_dir /var/lib; then
+    dir=${note%/*}
+    [ -e "$dir" ] || [ -L "$dir" ] || mkdir -m 0755 "$dir" || :
+    if safe_dir "$dir" && put_note "$note"; then noted=1
+    elif put_note "$spare"; then noted=1
+    fi
   fi
+  [ -n "$noted" ] || echo "Ringmeow could not record that the login message was deleted, so the setup assistant may add it back. If it does, delete $hook again." >&2
 fi
 exit 0

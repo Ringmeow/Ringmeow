@@ -1426,6 +1426,10 @@ nightly_supported() {
 # Add or update the nightly check, then note what is switched on now.
 install_nightly_check() {
   nightly_supported || return 0
+  if ! safe_root_dir "$nightly_lib" create || ! safe_root_dir "$nightly_dir" create; then
+    printf 'Could not add the nightly check (%s or %s is not a safe folder); Ringmeow works as normal without it.\n' "$nightly_lib" "$nightly_dir" >&2
+    return 0
+  fi
   { nightly_check_text; printf '%s\n' '#RINGMEOW-SPLIT#'; boot_logo_helper_text; } | run_as_root sh -c '
     set -e
     lib=$1 unit=$2
@@ -1451,25 +1455,34 @@ install_nightly_check() {
 login_hook=/etc/update-motd.d/60-ringmeow
 login_marker=/var/lib/ringmeow-setup/login-message
 
-# Makes sure a folder setup writes into as root is safe: it (created 0755 if
-# missing) and every folder above it are real folders owned by root that
-# nobody else can write to. Only root can change such folders afterwards.
+# Makes sure a folder setup writes into (or removes from) as root is safe:
+# every folder above it, then the folder itself, are real folders owned by
+# root that nobody else can write to. With "create", a missing folder is made
+# (0755) once the folders above it have passed. Only root can change such
+# folders afterwards.
 safe_root_dir() {
   run_as_root sh -c '
-    d=$1
-    [ -e "$d" ] || [ -L "$d" ] || mkdir -m 0755 -- "$d" || exit 1
+    ok() {
+      [ -d "$1" ] && [ ! -L "$1" ] && [ "$(stat -c %u -- "$1")" = 0 ] || return 1
+      case $(stat -c %A -- "$1") in ?????w????|????????w?) return 1 ;; esac
+    }
+    leaf=$1 d=${1%/*}
+    [ -n "$d" ] || d=/
     while :; do
-      [ -d "$d" ] && [ ! -L "$d" ] && [ "$(stat -c %u -- "$d")" = 0 ] || exit 1
-      case $(stat -c %A -- "$d") in ?????w????|????????w?) exit 1 ;; esac
-      [ "$d" = / ] && exit 0
+      ok "$d" || exit 1
+      [ "$d" = / ] && break
       d=${d%/*}
       [ -n "$d" ] || d=/
     done
-  ' sh "$1"
+    if [ "$2" = create ] && [ ! -e "$leaf" ] && [ ! -L "$leaf" ]; then
+      mkdir -m 0755 -- "$leaf" || exit 1
+    fi
+    ok "$leaf"
+  ' sh "$1" "${2:-}"
 }
 
 add_login_message() {
-  if ! safe_root_dir "${login_hook%/*}" || ! safe_root_dir "${login_marker%/*}"; then
+  if ! safe_root_dir "${login_hook%/*}" create || ! safe_root_dir "${login_marker%/*}" create; then
     printf 'Could not add the login message (%s or %s is not a safe folder); Ringmeow works as normal without it.\n' "${login_hook%/*}" "${login_marker%/*}" >&2
     return 0
   fi
@@ -1495,6 +1508,13 @@ add_login_message() {
     fi
     # Deleted after setup added it: it stays deleted.
     if [ -e "$marker" ] || [ -L "$marker" ]; then exit 0; fi
+    # Deleted under 1.0.17 or earlier, noted by the package before upgrading
+    # (in its own data folder if the setup folder could not be used).
+    if [ -e /var/lib/ringmeow-login-message-off ] || [ -L /var/lib/ringmeow-login-message-off ]; then
+      note
+      rm -f /var/lib/ringmeow-login-message-off
+      exit 0
+    fi
     # Deleted while an older package (1.0.17 or earlier) owned it: dpkg still
     # lists it among the package files, so it stays deleted too.
     if dpkg-query -W -f="\${Conffiles}\n" ringmeow 2>/dev/null |
@@ -1517,26 +1537,40 @@ add_login_message() {
 }
 
 login_message_present() {
-  run_as_root sh -c '[ -e "$1" ] || [ -L "$1" ] || [ -e "$2" ] || [ -L "$2" ]' sh "$login_hook" "$login_marker"
+  run_as_root sh -c 'for f do [ -e "$f" ] || [ -L "$f" ] && exit 0; done; exit 1' sh "$login_hook" "$login_marker" /var/lib/ringmeow-login-message-off
 }
 
-# Removes the login message and setup's note. The message is only removed
-# from a safe folder; a link is removed itself (never what it points to) and
-# a folder at its name is left and reported. The note lives in setup's own
-# state folder, which uninstall then removes as a whole.
+# Removes the login message and setup's note, each only from a folder that
+# passes the safety check (a missing folder has nothing to remove). A link
+# is removed itself (never what it points to); a folder at the message's
+# name is left and reported.
 remove_login_message() {
-  safe_root_dir "${login_hook%/*}" || { printf '%s is not a safe folder.\n' "${login_hook%/*}" >&2; return 1; }
-  run_as_root sh -c '
-    status=0
-    if [ -L "$1" ] || [ -f "$1" ]; then
-      rm -f -- "$1" || status=1
-    elif [ -e "$1" ]; then
-      echo "Left $1 in place: it is not a file." >&2
+  status=0
+  if run_as_root test -e "${login_hook%/*}" || run_as_root test -L "${login_hook%/*}"; then
+    if safe_root_dir "${login_hook%/*}"; then
+      run_as_root sh -c '
+        if [ -L "$1" ] || [ -f "$1" ]; then
+          rm -f -- "$1"
+        elif [ -e "$1" ]; then
+          echo "Left $1 in place: it is not a file." >&2
+          exit 1
+        fi
+      ' sh "$login_hook" || status=1
+    else
+      printf '%s is not a safe folder, so nothing was removed from it.\n' "${login_hook%/*}" >&2
       status=1
     fi
-    if [ -L "$2" ] || [ -e "$2" ]; then rm -rf -- "$2" || status=1; fi
-    exit "$status"
-  ' sh "$login_hook" "$login_marker"
+  fi
+  if run_as_root test -e "${login_marker%/*}" || run_as_root test -L "${login_marker%/*}"; then
+    if safe_root_dir "${login_marker%/*}"; then
+      run_as_root rm -rf -- "$login_marker" || status=1
+    else
+      printf '%s is not a safe folder, so nothing was removed from it.\n' "${login_marker%/*}" >&2
+      status=1
+    fi
+  fi
+  run_as_root rm -f /var/lib/ringmeow-login-message-off || status=1
+  return "$status"
 }
 
 # After a menu change (updates, firewall, security), note the new state.
@@ -2744,7 +2778,7 @@ case "${1:-}" in
     fi
     printf 'Ringmeow %s package installation completed.\n' "$package_version"
     # Only into a safe folder, and put in place by rename (never through a link).
-    if safe_root_dir "${setup_record%/*}"; then
+    if safe_root_dir "${setup_record%/*}" create; then
       run_as_root sh -c 'umask 022; t=$(mktemp "${1%/*}/.version.XXXXXX") && printf "%s %s\n" "$2" "$(date -u +%Y-%m-%dT%H:%MZ)" > "$t" && chmod 0644 "$t" && mv -fT "$t" "$1" || { rm -f -- "$t"; exit 1; }' sh "$setup_record" "$setup_version" || :
     fi
     add_login_message
