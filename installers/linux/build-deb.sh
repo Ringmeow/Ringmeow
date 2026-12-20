@@ -28,7 +28,9 @@ chmod 0755 "$stage/usr/lib/ringmeow/ringmeow"
 install -m 0644 "$SQLCIPHER_PREFIX/lib/libsqlite3.so.0" "$stage/usr/lib/ringmeow/libsqlite3.so.0"
 ln -s libsqlite3.so.0 "$stage/usr/lib/ringmeow/libsqlite3.so"
 install -m 0755 installers/linux/open-dashboard installers/linux/firewall.py installers/linux/auto-update.py installers/linux/power-action installers/linux/login-message "$stage/usr/lib/ringmeow/"
-install -Dm0755 installers/linux/60-ringmeow "$stage/etc/update-motd.d/60-ringmeow"
+# The login message hook is shipped but not switched on: the package is just
+# the software, and the setup assistant (install.sh) turns the message on.
+install -m 0644 installers/linux/60-ringmeow "$stage/usr/lib/ringmeow/60-ringmeow"
 install -m 0644 installers/linux/ringmeow.service installers/linux/ringmeow-update.service installers/linux/ringmeow-update.timer installers/linux/ringmeow-power.path installers/linux/ringmeow-power.service installers/linux/ringmeow-firewall.path installers/linux/ringmeow-firewall.service "$stage/lib/systemd/system/"
 install -m 0644 installers/linux/ringmeow.conf "$stage/etc/ringmeow/"
 install -Dm0644 installers/linux/ringmeow-dashboard.conf "$stage/etc/fail2ban/filter.d/ringmeow-dashboard.conf"
@@ -36,7 +38,7 @@ install -Dm0644 installers/linux/ringmeow.desktop "$stage/usr/share/applications
 install -Dm0644 installers/linux/ringmeow.metainfo.xml "$stage/usr/share/metainfo/ringmeow.metainfo.xml"
 install -Dm0644 admin_assets/ringmeow-icon.svg "$stage/usr/share/icons/hicolor/scalable/apps/ringmeow.svg"
 install -m 0755 installers/linux/postinst installers/linux/prerm installers/linux/postrm "$stage/DEBIAN/"
-printf '/etc/ringmeow/ringmeow.conf\n/etc/update-motd.d/60-ringmeow\n' > "$stage/DEBIAN/conffiles"
+printf '/etc/ringmeow/ringmeow.conf\n' > "$stage/DEBIAN/conffiles"
 
 notices="$stage/usr/share/doc/ringmeow/licenses"
 install -m 0644 LICENSE "$notices/ringmeow-gpl-3.0"

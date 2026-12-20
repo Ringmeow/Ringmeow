@@ -145,9 +145,18 @@ jobs:
           grep -Fq "./usr/share/applications/ringmeow.desktop" /tmp/ringmeow-files
           grep -Fq "./usr/share/icons/hicolor/scalable/apps/ringmeow.svg" /tmp/ringmeow-files
           grep -Fq "./usr/share/metainfo/ringmeow.metainfo.xml" /tmp/ringmeow-files
-          grep -Fq "./etc/update-motd.d/60-ringmeow" /tmp/ringmeow-files
+          # The package ships the login message but does not switch it on:
+          # only the setup assistant changes the login.
+          if grep -Fq "./etc/update-motd.d/" /tmp/ringmeow-files; then
+            echo "The package must not add a login message by itself." >&2
+            exit 1
+          fi
+          grep -Fq "./usr/lib/ringmeow/60-ringmeow" /tmp/ringmeow-files
           grep -Fq "./usr/lib/ringmeow/login-message" /tmp/ringmeow-files
-          dpkg-deb --ctrl-tarfile "$package" | tar -xOf - ./conffiles | grep -Fxq /etc/update-motd.d/60-ringmeow
+          if dpkg-deb --ctrl-tarfile "$package" | tar -xOf - ./conffiles | grep -Fq update-motd; then
+            echo "The login message must not be a package conffile." >&2
+            exit 1
+          fi
           python3 -m py_compile installers/linux/firewall.py
           python3 .github/scripts/test-debian-updater.py
           python3 .github/scripts/test-power-action.py
@@ -193,6 +202,10 @@ jobs:
           sed -i -e 's/^Version: .*/Version: 0.1.11-1/' /tmp/ringmeow-legacy/DEBIAN/control
           dpkg-deb --root-owner-group --build /tmp/ringmeow-legacy /tmp/ringmeow-legacy.deb
           sh install.sh install /tmp/ringmeow-legacy.deb
+          # The setup assistant switched the login message on.
+          test -x /etc/update-motd.d/60-ringmeow
+          test -e /var/lib/ringmeow-setup/login-message
+          cmp installers/linux/60-ringmeow /etc/update-motd.d/60-ringmeow
           printf '\n# Migration check\n' >> /etc/ringmeow/ringmeow.conf
           touch /var/lib/ringmeow/migration-check
           key_before=$(sha256sum /var/lib/ringmeow/secrets/session-key)
@@ -216,7 +229,10 @@ jobs:
             echo "Unsigned network fixture was accepted" >&2
             exit 1
           fi
+          # Someone who deleted the login message keeps it off on upgrade.
+          rm /etc/update-motd.d/60-ringmeow
           sh install.sh install "$(realpath "$package")"
+          test ! -e /etc/update-motd.d/60-ringmeow
           test "$(dpkg-query -W -f='${db:Status-Status}' ringmeow)" = installed
           test "$(dpkg-query -W -f='${Version}' ringmeow)" = "$(dpkg-deb -f "$package" Version)"
           cmp admin_assets/ringmeow-logo.svg /usr/lib/ringmeow/logo.svg
@@ -287,12 +303,17 @@ jobs:
           if sh install.sh uninstall --purge </dev/null; then exit 1; fi
           sh install.sh uninstall > /tmp/removal.log
           grep -F 'Your Ringmeow settings and data have been preserved.' /tmp/removal.log
+          # Uninstalling through the setup assistant takes its login message away.
+          test ! -e /etc/update-motd.d/60-ringmeow
+          test ! -e /var/lib/ringmeow-setup/login-message
           for path in /var/lib/ringmeow /var/lib/ringmeow-updater /var/lib/ringmeow-update-settings /var/lib/ringmeow-service-owner /var/lib/ringmeow-call.lock /etc/ringmeow; do
             if test -e "$path"; then grep -Fx "  $path" /tmp/removal.log; else ! grep -Fx "  $path" /tmp/removal.log || exit 1; fi
           done
           sh install.sh install "$(realpath "$package")"
           test "$(snapshot)" = "$before"
+          test -x /etc/update-motd.d/60-ringmeow
           printf 'DELETE\n' | sh install.sh uninstall --purge
+          test ! -e /etc/update-motd.d/60-ringmeow
           test ! -e /var/lib/ringmeow
           if getent passwd ringmeow || getent group ringmeow; then exit 1; fi
 
@@ -555,7 +576,10 @@ jobs:
           ss -Hlun | grep -Fq "192.168.53.1:$sip_port"
           curl --retry 10 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8443/login -o /tmp/ringmeow-lan.html
           lan_address=$(sudo python3 -c 'import json; print(json.load(open("/run/ringmeow/connection.json"))["adminLan"])')
-          sudo /etc/update-motd.d/60-ringmeow | tee /tmp/ringmeow-motd
+          # Installed with apt alone: the login is unchanged, and the shipped
+          # hook still works for the setup assistant to switch on.
+          test ! -e /etc/update-motd.d/60-ringmeow
+          sudo sh /usr/lib/ringmeow/60-ringmeow | tee /tmp/ringmeow-motd
           grep -Fq "Welcome to Ringmeow!" /tmp/ringmeow-motd
           grep -Fq "is running." /tmp/ringmeow-motd
           grep -Fq "https://$lan_address:8443" /tmp/ringmeow-motd
@@ -893,7 +917,13 @@ jobs:
           (cd dist && printf '%s  Ringmeow.deb\n' "$(cat Ringmeow.deb.sha256)" | sha256sum -c -)
           tag="v$(dpkg-deb -f dist/Ringmeow.deb Version)"
           cat > release-notes.md <<'NOTES'
-          ### More testing before every release
+          ### The setup assistant adds the login message, not the package
+
+          - Installing the Ringmeow package by itself no longer adds the **Welcome to Ringmeow** login message. The package is just the software; the setup assistant now adds the message when you install, upgrade or repair with it.
+          - The setup assistant (`bash <(curl -fsSL https://install.ringmeow.com)`) was updated on 20 December 2026, to version `2026.12.20.1`, to do this. If you deleted `/etc/update-motd.d/60-ringmeow` to turn the message off, it stays off. Uninstalling with the setup assistant removes it.
+          - If you already have the message, nothing changes for you. Nothing else in Ringmeow or the Dashboard changes.
+
+          ### Earlier in 1.0.17: More testing before every release
 
           - **Fuzz tests and race detector:** every release is now also tested by feeding random, broken input to the parts of Ringmeow that read call setup messages, phone numbers, the SIP device list and version numbers, and by running all tests under Go's race detector. Any problem stops the release.
           - **Fixed:** the fuzz tests found that a few unusual numbers could be turned into numbers longer than any real phone number. These are now refused.

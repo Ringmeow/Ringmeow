@@ -45,7 +45,7 @@ trap 'exit 143' TERM
 
 # The setup script's own version: shown in the menu, saved when setup
 # installs or repairs, and reported by health diagnostics.
-setup_version=2026.12.19.3
+setup_version=2026.12.20.1
 setup_record=/var/lib/ringmeow-setup/version
 
 # Reads an answer into the variable named $1. Express setup answers by itself
@@ -1445,6 +1445,37 @@ install_nightly_check() {
   printf '\nEvery night Ringmeow checks that everything is still purrrrfect: main menu option 5 shows the result.\n'
 }
 
+# The login message ("Welcome to Ringmeow!"). The package only ships it; the
+# setup assistant switches it on. A marker remembers that it did, so a message
+# someone deleted stays deleted on upgrade and repair.
+login_hook=/etc/update-motd.d/60-ringmeow
+login_marker=/var/lib/ringmeow-setup/login-message
+add_login_message() {
+  run_as_root sh -c '
+    hook=$1 marker=$2 src=/usr/lib/ringmeow/60-ringmeow
+    [ -f "$src" ] || exit 0
+    # A message already in place (from an older package, or edited by its
+    # owner) is left exactly as it is; only the note that setup added it is
+    # made. Once deleted, it stays deleted.
+    if [ -e "$hook" ] || [ -L "$hook" ]; then
+      if [ -f "$hook" ] && [ ! -L "$hook" ] && [ ! -e "$marker" ]; then
+        mkdir -p "${marker%/*}" && : > "$marker"
+      fi
+      exit 0
+    elif [ -e "$marker" ]; then
+      exit 0
+    fi
+    mkdir -p "${hook%/*}" "${marker%/*}"
+    tmp=$(mktemp "${hook%/*}/.60-ringmeow.XXXXXX")
+    cat "$src" > "$tmp" && chmod 0755 "$tmp" && mv -f "$tmp" "$hook" || { rm -f "$tmp"; exit 1; }
+    : > "$marker"
+  ' sh "$login_hook" "$login_marker" || printf 'Could not add the login message; Ringmeow works as normal without it.\n' >&2
+}
+
+remove_login_message() {
+  run_as_root rm -f -- "$login_hook" "$login_marker" || :
+}
+
 # After a menu change (updates, firewall, security), note the new state.
 nightly_record() {
   run_as_root test -f "$nightly_lib/nightly-check" || return 0
@@ -2650,6 +2681,7 @@ case "${1:-}" in
     fi
     printf 'Ringmeow %s package installation completed.\n' "$package_version"
     run_as_root sh -c 'mkdir -p "${1%/*}" && printf "%s %s\n" "$2" "$(date -u +%Y-%m-%dT%H:%MZ)" > "$1"' sh "$setup_record" "$setup_version" || :
+    add_login_message
     name=ringmeow
     if run_as_root systemctl is-active --quiet "$name.service"; then
       printf 'Health check: Ringmeow service is running.\n'
@@ -2713,6 +2745,9 @@ case "${1:-}" in
     fi
     if run_as_root test -e "$nightly_dir" || run_as_root test -e "$nightly_lib" || run_as_root test -e "/etc/systemd/system/$nightly_unit.timer"; then
       remove_nightly_check && printf 'The nightly check was removed.\n'
+    fi
+    if run_as_root test -e "$login_hook" || run_as_root test -e "$login_marker"; then
+      remove_login_message && printf 'The Ringmeow login message was removed.\n'
     fi
     if [ "$operation" = purge ]; then
       run_as_root rm -rf --one-file-system -- /var/lib/ringmeow

@@ -106,6 +106,7 @@ const backupReminderAge = 90 * 24 * time.Hour
 // an entry get a plain "updated" note with a link to the release notes.
 func whatsNew(version string) string {
 	notes := map[string]string{
+		"1.0.18": "Installing the Ringmeow package by itself no longer changes your computer's login message. The setup assistant adds the Welcome to Ringmeow message instead. If you already have it, nothing changes.",
 		"1.0.17": "Ringmeow is now tested even more thoroughly before every release, and checked by about 70 antivirus programs. A few rare problems were fixed along the way, and the Phones page now says home phone instead of desk phone.",
 		"1.0.16": "Ben and Jerry, Misty's guinea pig big brothers, now sit in the garden on the sign-in pictures, in the snow in December. A library used by the phone side of Ringmeow was also updated for a security fix.",
 		"1.0.15": "When you log in to the Ringmeow computer it now says Welcome to Ringmeow! The setup assistant has an Express way that sets everything up with one question, a Ringmeow start-up logo and a nightly check that everything is still purrrrfect.",
@@ -158,7 +159,7 @@ func whatsNewSince(seen, version string) string {
 }
 
 // noteVersions lists the versions with a note, newest first.
-var noteVersions = []string{"1.0.17", "1.0.16", "1.0.15", "1.0.14", "1.0.13", "1.0.12", "1.0.11", "1.0.10", "1.0.9", "1.0.8", "1.0.7", "1.0.6", "1.0.5", "1.0.4", "1.0.3", "1.0.2", "1.0.1", "1.0.0"}
+var noteVersions = []string{"1.0.18", "1.0.17", "1.0.16", "1.0.15", "1.0.14", "1.0.13", "1.0.12", "1.0.11", "1.0.10", "1.0.9", "1.0.8", "1.0.7", "1.0.6", "1.0.5", "1.0.4", "1.0.3", "1.0.2", "1.0.1", "1.0.0"}
 
 func compareVersions(a, b string) int {
 	as, bs := strings.Split(a, "."), strings.Split(b, ".")

@@ -170,6 +170,8 @@ On a Raspberry Pi, a Debian PC or a virtual machine, interactive setup adds the 
 
 Interactive setup also adds a nightly check (`ringmeow-nightly-check.timer`, about 05:15; script in `/usr/local/lib/ringmeow-setup`, results in `/var/lib/ringmeow-setup`). It repairs the start-up logo if an update reset it and compares the firewall, Fail2Ban, automatic security updates and the Ringmeow service with what setup left switched on. It reports in health diagnostics and never changes those settings itself. Uninstall removes the timer, script and results.
 
+The setup assistant also adds the **Welcome to Ringmeow** login message (`/etc/update-motd.d/60-ringmeow`), which shows the version and the Dashboard address at each console or SSH login. Installing the Ringmeow package by itself does not change the login message: the package is just the software. To turn the message off, delete that file; upgrades and the setup assistant leave it deleted. Uninstall removes it.
+
 If the computer still has its factory name, such as `raspberrypi` or `debian`, interactive setup also offers to rename it to `ringmeow` (Yes by default), so it can be found as `ringmeow.local` on the home network. A name you chose is left alone, and so are containers such as Proxmox LXC, whose names are set where they are managed. Main menu option 9 changes the name at any time; give each Ringmeow computer its own name if you have more than one. Uninstall removes Ringmeow’s Dashboard, SIP and RTP rules and its Fail2Ban jail. UFW, its on or off setting, the `Ringmeow (SSH)` rules and Fail2Ban remain, so SSH stays reachable.
 
 Full uninstall also purges Ringmeow’s local settings, data, and dedicated system account. Saved backups, downloaded installers, and system logs remain on the machine.
