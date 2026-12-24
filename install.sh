@@ -45,7 +45,7 @@ trap 'exit 143' TERM
 
 # The setup script's own version: shown in the menu, saved when setup
 # installs or repairs, and reported by health diagnostics.
-setup_version=2026.12.19.3
+setup_version=2026.12.24.1
 setup_record=/var/lib/ringmeow-setup/version
 
 # Reads an answer into the variable named $1. Express setup answers by itself
@@ -458,10 +458,10 @@ network_review() {
     nmcli -f NAME,DEVICE,TYPE connection show --active || :
   fi
   if [ -n "${SSH_CONNECTION:-}" ] || [ -n "${SSH_TTY:-}" ]; then
-    printf 'SSH session detected. Changing the address may disconnect you.\n'
+    printf 'SSH session detected. Changing the IP address may disconnect you.\n'
   fi
-  printf 'Recommended: reserve the current address in your router DHCP settings.\n'
-  printf 'For Proxmox LXC, configure the address in Proxmox.\n'
+  printf 'Recommended: reserve the current IP address in your router DHCP settings.\n'
+  printf 'For Proxmox LXC, configure the IP address in Proxmox.\n'
   printf 'No network settings have been changed.\n'
 }
 
@@ -1426,6 +1426,10 @@ nightly_supported() {
 # Add or update the nightly check, then note what is switched on now.
 install_nightly_check() {
   nightly_supported || return 0
+  if ! safe_root_dir "$nightly_lib" create || ! safe_root_dir "$nightly_dir" create; then
+    printf 'Could not add the nightly check (%s or %s is not a safe folder); Ringmeow works as normal without it.\n' "$nightly_lib" "$nightly_dir" >&2
+    return 0
+  fi
   { nightly_check_text; printf '%s\n' '#RINGMEOW-SPLIT#'; boot_logo_helper_text; } | run_as_root sh -c '
     set -e
     lib=$1 unit=$2
@@ -1445,22 +1449,171 @@ install_nightly_check() {
   printf '\nEvery night Ringmeow checks that everything is still purrrrfect: main menu option 5 shows the result.\n'
 }
 
+# The login message ("Welcome to Ringmeow!"). The package only ships it; the
+# setup assistant switches it on. A marker remembers that it did, so a message
+# someone deleted stays deleted on upgrade and repair.
+login_hook=/etc/update-motd.d/60-ringmeow
+login_marker=/var/lib/ringmeow-setup/login-message
+
+# Makes sure a folder setup writes into (or removes from) as root is safe:
+# every folder above it, then the folder itself, are real folders owned by
+# root that nobody else can write to. With "create", a missing folder is made
+# (0755) once the folders above it have passed. Only root can change such
+# folders afterwards.
+safe_root_dir() {
+  run_as_root sh -c '
+    ok() {
+      [ -d "$1" ] && [ ! -L "$1" ] && [ "$(stat -c %u -- "$1")" = 0 ] || return 1
+      case $(stat -c %A -- "$1") in ?????w????|????????w?) return 1 ;; esac
+    }
+    leaf=$1 d=${1%/*}
+    [ -n "$d" ] || d=/
+    while :; do
+      ok "$d" || exit 1
+      [ "$d" = / ] && break
+      d=${d%/*}
+      [ -n "$d" ] || d=/
+    done
+    if [ "$2" = create ] && [ ! -e "$leaf" ] && [ ! -L "$leaf" ]; then
+      mkdir -m 0755 -- "$leaf" || exit 1
+    fi
+    ok "$leaf"
+  ' sh "$1" "${2:-}"
+}
+
+add_login_message() {
+  if ! safe_root_dir "${login_hook%/*}" create || ! safe_root_dir "${login_marker%/*}" create; then
+    printf 'Could not add the login message (%s or %s is not a safe folder); Ringmeow works as normal without it.\n' "${login_hook%/*}" "${login_marker%/*}" >&2
+    return 0
+  fi
+  run_as_root sh -c '
+    set -eu
+    umask 022
+    hook=$1 marker=$2 src=/usr/lib/ringmeow/60-ringmeow
+    hookdir=${hook%/*} markdir=${marker%/*}
+    [ -f "$src" ] && [ ! -L "$src" ] || exit 0
+    # The note that setup has dealt with the message. It is put in place by
+    # renaming, so it never follows a link or lands inside a folder.
+    note() {
+      if [ -f "$marker" ] && [ ! -L "$marker" ]; then return 0; fi
+      t=$(mktemp "$markdir/.login-message.XXXXXX")
+      mv -fT "$t" "$marker" || { rm -f "$t"; return 1; }
+    }
+    # A message already there (from an older package, or edited by its
+    # owner) is left exactly as it is. Anything else at that name (a link, a
+    # folder) is left alone too.
+    if [ -e "$hook" ] || [ -L "$hook" ]; then
+      if [ -f "$hook" ] && [ ! -L "$hook" ]; then note; fi
+      exit 0
+    fi
+    # Deleted after setup added it: it stays deleted.
+    if [ -e "$marker" ] || [ -L "$marker" ]; then exit 0; fi
+    # Deleted under 1.0.17 or earlier, noted by the package before upgrading
+    # (in its own data folder if the setup folder could not be used).
+    if [ -e /var/lib/ringmeow-login-message-off ] || [ -L /var/lib/ringmeow-login-message-off ]; then
+      note
+      rm -f /var/lib/ringmeow-login-message-off
+      exit 0
+    fi
+    # Deleted while an older package (1.0.17 or earlier) owned it: dpkg still
+    # lists it among the package files, so it stays deleted too.
+    if dpkg-query -W -f="\${Conffiles}\n" ringmeow 2>/dev/null |
+      awk -v f="$hook" "\$1 == f { found = 1 } END { exit !found }"; then
+      note
+      exit 0
+    fi
+    # Published with a hard link, which never replaces anything that
+    # appeared meanwhile. If setup stops before the note is made, the next
+    # run finds the message and makes the note.
+    t=$(mktemp "$hookdir/.60-ringmeow.XXXXXX")
+    if cat "$src" > "$t" && chmod 0755 "$t" && ln -T -- "$t" "$hook"; then
+      rm -f -- "$t"
+    else
+      rm -f -- "$t"
+      exit 1
+    fi
+    note
+  ' sh "$login_hook" "$login_marker" || printf 'Could not add the login message; Ringmeow works as normal without it.\n' >&2
+}
+
+login_message_present() {
+  run_as_root sh -c 'for f do [ -e "$f" ] || [ -L "$f" ] && exit 0; done; exit 1' sh "$login_hook" "$login_marker" /var/lib/ringmeow-login-message-off
+}
+
+# Removes the login message and setup's note, each only from a folder that
+# passes the safety check (a missing folder has nothing to remove). A link
+# is removed itself (never what it points to); a folder at the message's
+# name is left and reported.
+remove_login_message() {
+  status=0
+  if run_as_root test -e "${login_hook%/*}" || run_as_root test -L "${login_hook%/*}"; then
+    if safe_root_dir "${login_hook%/*}"; then
+      run_as_root sh -c '
+        if [ -L "$1" ] || [ -f "$1" ]; then
+          rm -f -- "$1"
+        elif [ -e "$1" ]; then
+          echo "Left $1 in place: it is not a file." >&2
+          exit 1
+        fi
+      ' sh "$login_hook" || status=1
+    else
+      printf '%s is not a safe folder, so nothing was removed from it.\n' "${login_hook%/*}" >&2
+      status=1
+    fi
+  fi
+  if run_as_root test -e "${login_marker%/*}" || run_as_root test -L "${login_marker%/*}"; then
+    if safe_root_dir "${login_marker%/*}"; then
+      run_as_root rm -rf -- "$login_marker" || status=1
+    else
+      printf '%s is not a safe folder, so nothing was removed from it.\n' "${login_marker%/*}" >&2
+      status=1
+    fi
+  fi
+  if run_as_root test -e /var/lib/ringmeow-login-message-off || run_as_root test -L /var/lib/ringmeow-login-message-off; then
+    if safe_root_dir /var/lib; then
+      run_as_root rm -f /var/lib/ringmeow-login-message-off || status=1
+    else
+      printf '/var/lib is not a safe folder, so nothing was removed from it.\n' >&2
+      status=1
+    fi
+  fi
+  return "$status"
+}
+
 # After a menu change (updates, firewall, security), note the new state.
 nightly_record() {
   run_as_root test -f "$nightly_lib/nightly-check" || return 0
+  # Only from, and into, folders that pass the safety check.
+  safe_root_dir "$nightly_lib" && safe_root_dir "$nightly_dir" || return 0
   run_as_root sh "$nightly_lib/nightly-check" record || :
 }
 
+# Removes the nightly check's timer, then its two folders, each only from a
+# parent folder that passes the safety check (the folder itself may be a
+# link: only the link is removed then).
 remove_nightly_check() {
+  status=0
   run_as_root sh -c '
     unit=$1
-    if [ -f "/etc/systemd/system/$unit.timer" ] || [ -f "/etc/systemd/system/$unit.service" ]; then
+    # A broken link left in place of either file counts too.
+    if [ -e "/etc/systemd/system/$unit.timer" ] || [ -L "/etc/systemd/system/$unit.timer" ] ||
+      [ -e "/etc/systemd/system/$unit.service" ] || [ -L "/etc/systemd/system/$unit.service" ]; then
       systemctl disable --now "$unit.timer" >/dev/null 2>&1 || :
-      rm -f "/etc/systemd/system/$unit.timer" "/etc/systemd/system/$unit.service"
+      rm -f "/etc/systemd/system/$unit.timer" "/etc/systemd/system/$unit.service" || failed=1
       systemctl daemon-reload 2>/dev/null || :
+      [ -z "${failed:-}" ] || { echo "Could not remove the nightly check timer." >&2; exit 1; }
     fi
-    rm -rf -- "$2" "$3"
-  ' sh "$nightly_unit" "$nightly_lib" "$nightly_dir"
+  ' sh "$nightly_unit" || status=1
+  for d in "$nightly_lib" "$nightly_dir"; do
+    run_as_root test -e "$d" || run_as_root test -L "$d" || continue
+    if safe_root_dir "${d%/*}"; then
+      run_as_root rm -rf -- "$d" || status=1
+    else
+      printf '%s is not a safe folder, so %s was left in place.\n' "${d%/*}" "$d" >&2
+      status=1
+    fi
+  done
+  return "$status"
 }
 
 nightly_report() {
@@ -2504,7 +2657,7 @@ except HTTPError as error:
     if message:
         reason = unescape(message.group(1)).strip()
         if "No LAN SIP device is configured" in reason:
-            reason = "The backup has no LAN SIP device address. Choose Restore again and enter your phone or PBX IP, or type local to keep SIP on this computer."
+            reason = "The backup has no LAN SIP device IP address. Choose Restore again and enter your phone or PBX IP, or type local to keep SIP on this computer."
         sys.exit(reason)
     sys.exit(f"Dashboard request failed (HTTP {error.code}).")
 except (ValueError, OSError, URLError, EOFError) as error:
@@ -2649,7 +2802,11 @@ case "${1:-}" in
       run_as_root apt-get -o DPkg::Lock::Timeout=600 install -y -- "$package"
     fi
     printf 'Ringmeow %s package installation completed.\n' "$package_version"
-    run_as_root sh -c 'mkdir -p "${1%/*}" && printf "%s %s\n" "$2" "$(date -u +%Y-%m-%dT%H:%MZ)" > "$1"' sh "$setup_record" "$setup_version" || :
+    # Only into a safe folder, and put in place by rename (never through a link).
+    if safe_root_dir "${setup_record%/*}" create; then
+      run_as_root sh -c 'umask 022; t=$(mktemp "${1%/*}/.version.XXXXXX") && printf "%s %s\n" "$2" "$(date -u +%Y-%m-%dT%H:%MZ)" > "$t" && chmod 0644 "$t" && mv -fT "$t" "$1" || { rm -f -- "$t"; exit 1; }' sh "$setup_record" "$setup_version" || :
+    fi
+    add_login_message
     name=ringmeow
     if run_as_root systemctl is-active --quiet "$name.service"; then
       printf 'Health check: Ringmeow service is running.\n'
@@ -2711,8 +2868,20 @@ case "${1:-}" in
     if run_as_root test -d "$boot_logo_state"; then
       boot_logo_run off forget && printf 'The Ringmeow start-up logo was removed.\n'
     fi
-    if run_as_root test -e "$nightly_dir" || run_as_root test -e "$nightly_lib" || run_as_root test -e "/etc/systemd/system/$nightly_unit.timer"; then
-      remove_nightly_check && printf 'The nightly check was removed.\n'
+    # Before the nightly check, whose folder also holds the login note.
+    if login_message_present; then
+      if remove_login_message; then
+        printf 'The Ringmeow login message was removed.\n'
+      else
+        printf 'Could not fully remove the Ringmeow login message (%s).\n' "$login_hook" >&2
+      fi
+    fi
+    if run_as_root sh -c 'for f do [ -e "$f" ] || [ -L "$f" ] && exit 0; done; exit 1' sh "$nightly_dir" "$nightly_lib" "/etc/systemd/system/$nightly_unit.timer" "/etc/systemd/system/$nightly_unit.service"; then
+      if remove_nightly_check; then
+        printf 'The nightly check was removed.\n'
+      else
+        printf 'Could not fully remove the nightly check.\n' >&2
+      fi
     fi
     if [ "$operation" = purge ]; then
       run_as_root rm -rf --one-file-system -- /var/lib/ringmeow
