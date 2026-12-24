@@ -466,7 +466,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 				view.SIPDeviceIP = view.SIPPeer
 			}
 			if view.SIPLocalOnly && connection.canConfigureSIP() && connection.lanAddress.IsValid() {
-				view.SIPNetworkAddress = netip.AddrPortFrom(connection.lanAddress, uint16(connection.ports.SIP)).String() // #nosec G115 -- SIP ports are checked to be 1024–65535 when saved
+				view.SIPNetworkAddress = netip.AddrPortFrom(connection.lanAddress, port16(connection.ports.SIP)).String()
 			}
 			view.AdditionalSIPPeers = approved
 			view.SIPDeviceNames = passwords.snapshot().SIPDeviceNames

@@ -23,7 +23,7 @@ func selectSIPListeningAddress(device string, port int) (netip.Addr, error) {
 	if err != nil {
 		return netip.Addr{}, errors.New("Enter the private IPv4 address of your SIP device or PBX.")
 	}
-	socket, err := net.DialUDP("udp4", nil, net.UDPAddrFromAddrPort(netip.AddrPortFrom(peer, uint16(port)))) // #nosec G115 -- SIP ports are checked to be 1024–65535 when saved
+	socket, err := net.DialUDP("udp4", nil, net.UDPAddrFromAddrPort(netip.AddrPortFrom(peer, port16(port))))
 	if err != nil {
 		return netip.Addr{}, errors.New("This PC has no usable network route to the SIP device IP address.")
 	}

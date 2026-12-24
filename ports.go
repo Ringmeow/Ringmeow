@@ -144,3 +144,13 @@ func dashboardSubnet(bind netip.Addr) (netip.Prefix, error) {
 	}
 	return netip.Prefix{}, errors.New("could not determine the dashboard LAN subnet")
 }
+
+// port16 turns a port number into the 16-bit form addresses use. Ports are
+// checked when saved, so a number outside 1–65535 never reaches it; if one
+// did, it gives 0 instead of wrapping round to another port.
+func port16(port int) uint16 {
+	if port < 1 || port > 65535 {
+		return 0
+	}
+	return uint16(port)
+}

@@ -388,3 +388,11 @@ func TestCallsKeepNumberNameAndLength(t *testing.T) {
 		t.Fatalf("named outgoing entry %+v", entry)
 	}
 }
+
+func TestPort16NeverWrapsRound(t *testing.T) {
+	for in, want := range map[int]uint16{5060: 5060, 1: 1, 65535: 65535, 0: 0, -1: 0, 65536: 0, 70000: 0} {
+		if got := port16(in); got != want {
+			t.Fatalf("port16(%d) = %d, want %d", in, got, want)
+		}
+	}
+}
