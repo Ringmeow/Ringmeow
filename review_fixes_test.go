@@ -34,6 +34,10 @@ func TestDashboardSpareHeightGoesBelowThePages(t *testing.T) {
 	if !strings.Contains("\n"+string(css), rule) {
 		t.Fatal("dashboard.css: the Dashboard grid needs rows auto 1fr, or short pages are pushed down on tall screens")
 	}
+	// The top bar's logo matches the website's (44px tall on computers).
+	if !strings.Contains("\n"+string(css), "\n.brand-image { display: block; width: auto; height: 44px; max-width: 100%; }\n") {
+		t.Fatal("dashboard.css: the top bar logo should be 44px tall, as on www.ringmeow.com")
+	}
 }
 
 // An update that skips releases still shows their notes, such as the

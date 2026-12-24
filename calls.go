@@ -156,7 +156,7 @@ const backupReminderAge = 90 * 24 * time.Hour
 // an entry get a plain "updated" note with a link to the release notes.
 func whatsNew(version string) string {
 	notes := map[string]string{
-		"1.0.21": "On a tall screen, short Dashboard pages such as Connection & ports no longer start with a big empty space under the top bar. Nothing else changes.",
+		"1.0.21": "On a tall screen, short Dashboard pages such as Connection & ports no longer start with a big empty space under the top bar, and the Ringmeow logo in the top bar is now the same size as on the website. Nothing else changes.",
 		"1.0.20": "New Webhook for calls sends each call to your home automation, such as Home Assistant. A new Log page shows Ringmeow's latest messages to help find problems. The Dashboard has a fresh look: the top bar and menu are rounded cards, settings are grouped into cards, and on phones the menu folds away behind a Menu button.",
 		"1.0.19": "The setup assistant can now show your computer's IP address and make it static, change it, or set it back to automatic, with an automatic undo if you lose the connection. The Dashboard now says Additional SIP device IP addresses. Recent calls is now Call history: it shows whether each call was incoming or outgoing and which line it used, lists calls made from your home phones, and has its own page in the menu with the last 200 calls.",
 		"1.0.18": "Installing the Ringmeow package by itself no longer changes your computer's login message. The setup assistant adds the Welcome to Ringmeow message instead. If you already have it, nothing changes. The Dashboard now says IP address wherever it means a network address.",

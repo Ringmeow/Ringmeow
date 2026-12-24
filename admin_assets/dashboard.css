@@ -19,7 +19,8 @@ a { color: var(--accent); }
 .top { position: sticky; top: 0; z-index: 10; border-bottom: 1px solid var(--line); background: #141e1a; }
 .bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 70px; }
 .brand { display: inline-flex; align-items: center; gap: 10px; color: inherit; font-weight: 760; text-decoration: none; letter-spacing: -.03em; font-size: 1.2rem; }
-.brand-image { display: block; width: auto; height: 34px; max-width: 100%; }
+/* 44px tall, the same size as the logo on www.ringmeow.com (34px on phones, below). */
+.brand-image { display: block; width: auto; height: 44px; max-width: 100%; }
 nav { display: flex; gap: clamp(12px, 3vw, 28px); }
 nav a { color: var(--muted); font-size: .88rem; font-weight: 650; text-decoration: none; }
 nav a:hover { color: var(--accent); }
