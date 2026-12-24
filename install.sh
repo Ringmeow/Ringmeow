@@ -1569,7 +1569,14 @@ remove_login_message() {
       status=1
     fi
   fi
-  run_as_root rm -f /var/lib/ringmeow-login-message-off || status=1
+  if run_as_root test -e /var/lib/ringmeow-login-message-off || run_as_root test -L /var/lib/ringmeow-login-message-off; then
+    if safe_root_dir /var/lib; then
+      run_as_root rm -f /var/lib/ringmeow-login-message-off || status=1
+    else
+      printf '/var/lib is not a safe folder, so nothing was removed from it.\n' >&2
+      status=1
+    fi
+  fi
   return "$status"
 }
 
@@ -1579,7 +1586,11 @@ nightly_record() {
   run_as_root sh "$nightly_lib/nightly-check" record || :
 }
 
+# Removes the nightly check's timer, then its two folders, each only from a
+# parent folder that passes the safety check (the folder itself may be a
+# link: only the link is removed then).
 remove_nightly_check() {
+  status=0
   run_as_root sh -c '
     unit=$1
     if [ -f "/etc/systemd/system/$unit.timer" ] || [ -f "/etc/systemd/system/$unit.service" ]; then
@@ -1587,8 +1598,17 @@ remove_nightly_check() {
       rm -f "/etc/systemd/system/$unit.timer" "/etc/systemd/system/$unit.service"
       systemctl daemon-reload 2>/dev/null || :
     fi
-    rm -rf -- "$2" "$3"
-  ' sh "$nightly_unit" "$nightly_lib" "$nightly_dir"
+  ' sh "$nightly_unit" || status=1
+  for d in "$nightly_lib" "$nightly_dir"; do
+    run_as_root test -e "$d" || run_as_root test -L "$d" || continue
+    if safe_root_dir "${d%/*}"; then
+      run_as_root rm -rf -- "$d" || status=1
+    else
+      printf '%s is not a safe folder, so %s was left in place.\n' "${d%/*}" "$d" >&2
+      status=1
+    fi
+  done
+  return "$status"
 }
 
 nightly_report() {
@@ -2852,7 +2872,11 @@ case "${1:-}" in
       fi
     fi
     if run_as_root test -e "$nightly_dir" || run_as_root test -e "$nightly_lib" || run_as_root test -e "/etc/systemd/system/$nightly_unit.timer"; then
-      remove_nightly_check && printf 'The nightly check was removed.\n'
+      if remove_nightly_check; then
+        printf 'The nightly check was removed.\n'
+      else
+        printf 'Could not fully remove the nightly check.\n' >&2
+      fi
     fi
     if [ "$operation" = purge ]; then
       run_as_root rm -rf --one-file-system -- /var/lib/ringmeow
