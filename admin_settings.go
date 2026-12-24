@@ -72,6 +72,9 @@ type adminPasswords struct {
 	// webhookGeneration goes up whenever a saved webhook address is removed;
 	// see webhookSettings.Generation. Guarded by mu.
 	webhookGeneration uint64
+	// webhookKindGenerations go up, per kind of event, whenever that event is
+	// unticked; see webhookSettings.KindGenerations. Guarded by mu.
+	webhookKindGenerations map[string]uint64
 }
 
 func (p *adminPasswords) snapshot() passwordValues {

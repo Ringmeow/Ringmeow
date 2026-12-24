@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"net"
 	"net/http"
 	"net/netip"
@@ -33,6 +34,10 @@ type webhookSettings struct {
 	// is turned off. A waiting call remembers it, so it is never sent once
 	// that has happened, even if the address is added back. Not saved.
 	Generation uint64 `json:"-"`
+	// KindGenerations go up, one per kind of event, whenever that event is
+	// unticked, so a waiting event of that kind is never sent, even if it is
+	// ticked again before then. Not saved.
+	KindGenerations map[string]uint64 `json:"-"`
 }
 
 const (
@@ -324,12 +329,21 @@ type webhookSender struct {
 	skipped  atomic.Uint64 // calls skipped because the queue was full
 }
 
-// webhookJob is one call to send. urls are the addresses saved when the call
-// happened: a call is never sent to an address added afterwards.
+// webhookJob is one call event to send. urls are the addresses saved when
+// the event happened: it is never sent to an address added afterwards.
 type webhookJob struct {
-	event      webhookEvent
-	urls       []string
-	generation uint64
+	event          webhookEvent
+	urls           []string
+	generation     uint64
+	kindGeneration uint64 // KindGenerations[kind] when the event happened
+}
+
+// eventKind is the kind of an event; events made before 1.0.22 are "ended".
+func eventKind(event webhookEvent) string {
+	if event.Event == "" {
+		return webhookEnded
+	}
+	return event.Event
 }
 
 func newWebhookSender(settings func() webhookSettings) *webhookSender {
@@ -359,7 +373,7 @@ func (s *webhookSender) add(event webhookEvent, saved webhookSettings) {
 		return
 	}
 	select {
-	case s.queue <- webhookJob{event: event, urls: append([]string(nil), saved.URLs...), generation: saved.Generation}:
+	case s.queue <- webhookJob{event: event, urls: append([]string(nil), saved.URLs...), generation: saved.Generation, kindGeneration: saved.KindGenerations[eventKind(event)]}:
 	default:
 		s.skipped.Add(1)
 	}
@@ -404,11 +418,12 @@ func (s *webhookSender) run(ctx context.Context) {
 }
 
 // stillWanted reports whether the job may still go to raw: the address is
-// still saved, its kind of event is still chosen, and no address has been
-// removed, nor the webhook turned off, since the call happened.
+// still saved, no address has been removed, nor the webhook turned off, and
+// its kind of event has stayed ticked, since the event happened.
 func (s *webhookSender) stillWanted(raw string, job webhookJob) bool {
 	now := s.settings()
-	return now.Generation == job.generation && slices.Contains(now.URLs, raw) && now.sends(job.event.Event)
+	kind := eventKind(job.event)
+	return now.Generation == job.generation && slices.Contains(now.URLs, raw) && now.sends(kind) && now.KindGenerations[kind] == job.kindGeneration
 }
 
 // deliver tries one address up to webhookTries times. Before every try it
@@ -483,9 +498,23 @@ func (p *adminPasswords) saveWebhookSettings(ctx context.Context, text string, c
 	if err := p.persist(ctx, next); err != nil {
 		return errors.New("Could not save the webhook settings.")
 	}
-	p.noteWebhookURLs(urls)
+	p.noteWebhookChange(next.Webhook)
 	p.values = next
 	return nil
+}
+
+// noteWebhookChange is called with p.mu held just before the saved webhook
+// settings become next: it moves the generations on for what is removed.
+func (p *adminPasswords) noteWebhookChange(next webhookSettings) {
+	p.noteWebhookURLs(next.URLs)
+	for _, kind := range webhookEventKinds {
+		if p.values.Webhook.sends(kind) && !next.sends(kind) {
+			if p.webhookKindGenerations == nil {
+				p.webhookKindGenerations = map[string]uint64{}
+			}
+			p.webhookKindGenerations[kind]++
+		}
+	}
 }
 
 // noteWebhookURLs is called with p.mu held just before the saved addresses
@@ -510,7 +539,7 @@ func (p *adminPasswords) webhookState() webhookSettings {
 
 // webhookStateLocked is webhookState for a caller that holds p.mu.
 func (p *adminPasswords) webhookStateLocked() webhookSettings {
-	return webhookSettings{URLs: append([]string(nil), p.values.Webhook.URLs...), Events: append([]string(nil), p.values.Webhook.Events...), Generation: p.webhookGeneration}
+	return webhookSettings{URLs: append([]string(nil), p.values.Webhook.URLs...), Events: append([]string(nil), p.values.Webhook.Events...), Generation: p.webhookGeneration, KindGenerations: maps.Clone(p.webhookKindGenerations)}
 }
 
 // testWebhooks sends the sample call once to each saved address and says what

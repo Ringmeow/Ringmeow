@@ -236,3 +236,97 @@ func TestDashboardWebhookEventBoxes(t *testing.T) {
 		}
 	}
 }
+
+// Unticking an event stops waiting events of that kind for good, even if it
+// is ticked again before they are sent or between retries; other kinds go on.
+func TestWebhookUntickedEventsStayCancelledWhenTickedAgain(t *testing.T) {
+	allowLoopbackWebhooks(t)
+	var mu sync.Mutex
+	var got []string
+	failFirst := map[string]bool{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var event webhookEvent
+		body, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(body, &event)
+		mu.Lock()
+		defer mu.Unlock()
+		if failFirst[event.CallID] {
+			failFirst[event.CallID] = false
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		got = append(got, event.Event+" "+event.CallID)
+	}))
+	defer server.Close()
+	sent := func() []string { mu.Lock(); defer mu.Unlock(); return slices.Clone(got) }
+
+	db, err := openSessionDB(filepath.Join(t.TempDir(), "state.db"), strings.Repeat("d6", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	admin := "admin password for re-ticked events test"
+	p, err := loadAdminPasswords(t.Context(), db, "", "6001", admin, "shared SIP password for re-ticked events test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hook := server.URL + "/api/webhook/secret"
+	choose := func(events ...string) {
+		t.Helper()
+		if err := p.saveWebhookSettings(t.Context(), hook, events, false, admin); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := newWebhookSender(p.webhookState)
+	s.sleep = func(context.Context, time.Duration) bool { return true }
+	queue := func(kind, id string) webhookJob {
+		t.Helper()
+		s.add(webhookEvent{Event: kind, CallID: id}, p.webhookState())
+		return <-s.queue
+	}
+
+	// Queued: untick Ringing, tick it again, then deliver. Not sent.
+	choose("ringing", "answered", "ended")
+	stale := queue(webhookRinging, "queued")
+	choose("answered", "ended")
+	choose("ringing", "answered", "ended")
+	s.deliver(t.Context(), hook, stale)
+	// A ringing event made after it was ticked again is sent.
+	s.deliver(t.Context(), hook, queue(webhookRinging, "fresh"))
+
+	// Retrying: the first try of Answered fails; during the pause Answered
+	// is unticked and ticked again. No retry is sent.
+	retrying := queue(webhookAnswered, "retrying")
+	mu.Lock()
+	failFirst["retrying"] = true
+	mu.Unlock()
+	s.sleep = func(context.Context, time.Duration) bool {
+		choose("ringing", "ended")
+		choose("ringing", "answered", "ended")
+		return true
+	}
+	s.deliver(t.Context(), hook, retrying)
+	s.sleep = func(context.Context, time.Duration) bool { return true }
+
+	// Other kinds go on: unticking Answered does not stop a waiting Ringing.
+	other := queue(webhookRinging, "other")
+	choose("ringing", "ended")
+	s.deliver(t.Context(), hook, other)
+
+	// The default Ended (no events saved): untick it, tick it again. Not sent.
+	choose("ended")
+	if p.snapshot().Webhook.Events != nil {
+		t.Fatal("ended only should be saved as none")
+	}
+	ended := queue(webhookEnded, "default-ended")
+	choose("ringing")
+	choose("ended")
+	s.deliver(t.Context(), hook, ended)
+	// An ended event from before 1.0.22's fields (no "event") counts as ended.
+	s.deliver(t.Context(), hook, queue("", "legacy"))
+
+	want := []string{"ringing fresh", "ringing other", " legacy"}
+	if got := sent(); !slices.Equal(got, want) {
+		t.Fatalf("sent %q, want %q", got, want)
+	}
+}
