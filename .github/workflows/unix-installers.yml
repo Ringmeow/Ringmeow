@@ -766,7 +766,8 @@ jobs:
                           "sip": config["sipPort"], "sip-transport": protocol, "restart-confirmed": "yes"}
               with client.open(base + "/ports", urlencode(settings).encode()) as result:
                   assert result.status == 202
-              for _ in range(60):
+              # Ringmeow tries the second port for up to 10 s, so allow 30 s.
+              for _ in range(120):
                   try:
                       current = status()
                   except FileNotFoundError:

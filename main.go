@@ -55,10 +55,34 @@ func localIP(raw string) (netip.Addr, error) {
 
 var errRestartRequested = errors.New("restart requested")
 
+// The optional second Dashboard port (80 or 443) can be held for a moment,
+// for example by a program that is just closing it, so it is tried for about
+// ten seconds before Ringmeow carries on without it.
+const (
+	companionListenTries = 20
+	companionListenPause = 500 * time.Millisecond
+)
+
+// listenRetrying opens a TCP listener, trying up to tries times.
+func listenRetrying(ctx context.Context, address string, tries int, pause time.Duration) (net.Listener, error) {
+	for try := 1; ; try++ {
+		listener, err := net.Listen("tcp", address)
+		if err == nil || try >= tries {
+			return listener, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, err
+		case <-time.After(pause):
+		}
+	}
+}
+
 func main() {
 	log.SetFlags(0)
 	slog.SetDefault(slog.New(sipDiagnostics{enabled: setting("SIP_DIAGNOSTICS") == "1"}))
-	log.SetOutput(os.Stderr)
+	systemLog = newLogBook(os.Stderr)
+	log.SetOutput(systemLog)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := run(ctx); errors.Is(err, errRestartRequested) {
@@ -138,6 +162,10 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 	if err := db.PingContext(ctx); err != nil {
 		return fmt.Errorf("could not initialise encrypted session database: %w", err)
 	}
+	if err := systemLog.attach(ctx, db); err != nil {
+		log.Print("Could not open the saved Dashboard log; new messages are kept until Ringmeow restarts.")
+	}
+	defer systemLog.detach()
 	if err := restoreCallerFiles(ctx, db, config); err != nil {
 		return fmt.Errorf("could not finish restoring the caller lists: %w", err)
 	}
@@ -463,8 +491,11 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 				pair.pendingIdentity = ""
 				pair.unlinked = ""
 				pair.mu.Unlock()
+			case *events.Connected:
+				log.Printf("%s is connected to WhatsApp.", callLineTitle(accounts, passwords.snapshot(), pair.sipIdentity()))
 			case *events.Disconnected:
 				pair.markOffline(time.Now())
+				log.Printf("%s was disconnected from WhatsApp; Ringmeow is reconnecting.", callLineTitle(accounts, passwords.snapshot(), pair.sipIdentity()))
 			case *events.StreamReplaced:
 				pair.mu.Lock()
 				pair.status = "Another connection is using this WhatsApp link. Use Fix to pair this installation again."
@@ -534,7 +565,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 	var companion net.Listener
 	if port := connection.companionPort(); port != 0 {
 		address := net.JoinHostPort(connection.webListenAddress(bind).String(), strconv.Itoa(port))
-		if extra, listenErr := net.Listen("tcp", address); listenErr == nil {
+		if extra, listenErr := listenRetrying(ctx, address, companionListenTries, companionListenPause); listenErr == nil {
 			companion = extra
 			connection.secondaryWebPort = port
 			defer companion.Close()
@@ -621,7 +652,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		account.reconnect()
 	}
 	go watchWhatsAppLinks(ctx, accounts, passwords)
-	log.Print("Ringmeow started")
+	log.Printf("Ringmeow %s started", appVersion)
 	select {
 	case <-ctx.Done():
 		_ = admin.Close()

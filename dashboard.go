@@ -108,6 +108,7 @@ type dashboardView struct {
 	AlertRingLengths       []int
 	ShowAlerts             bool
 	WebhookURLs            string
+	LogRows                []logRow
 	ShowWebhook            bool
 	NextAddress            string
 
@@ -201,6 +202,8 @@ func dashboardSection(path, dndID string) string {
 		return "backup"
 	case "/calls/clear":
 		return "call-history"
+	case "/log/clear":
+		return "log"
 	}
 	if strings.HasPrefix(path, "/updates/") {
 		return "updates"
@@ -432,6 +435,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		view.ShowAlerts = r.URL.Path == "/alerts"
 		view.WebhookURLs = strings.Join(settings.Webhook.URLs, "\n")
 		view.ShowWebhook = r.URL.Path == "/webhook"
+		view.LogRows = logRows(systemLog.list(), time.Local, time.Now())
 		view.GlobalDND = settings.DND[allAccountsDND]
 		view.DNDOverview = dndOverview(view.GlobalDND, rows, time.Now())
 		view.Ports = connection.ports
@@ -1012,6 +1016,11 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			return
 		}
 		render(w, r, http.StatusOK, message, false)
+	})
+	mux.HandleFunc("POST /log/clear", func(w http.ResponseWriter, r *http.Request) {
+		systemLog.clear(r.Context())
+		log.Print("The Dashboard log was cleared.")
+		render(w, r, http.StatusOK, "Log cleared.", false)
 	})
 	mux.HandleFunc("POST /webhook", func(w http.ResponseWriter, r *http.Request) {
 		if err := passwords.saveWebhook(r.Context(), r.PostForm.Get("webhook-urls"), r.PostForm.Get("password")); err != nil {

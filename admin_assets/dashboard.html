@@ -33,6 +33,7 @@
     <a href="#backup"><span aria-hidden="true">▤</span> Backup &amp; restore</a>{{end}}
     <div class="nav-label">System</div>
     <a href="#system"><span aria-hidden="true">⚙</span> System</a>
+    <a href="#log"><span aria-hidden="true">≡</span> Log</a>
     {{if .CanScheduleUpdates}}<a href="#help"><span aria-hidden="true">?</span> Help</a>{{end}}
     <a href="#about"><span aria-hidden="true">ⓘ</span> About</a>
   </nav><footer class="detail sidebar-footer"><span>Ringmeow v{{.Version}}</span><span>© Ringmeow.com</span></footer></aside>
@@ -162,6 +163,11 @@
       <div class="section-head"><div><h2>Call history</h2><p class="detail">The last {{.MaxCalls}} calls are kept, incoming and outgoing, with the line (WhatsApp account) each one used and what happened to it. The list is stored encrypted on this computer and included in backups.</p></div>{{if .AllCalls}}<form action="/calls/clear" method="post" id="clear-calls"><input type="hidden" name="token" value="{{.FormToken}}"><button class="logout">Clear</button></form>{{end}}</div>
       {{if .AllCalls}}<ul class="call-list">{{range .AllCalls}}{{template "call-row" .}}{{end}}</ul>
       {{else}}<p class="detail">No calls yet. WhatsApp calls will appear here.</p>{{end}}
+    </section>
+    <section class="panel settings-view" id="log" data-dashboard-view="log" data-title="Log" data-description="Ringmeow's latest messages, newest first.">
+      <div class="section-head"><div><h2>Log</h2><p class="detail">The log helps find problems. Not every entry is a real fault: many errors are brief, for example while the internet or a phone reconnects, and clear up by themselves. The last {{len .LogRows}} of up to 200 messages are kept on this computer, not in backups. They never include passwords or codes.</p></div>{{if .LogRows}}<form action="/log/clear" method="post" id="clear-log"><input type="hidden" name="token" value="{{.FormToken}}"><button class="logout">Clear</button></form>{{end}}</div>
+      {{if .LogRows}}<ol class="log-list">{{range .LogRows}}<li class="log-{{.Level}}"><span class="log-text">{{.Text}}</span> <time>{{.Time}}</time></li>{{end}}</ol>
+      {{else}}<p class="detail">No messages yet.</p>{{end}}
     </section>
     {{if .CanScheduleUpdates}}
     <section class="panel settings-view" id="help" data-dashboard-view="help" data-title="Help" data-description="Return to setup or read device instructions.">

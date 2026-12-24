@@ -607,3 +607,10 @@ html.christmas { background-color: #fff8e6; --accent: #027a82; --muted: #4b5d70;
 .add-phone { border: 1px solid var(--line); border-radius: 9px; padding: 12px 14px; margin: 14px 0; }
 .add-phone h3 { margin: 0 0 6px; }
 .add-phone-status:empty { display: none; }
+/* Log: one message per line, newest first; errors red, warnings yellow. */
+#log .section-head form { margin: 0; }
+.log-list { list-style: none; margin: 0; padding: 0; }
+.log-list li { margin: 6px 0; padding: 8px 12px; border-left: 4px solid var(--line); border-radius: 8px; background: #f6f8fb; overflow-wrap: anywhere; line-height: 1.45; }
+.log-list li.log-error { border-left-color: #c8473f; background: #fdecea; }
+.log-list li.log-warning { border-left-color: #d9a21b; background: #fff5d6; }
+.log-list time { color: var(--muted); font-size: .85rem; font-variant-numeric: tabular-nums; white-space: nowrap; }

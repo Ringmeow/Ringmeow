@@ -176,6 +176,9 @@ func (b *backupManager) download(ctx context.Context, lists backupLists, ports s
 		}
 		err = settings.persist(ctx, values)
 	}
+	if err == nil {
+		err = dropLogFromBackup(ctx, snapshot)
+	}
 	closeErr := snapshot.Close()
 	if err != nil {
 		return nil, err

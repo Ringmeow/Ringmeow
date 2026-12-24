@@ -293,6 +293,12 @@ func (r *registrar) register(req *sip.Request, tx sip.ServerTransaction) {
 				defer func() { go access.joined(r, from) }()
 			}
 		}
+		wasOnline := r.address == source && now.Before(r.bindingExpiry)
+		if expires > 0 && !wasOnline {
+			log.Printf("SIP phone at %s is online (logged in as %s).", source.Addr(), r.user)
+		} else if expires == 0 && wasOnline {
+			log.Printf("SIP phone at %s logged out (%s).", source.Addr(), r.user)
+		}
 		r.address, r.bindingExpiry = source, now.Add(time.Duration(expires)*time.Second)
 		if expires > 0 {
 			result := contact.Clone()
