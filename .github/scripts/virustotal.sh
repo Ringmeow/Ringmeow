@@ -19,6 +19,16 @@ trap 'rm -f "$header"' EXIT
 printf 'x-apikey: %s\n' "$VT_API_KEY" > "$header"
 unset VT_API_KEY
 vt() { curl -q -sS --globoff --proto =https --retry 3 --max-time 300 -H "@$header" "$@"; }
+# With VT_RESULT_DIR set, each finished result is also saved there as
+# NAME.virustotal.json (file name, sha256, counts and date only), for the
+# release and the website's VirusTotal badge.
+result_file() { # $1 = the stats JSON object
+  [ -n "${VT_RESULT_DIR:-}" ] || return 0
+  printf '%s' "$1" | jq -c --arg file "$name" --arg sha256 "$sha" --arg checked "$(date -u +%Y-%m-%d)" \
+    '{file: $file, sha256: $sha256, malicious: (.malicious // 0), suspicious: (.suspicious // 0),
+      total: ((.malicious // 0) + (.suspicious // 0) + (.undetected // 0) + (.harmless // 0)), checked: $checked}' \
+    > "$VT_RESULT_DIR/$name.virustotal.json" || rm -f "$VT_RESULT_DIR/$name.virustotal.json"
+}
 report_line() {
   if [ "$flagged" -gt 0 ]; then
     echo "::warning::VirusTotal: $name: $stats. Check for a false alarm: $report"
@@ -36,6 +46,7 @@ for file in "$@"; do
   if [ -n "$known" ]; then
     stats=$(printf '%s' "$known" | jq -r '"\(.malicious) malicious, \(.suspicious) suspicious, out of \(.malicious + .suspicious + .undetected + .harmless)"')
     flagged=$(printf '%s' "$known" | jq -r '.malicious + .suspicious')
+    result_file "$known"
     report_line
     continue
   fi
@@ -78,6 +89,7 @@ for file in "$@"; do
     if [ "$(printf '%s' "$result" | jq -r '.data.attributes.status // empty')" = completed ]; then
       stats=$(printf '%s' "$result" | jq -r '.data.attributes.stats | "\(.malicious) malicious, \(.suspicious) suspicious, out of \(.malicious + .suspicious + .undetected + .harmless)"')
       flagged=$(printf '%s' "$result" | jq -r '.data.attributes.stats | .malicious + .suspicious')
+      result_file "$(printf '%s' "$result" | jq -c '.data.attributes.stats')"
       break
     fi
   done

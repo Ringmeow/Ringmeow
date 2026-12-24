@@ -1056,6 +1056,7 @@ jobs:
           - In containers, WSL and on systems without NetworkManager it only shows the details and suggests reserving the IP address in your router.
           - **IP addresses:** the Dashboard now says **Additional SIP device IP addresses** instead of "IPs".
           - **VirusTotal:** each release can now send the package through VirusTotal's large-file upload host (bigfiles.virustotal.com); in 1.0.18 that host was refused, so the package was not sent automatically.
+          - The release now also carries the package's VirusTotal result (`Ringmeow.deb.virustotal.json`: the package's fingerprint, how many antivirus programs flagged it and the date), which the website shows as a badge.
           - Nothing else in Ringmeow or the Dashboard changes.
 
           ### Earlier in 1.0.18: The setup assistant adds the login message, not the package
@@ -1374,7 +1375,7 @@ jobs:
     timeout-minutes: 50
     continue-on-error: true
     permissions:
-      contents: read
+      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1386,4 +1387,21 @@ jobs:
       - name: Send to VirusTotal
         env:
           VT_API_KEY: ${{ secrets.VT_API_KEY }}
+          VT_RESULT_DIR: ${{ runner.temp }}
         run: .github/scripts/virustotal.sh dist/Ringmeow.deb install.sh
+      # The package's result goes on the release, for the website's
+      # VirusTotal badge. Only a file for this exact package is attached.
+      - name: Attach the VirusTotal result to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ runner.temp }}/Ringmeow.deb.virustotal.json
+        run: |
+          set -euo pipefail
+          if [ ! -s "$RESULT" ]; then
+            echo "::notice::No finished VirusTotal result for Ringmeow.deb, so none was attached."
+            exit 0
+          fi
+          sha=$(sha256sum dist/Ringmeow.deb | cut -d ' ' -f1)
+          jq -e --arg sha "$sha" '.file == "Ringmeow.deb" and .sha256 == $sha and (.total | type == "number")' "$RESULT" > /dev/null
+          tag="v$(dpkg-deb -f dist/Ringmeow.deb Version)"
+          gh release upload "$tag" "$RESULT" --clobber -R "$GITHUB_REPOSITORY"
