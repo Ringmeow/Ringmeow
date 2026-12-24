@@ -1053,7 +1053,16 @@ jobs:
           (cd dist && printf '%s  Ringmeow.deb\n' "$(cat Ringmeow.deb.sha256)" | sha256sum -c -)
           tag="v$(dpkg-deb -f dist/Ringmeow.deb Version)"
           cat > release-notes.md <<'NOTES'
-          ### Network and IP address in the setup assistant
+          ### Webhook for calls, a Dashboard log and a fresh Dashboard look
+
+          - **Webhook for calls:** after every call in Call history, Ringmeow can send the call's details to up to 3 addresses on your home network, for home automation such as Home Assistant, ioBroker or Node-RED. Each call is sent as JSON in an HTTP POST: the time, `incoming` or `outgoing`, the caller, the line (WhatsApp account) and the result, as shown in Call history. Set it up under **Webhook for calls** with your admin password; **Save and send a test event** sends a pretend call marked `"test": true`.
+          - Webhook addresses must be on your home network (private IP addresses, or names that point only to them), so call details never leave your home. Ringmeow does not follow redirects and waits at most 5 seconds. A device that is switched off never holds up a call: Ringmeow tries twice more (after 5 and 30 seconds), then notes it in the log. Treat the addresses like passwords; they are stored in the encrypted settings and included in encrypted backups.
+          - **Log:** the new **Log** page shows Ringmeow's latest messages, newest first, such as phones coming online, WhatsApp accounts disconnecting and reconnecting, and anything that failed, with errors in red and warnings in yellow. The last 200 messages are kept on this computer in the encrypted database, survive a restart and are left out of backups. They never include passwords or codes, and web addresses are shortened to the device's name. **Clear** empties it.
+          - **Dashboard look:** the top bar and side menu are now rounded cards like the rest of the Dashboard. On phones the menu folds away behind a **Menu** button. Alerts and Webhook for calls have their own menu group, **Alerts & home automation**. Settings pages group each choice in its own card with shorter text, and the Passwords forms match.
+          - **Start-up:** if the Dashboard's second web port is still in use for a moment after a restart, Ringmeow now keeps trying for up to 10 seconds instead of giving up on it.
+          - Nothing else changes.
+
+          ### Earlier in 1.0.19: Network and IP address in the setup assistant
 
           - The setup assistant (`bash <(curl -fsSL https://install.ringmeow.com)`, version `2026.12.24.3`) has a new **Network and IP address** section (main menu option 7). It shows this computer's IP address, whether it is automatic (DHCP) or static, the router, the DNS servers and the Dashboard address.
           - On systems that use NetworkManager, such as Raspberry Pi OS, it can make the current IP address static, change to a different IP address, or go back to automatic (DHCP). It checks a new IP address first (on your home network, not the router's, not already in use).

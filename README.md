@@ -208,6 +208,7 @@ Ringmeow is licensed under [GNU GPL version 3](LICENSE). Its dependencies retain
 - Back up and restore settings, credentials, and linked sessions with a passphrase-encrypted backup.
 - See your recent WhatsApp calls on the Dashboard and what happened to each one: answered, not answered, blocked, silenced by Do Not Disturb, or no phone online.
 - See a Dashboard warning when a linked WhatsApp account stays disconnected, and optionally ring your SIP phones or receive an encrypted e-mail alert.
+- Send each call to your home automation, such as Home Assistant, with a webhook, and read Ringmeow's latest messages on the Dashboard's Log page.
 - Install verified updates automatically or from the Dashboard, view system information, and restart or shut down the machine from the Dashboard on Debian installations.
 
 ## Docker Compose development environment
@@ -275,6 +276,28 @@ Under **Alerts**, you can also choose **Ring my phones**, **E-mail me**, or both
 - **E-mail me** sends an e-mail when an account disconnects and another when it connects again. Enter the outgoing mail (SMTP) details from your e-mail provider. Choose **TLS** (usually port 465) or **STARTTLS** (usually port 587). Many providers, such as Gmail and Outlook, need an app password instead of your normal password. The connection is always encrypted and the mail server's certificate is checked; Ringmeow never sends mail unencrypted. If the mail server is unavailable, Ringmeow tries again every minute, up to five attempts in all.
 
 Save with your current admin password. **Save and test** sends a test e-mail and rings the first linked account whose SIP phone is registered, and reports each result separately. The SMTP password is stored in the encrypted settings database, included in encrypted backups, and never shown in the Dashboard.
+
+## Webhook for calls
+
+Under **Webhook for calls**, enter up to 3 addresses, one per line, and save with your current admin password. After every call that appears in Call history, Ringmeow sends an HTTP POST with JSON like this to each address:
+
+```json
+{"time":"2026-12-24T18:30:05Z","direction":"incoming","caller":"+447700900123","line":"Home","result":"Answered"}
+```
+
+`direction` is `incoming` or `outgoing`; `caller` is the name from your caller lists or the phone number; `line` is the WhatsApp account's name in Ringmeow; `result` is as shown in Call history (for example `Answered`, `Not answered` or `Blocked`). **Save and send a test event** sends a pretend call with `"test": true`.
+
+- Addresses must use `http://` or `https://` and be on your home network: a private IP address, or a name that points only to private IP addresses (checked again when connecting). `localhost` is refused. This keeps call details inside your home.
+- Ringmeow waits at most 5 seconds, does not follow redirects and treats any answer other than 2xx as a failure. It tries twice more, after 5 and 30 seconds, then writes a line in the Log. Calls never wait for the webhook.
+- Leave the box empty to turn the webhook off. The addresses are stored in the encrypted settings database and included in encrypted backups; treat them like passwords, because anyone who knows one can send events to it. The Log only ever shows the device's name and port.
+
+For Home Assistant, create an automation with a **Webhook** trigger and use `http://<home-assistant-IP>:8123/api/webhook/<webhook-id>`.
+
+## Log
+
+**Log** shows Ringmeow's latest messages, newest first: Ringmeow starting, WhatsApp accounts connecting and disconnecting, phones coming online, alerts and webhooks, and anything that failed. Errors are red and warnings yellow. Not every error is a real fault: many are brief and clear up by themselves.
+
+The last 200 messages are kept in the encrypted settings database on this computer, so they survive a restart, and are left out of backups. Messages never include passwords or codes, and web addresses are shortened to the device's name. **Clear** empties the log. The same messages also go to the system journal (`journalctl -u ringmeow`).
 
 ## System and machine power
 

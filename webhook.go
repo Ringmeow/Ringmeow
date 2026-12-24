@@ -78,7 +78,7 @@ func parseWebhookURLs(ctx context.Context, text string) ([]string, error) {
 // accepted, because the device may simply be switched off, and is checked
 // again before every send.
 func checkWebhookURL(ctx context.Context, raw string, lookup bool) (string, error) {
-	invalid := errors.New("Enter each webhook address in full, such as http://homeassistant.local:8123/api/webhook/ringmeow.")
+	invalid := errors.New("Enter each webhook address in full, such as http://192.168.1.20:8123/api/webhook/ringmeow.")
 	if len(raw) > maxWebhookURL || strings.ContainsAny(raw, " \t\r\n\x00") {
 		return "", invalid
 	}

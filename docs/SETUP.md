@@ -203,6 +203,8 @@ Under **Software updates**, select **Check for updates**, then **Install update*
 | Red disconnect warning | Open **WhatsApp accounts**. If the link was removed on the phone, pair the number again. Otherwise check the internet connection; Ringmeow keeps reconnecting. |
 | Alert test e-mail fails | Check the SMTP server, port and connection type (TLS or STARTTLS), and use an app password if your provider requires one. |
 | Alert test does not ring | Register a SIP phone for a linked account and check that Do Not Disturb is off. |
+| Something went wrong | Open **Log** for Ringmeow's latest messages: errors are red and warnings yellow. Many errors are brief and clear up by themselves. |
+| Webhook test fails | Check the address and port, that the device is switched on, and that the address is on your home network. |
 
 If a call fails, report the installed Ringmeow version, SIP device model, whether you are using a LAN or VPN, the call direction, SIP error code, and which side can hear the other. Keep passwords and authentication data private.
 
@@ -218,7 +220,18 @@ If a linked WhatsApp account disconnects, its calls cannot reach your phones. Th
 
 Each disconnection sends at most one ring and one e-mail, plus a second e-mail when the account connects again. See [Disconnect alerts](../README.md#disconnect-alerts) for details.
 
-## 11. System information and machine power
+## 11. Webhook for calls (optional)
+
+To send each call to your home automation, such as Home Assistant, ioBroker or Node-RED:
+
+1. In your home automation, create a webhook and copy its address, for example `http://192.168.1.20:8123/api/webhook/ringmeow-calls`. An IP address always works; a name such as `homeassistant.local` works only if the Ringmeow computer can look it up.
+2. In the Dashboard, open **Webhook for calls** and paste the address (up to 3, one per line). Addresses must be on your home network.
+3. Enter your current admin password and select **Save and send a test event**.
+4. Check that your home automation received a pretend call marked `"test": true`.
+
+After that, every call in Call history is sent as JSON with the time, direction, caller, line and result. See [Webhook for calls](../README.md#webhook-for-calls) for details.
+
+## 12. System information and machine power
 
 **System** shows the machine's details, such as uptime, memory, storage and temperature. On Debian installations, **Machine power** can restart or shut down the whole machine: type `RESTART` or `SHUTDOWN` to confirm. This ends all calls. After a shutdown, the machine must be turned on again in person.
 
