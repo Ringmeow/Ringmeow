@@ -687,20 +687,28 @@
         <button name="action" value="test" class="logout">Save and test</button></div>
       </form>
     </details>
-    <details class="panel settings-view" id="webhook" data-dashboard-view="webhook" data-title="Webhook for calls" data-description="Send each call to your home automation." {{if .ShowWebhook}}open{{end}}>
+    <details class="panel settings-view" id="webhook" data-dashboard-view="webhook" data-title="Webhook for calls" data-description="Send calls to your home automation as they happen." {{if .ShowWebhook}}open{{end}}>
       <summary class="password-summary"><h2>Webhook for calls</h2></summary>
       <form class="add" action="/webhook" method="post">
         <input type="hidden" name="token" value="{{.FormToken}}">
-        <p class="lead">After every call in Call history, Ringmeow sends its details to these addresses, for home automation such as Home Assistant, ioBroker or Node-RED.</p>
+        <p class="lead">Ringmeow sends call details to these addresses, for home automation such as Home Assistant, ioBroker or Node-RED: when a call starts ringing, when it is answered, and when it ends.</p>
         <div class="option-card">
           <label class="option-title" for="webhook-urls">Webhook addresses, one per line</label>
           <textarea id="webhook-urls" name="webhook-urls" rows="3" maxlength="1600" autocapitalize="none" spellcheck="false" placeholder="http://192.168.1.20:8123/api/webhook/ringmeow">{{.WebhookURLs}}</textarea>
           <ul class="points">
             <li>Up to 3 addresses, only on your home network, so call details never leave your home. Leave the box empty to turn it off.</li>
-            <li>Each call is sent as JSON in an HTTP POST: the time, incoming or outgoing, the number and name, the line (WhatsApp account), the result and how long it lasted.</li>
+            <li>Each event is sent as JSON in an HTTP POST: the event, a call ID that is the same in every event for one call, the time, incoming or outgoing, the number and name, and the line (WhatsApp account). The end of a call adds the result and how long it lasted.</li>
             <li>A switched-off device never holds up a call: Ringmeow tries twice more, then notes it in the <a href="#log">Log</a>.</li>
             <li>Treat these addresses like passwords. <strong>Send a test event</strong> sends a pretend call marked <code>"test": true</code>.</li>
           </ul>
+        </div>
+        <div class="option-card webhook-events" role="group" aria-labelledby="webhook-events-title">
+          <p class="option-title" id="webhook-events-title">Send these call events</p>
+          <input type="hidden" name="webhook-events" value="shown">
+          <label class="inline-choice"><input type="checkbox" name="webhook-event" value="ringing" {{if .WebhookRinging}}checked{{end}}> <span><strong>Ringing</strong>: as soon as an incoming WhatsApp call rings your home phones</span></label>
+          <label class="inline-choice"><input type="checkbox" name="webhook-event" value="answered" {{if .WebhookAnswered}}checked{{end}}> <span><strong>Answered</strong>: when a home phone answers it</span></label>
+          <label class="inline-choice"><input type="checkbox" name="webhook-event" value="ended" {{if .WebhookEnded}}checked{{end}}> <span><strong>Ended</strong>: every call in Call history, incoming or outgoing, with the result and how long it lasted</span></label>
+          <p class="detail">Calls that never ring your phones, such as blocked calls, send only <strong>Ended</strong>.</p>
         </div>
         <div class="fields form-footer">
           <label>Current admin password<input type="password" name="password" autocomplete="current-password" maxlength="128" required></label>

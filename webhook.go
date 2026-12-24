@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,12 +19,16 @@ import (
 	"time"
 )
 
-// webhookSettings hold the optional addresses that get each finished call,
-// for home automation such as Home Assistant, ioBroker or Node-RED. They are
+// webhookSettings hold the optional addresses that get call events, for
+// home automation such as Home Assistant, ioBroker or Node-RED. They are
 // kept with the other settings in the encrypted database. An address often
 // holds a secret webhook ID, so it is never written to the log.
 type webhookSettings struct {
 	URLs []string `json:",omitempty"`
+	// Events are the call events to send, in the order of webhookEventKinds.
+	// None saved means only "ended", the one event before 1.0.22, so settings
+	// saved by earlier versions keep working unchanged.
+	Events []string `json:",omitempty"`
 	// Generation goes up whenever a saved address is removed or the webhook
 	// is turned off. A waiting call remembers it, so it is never sent once
 	// that has happened, even if the address is added back. Not saved.
@@ -38,6 +43,52 @@ const (
 	webhookTries      = 3
 	webhookMaxPayload = 4096
 )
+
+// The call events a webhook can send. "ringing" is sent when Ringmeow starts
+// ringing the home phones for an incoming call, "answered" when a home phone
+// answers it, and "ended" for every call added to Call history, as before.
+const (
+	webhookRinging  = "ringing"
+	webhookAnswered = "answered"
+	webhookEnded    = "ended"
+)
+
+var webhookEventKinds = []string{webhookRinging, webhookAnswered, webhookEnded}
+
+// sends reports whether the settings send events of this kind.
+func (w webhookSettings) sends(kind string) bool {
+	if kind == "" {
+		kind = webhookEnded
+	}
+	if len(w.Events) == 0 {
+		return kind == webhookEnded
+	}
+	return slices.Contains(w.Events, kind)
+}
+
+// parseWebhookEvents checks the events ticked in the Dashboard and puts them
+// in the usual order. Only "ended" is saved as none, as earlier versions did.
+func parseWebhookEvents(chosen []string) ([]string, error) {
+	var events []string
+	for _, kind := range webhookEventKinds {
+		if slices.Contains(chosen, kind) {
+			events = append(events, kind)
+		}
+	}
+	for _, kind := range chosen {
+		if !slices.Contains(webhookEventKinds, kind) {
+			return nil, errors.New("Choose the call events to send from the list.")
+		}
+	}
+	if slices.Equal(events, []string{webhookEnded}) {
+		return nil, nil
+	}
+	return events, nil
+}
+
+// newCallID is a call's ID in webhook events: random, and the same in every
+// event for one call, so home automation can match them up.
+func newCallID() string { return strings.ToLower(rand.Text()) }
 
 // webhookRetryDelays are the pauses before the second and third tries.
 var webhookRetryDelays = []time.Duration{5 * time.Second, 30 * time.Second}
@@ -143,16 +194,20 @@ func webhookHost(raw string) string {
 	return u.Host
 }
 
-// webhookEvent is what each webhook address receives for a call, as JSON.
+// webhookEvent is what each webhook address receives for a call event, as
+// JSON. The "ended" event has the same fields as the one webhook event before
+// 1.0.22, plus event and call_id.
 type webhookEvent struct {
-	Time      string `json:"time"`      // when the call ended, RFC 3339 in local time
-	Direction string `json:"direction"` // "incoming" or "outgoing"
-	Caller    string `json:"caller"`    // name from the caller list, else the phone number
-	Number    string `json:"number"`    // phone number with +, "" when unknown
-	Name      string `json:"name"`      // name from the caller list, "" when there is none
-	Line      string `json:"line"`      // the WhatsApp account's name in Ringmeow
-	Result    string `json:"result"`    // as in Call history, such as "Answered"
-	Duration  int    `json:"duration"`  // seconds from answering to hanging up, 0 if not answered
+	Event     string `json:"event"`            // "ringing", "answered" or "ended"
+	CallID    string `json:"call_id"`          // the same in every event for one call
+	Time      string `json:"time"`             // when it happened (for "ended", when the call ended), RFC 3339 in local time
+	Direction string `json:"direction"`        // "incoming" or "outgoing"
+	Caller    string `json:"caller"`           // name from the caller list, else the phone number
+	Number    string `json:"number"`           // phone number with +, "" when unknown
+	Name      string `json:"name"`             // name from the caller list, "" when there is none
+	Line      string `json:"line"`             // the WhatsApp account's name in Ringmeow
+	Result    string `json:"result,omitempty"` // "ended" only: as in Call history, such as "Answered"
+	Duration  int    `json:"duration"`         // "ended" only: seconds from answering to hanging up, 0 if not answered
 	Test      bool   `json:"test,omitempty"`
 }
 
@@ -161,13 +216,22 @@ func newWebhookEvent(entry callLogEntry, line string, zone *time.Location) webho
 	if entry.Outgoing {
 		direction = "outgoing"
 	}
-	return webhookEvent{Time: entry.At.In(zone).Format(time.RFC3339), Direction: direction, Caller: entry.Caller, Number: entry.Number, Name: entry.Name, Line: line, Result: entry.Outcome, Duration: entry.Seconds}
+	id := entry.ID
+	if id == "" {
+		id = newCallID()
+	}
+	return webhookEvent{Event: webhookEnded, CallID: id, Time: entry.At.In(zone).Format(time.RFC3339), Direction: direction, Caller: entry.Caller, Number: entry.Number, Name: entry.Name, Line: line, Result: entry.Outcome, Duration: entry.Seconds}
+}
+
+// newCallStartEvent is the "ringing" or "answered" event of an incoming call.
+func newCallStartEvent(kind, id string, who caller, line string, at time.Time, zone *time.Location) webhookEvent {
+	return webhookEvent{Event: kind, CallID: id, Time: at.In(zone).Format(time.RFC3339), Direction: "incoming", Caller: callerLabel(who), Number: callerNumber(who), Name: who.Username, Line: line}
 }
 
 // testWebhookEvent is the sample call "Send a test event" sends. The number
 // is one set aside for drama and examples, so it never belongs to anyone.
 func testWebhookEvent(now time.Time, zone *time.Location) webhookEvent {
-	return webhookEvent{Time: now.In(zone).Format(time.RFC3339), Direction: "incoming", Caller: "Test caller", Number: "+447700900123", Name: "Test caller", Line: "WhatsApp account 1", Result: callAnswered, Duration: 42, Test: true}
+	return webhookEvent{Event: webhookEnded, CallID: "test", Time: now.In(zone).Format(time.RFC3339), Direction: "incoming", Caller: "Test caller", Number: "+447700900123", Name: "Test caller", Line: "WhatsApp account 1", Result: callAnswered, Duration: 42, Test: true}
 }
 
 // webhookClient sends webhooks. It connects only to an address that was
@@ -301,6 +365,19 @@ func (s *webhookSender) add(event webhookEvent, saved webhookSettings) {
 	}
 }
 
+// callStart returns the bridge's callEvent for one line: it queues a
+// "ringing" or "answered" event when that event is chosen, with the webhook
+// settings of that moment, and never waits for the network.
+func (s *webhookSender) callStart(state func() webhookSettings, line func() string) func(kind, id string, who caller) {
+	return func(kind, id string, who caller) {
+		saved := state()
+		if !saved.sends(kind) || len(saved.URLs) == 0 {
+			return
+		}
+		s.add(newCallStartEvent(kind, id, who, line(), time.Now(), time.Local), saved)
+	}
+}
+
 // reportSkipped logs how many calls were skipped since it last ran.
 func (s *webhookSender) reportSkipped() {
 	switch n := s.skipped.Swap(0); {
@@ -327,11 +404,11 @@ func (s *webhookSender) run(ctx context.Context) {
 }
 
 // stillWanted reports whether the job may still go to raw: the address is
-// still saved and no address has been removed, nor the webhook turned off,
-// since the call happened.
+// still saved, its kind of event is still chosen, and no address has been
+// removed, nor the webhook turned off, since the call happened.
 func (s *webhookSender) stillWanted(raw string, job webhookJob) bool {
 	now := s.settings()
-	return now.Generation == job.generation && slices.Contains(now.URLs, raw)
+	return now.Generation == job.generation && slices.Contains(now.URLs, raw) && now.sends(job.event.Event)
 }
 
 // deliver tries one address up to webhookTries times. Before every try it
@@ -363,14 +440,31 @@ func (s *webhookSender) deliver(ctx context.Context, raw string, job webhookJob)
 	}
 }
 
-// saveWebhook stores new webhook addresses after checking the admin password.
+// saveWebhook stores new webhook addresses after checking the admin password,
+// keeping the chosen events.
 func (p *adminPasswords) saveWebhook(ctx context.Context, text, admin string) error {
+	return p.saveWebhookSettings(ctx, text, nil, true, admin)
+}
+
+// saveWebhookSettings stores new webhook addresses and, unless keepEvents,
+// the call events ticked, after checking the admin password.
+func (p *adminPasswords) saveWebhookSettings(ctx context.Context, text string, chosen []string, keepEvents bool, admin string) error {
 	// Check the password before looking up any address.
 	p.mu.RLock()
 	ok := p.values.matchesAdmin(admin)
 	p.mu.RUnlock()
 	if !ok {
 		return errors.New("The current admin password is incorrect.")
+	}
+	var events []string
+	if !keepEvents {
+		var err error
+		if events, err = parseWebhookEvents(chosen); err != nil {
+			return err
+		}
+		if len(chosen) == 0 && strings.TrimSpace(text) != "" {
+			return errors.New("Choose at least one call event to send.")
+		}
 	}
 	urls, err := parseWebhookURLs(ctx, text)
 	if err != nil {
@@ -381,8 +475,11 @@ func (p *adminPasswords) saveWebhook(ctx context.Context, text, admin string) er
 	if !p.values.matchesAdmin(admin) {
 		return errors.New("The current admin password is incorrect.")
 	}
+	if keepEvents {
+		events = p.values.Webhook.Events
+	}
 	next := p.values
-	next.Webhook = webhookSettings{URLs: urls}
+	next.Webhook = webhookSettings{URLs: urls, Events: events}
 	if err := p.persist(ctx, next); err != nil {
 		return errors.New("Could not save the webhook settings.")
 	}
@@ -404,11 +501,16 @@ func (p *adminPasswords) noteWebhookURLs(urls []string) {
 	}
 }
 
-// webhookState is the saved webhook addresses with the current generation.
+// webhookState is the saved webhook settings with the current generation.
 func (p *adminPasswords) webhookState() webhookSettings {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return webhookSettings{URLs: append([]string(nil), p.values.Webhook.URLs...), Generation: p.webhookGeneration}
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.webhookStateLocked()
+}
+
+// webhookStateLocked is webhookState for a caller that holds p.mu.
+func (p *adminPasswords) webhookStateLocked() webhookSettings {
+	return webhookSettings{URLs: append([]string(nil), p.values.Webhook.URLs...), Events: append([]string(nil), p.values.Webhook.Events...), Generation: p.webhookGeneration}
 }
 
 // testWebhooks sends the sample call once to each saved address and says what

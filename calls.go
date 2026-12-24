@@ -21,6 +21,8 @@ type callLogEntry struct {
 	Number   string `json:",omitempty"` // phone number with +, when known (from 1.0.20)
 	Name     string `json:",omitempty"` // name from the caller list, when there is one
 	Seconds  int    `json:",omitempty"` // how long an answered call lasted
+	// ID is the call's ID in webhook events (from 1.0.22). Not saved.
+	ID string `json:"-"`
 }
 
 // maxRecentCalls is how many calls Call history keeps.
@@ -97,7 +99,7 @@ func (p *adminPasswords) noteCall(ctx context.Context, entry callLogEntry) error
 		v.RecentCalls = append([]callLogEntry{entry}, calls...)
 		// Read under the same lock as the call is recorded, so a webhook
 		// change saved afterwards cannot apply to this call.
-		saved = webhookSettings{URLs: append([]string(nil), p.values.Webhook.URLs...), Generation: p.webhookGeneration}
+		saved = p.webhookStateLocked()
 	})
 	// Only calls that are in Call history go to the webhook.
 	if err != nil {
@@ -156,6 +158,7 @@ const backupReminderAge = 90 * 24 * time.Hour
 // an entry get a plain "updated" note with a link to the release notes.
 func whatsNew(version string) string {
 	notes := map[string]string{
+		"1.0.22": "Webhook for calls can now send each call as it happens: when it starts ringing your home phones, when it is answered, and when it ends, with one call ID across all three. Choose the events under Webhook for calls. Webhooks you already set up keep working as before.",
 		"1.0.21": "On a tall screen, short Dashboard pages such as Connection & ports no longer start with a big empty space under the top bar, and the Ringmeow logo in the top bar is now the same size as on the website. Nothing else changes.",
 		"1.0.20": "New Webhook for calls sends each call to your home automation, such as Home Assistant. A new Log page shows Ringmeow's latest messages to help find problems. The Dashboard has a fresh look: the top bar and menu are rounded cards, settings are grouped into cards, and on phones the menu folds away behind a Menu button.",
 		"1.0.19": "The setup assistant can now show your computer's IP address and make it static, change it, or set it back to automatic, with an automatic undo if you lose the connection. The Dashboard now says Additional SIP device IP addresses. Recent calls is now Call history: it shows whether each call was incoming or outgoing and which line it used, lists calls made from your home phones, and has its own page in the menu with the last 200 calls.",
@@ -212,7 +215,7 @@ func whatsNewSince(seen, version string) string {
 }
 
 // noteVersions lists the versions with a note, newest first.
-var noteVersions = []string{"1.0.21", "1.0.20", "1.0.19", "1.0.18", "1.0.17", "1.0.16", "1.0.15", "1.0.14", "1.0.13", "1.0.12", "1.0.11", "1.0.10", "1.0.9", "1.0.8", "1.0.7", "1.0.6", "1.0.5", "1.0.4", "1.0.3", "1.0.2", "1.0.1", "1.0.0"}
+var noteVersions = []string{"1.0.22", "1.0.21", "1.0.20", "1.0.19", "1.0.18", "1.0.17", "1.0.16", "1.0.15", "1.0.14", "1.0.13", "1.0.12", "1.0.11", "1.0.10", "1.0.9", "1.0.8", "1.0.7", "1.0.6", "1.0.5", "1.0.4", "1.0.3", "1.0.2", "1.0.1", "1.0.0"}
 
 func compareVersions(a, b string) int {
 	as, bs := strings.Split(a, "."), strings.Split(b, ".")

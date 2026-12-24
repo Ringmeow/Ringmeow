@@ -429,6 +429,8 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 	accounts.ringLine = func(ctx context.Context, route *registrar) error {
 		return ringForAlert(ctx, phone, dialogPeers, route, phoneTestRingFor, testCallerName)
 	}
+	// Call webhooks are queued from the first call; the sender starts below.
+	webhooks := newWebhookSender(passwords.webhookState)
 	newAccount := func(device *wastore.Device) *pairing {
 		client := whatsmeow.NewClient(device, nil)
 		accountCtx, stop := context.WithCancel(ctx)
@@ -532,10 +534,12 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		}, accountPolicy: func() (accountCallerPolicy, bool) {
 			settings := passwords.snapshot()
 			return settings.AccountCallerPolicies[pair.sipIdentity()], settings.AllowAllCalls
-		}, wa: client, logCall: func(who caller, outcome string, seconds int) {
+		}, wa: client, callEvent: webhooks.callStart(passwords.webhookState, func() string {
+			return callLineTitle(accounts, passwords.snapshot(), pair.sipIdentity())
+		}), logCall: func(id string, who caller, outcome string, seconds int) {
 			saveCtx, cancel := context.WithTimeout(accountCtx, 2*time.Second)
 			defer cancel()
-			entry := callLogEntry{At: time.Now(), Account: pair.sipIdentity(), Caller: callerLabel(who), Outcome: outcome, Number: callerNumber(who), Name: who.Username, Seconds: seconds}
+			entry := callLogEntry{At: time.Now(), Account: pair.sipIdentity(), Caller: callerLabel(who), Outcome: outcome, Number: callerNumber(who), Name: who.Username, Seconds: seconds, ID: id}
 			if err := passwords.noteCall(saveCtx, entry); err != nil {
 				log.Print("Could not save the recent call list")
 			}
@@ -643,9 +647,11 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 			}
 		}()
 	}
-	webhooks := newWebhookSender(passwords.webhookState)
 	go webhooks.run(ctx)
 	passwords.onCall = func(entry callLogEntry, saved webhookSettings) {
+		if !saved.sends(webhookEnded) {
+			return
+		}
 		webhooks.add(newWebhookEvent(entry, callLineTitle(accounts, passwords.snapshot(), entry.Account), time.Local), saved)
 	}
 	for _, account := range accounts.list() {

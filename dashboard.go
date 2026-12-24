@@ -108,6 +108,9 @@ type dashboardView struct {
 	AlertRingLengths       []int
 	ShowAlerts             bool
 	WebhookURLs            string
+	WebhookRinging         bool
+	WebhookAnswered        bool
+	WebhookEnded           bool
 	LogRows                []logRow
 	ShowWebhook            bool
 	NextAddress            string
@@ -434,6 +437,9 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		view.AlertRingLengths = alertRingLengths
 		view.ShowAlerts = r.URL.Path == "/alerts"
 		view.WebhookURLs = strings.Join(settings.Webhook.URLs, "\n")
+		view.WebhookRinging = settings.Webhook.sends(webhookRinging)
+		view.WebhookAnswered = settings.Webhook.sends(webhookAnswered)
+		view.WebhookEnded = settings.Webhook.sends(webhookEnded)
 		view.ShowWebhook = r.URL.Path == "/webhook"
 		view.LogRows = logRows(systemLog.list(), time.Local, time.Now())
 		view.GlobalDND = settings.DND[allAccountsDND]
@@ -1027,7 +1033,9 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		render(w, r, http.StatusOK, "Log cleared.", false)
 	})
 	mux.HandleFunc("POST /webhook", func(w http.ResponseWriter, r *http.Request) {
-		if err := passwords.saveWebhook(r.Context(), r.PostForm.Get("webhook-urls"), r.PostForm.Get("password")); err != nil {
+		// A page from before 1.0.22 has no event choices: keep the saved ones.
+		keepEvents := r.PostForm.Get("webhook-events") != "shown"
+		if err := passwords.saveWebhookSettings(r.Context(), r.PostForm.Get("webhook-urls"), r.PostForm["webhook-event"], keepEvents, r.PostForm.Get("password")); err != nil {
 			render(w, r, http.StatusBadRequest, err.Error(), false)
 			return
 		}

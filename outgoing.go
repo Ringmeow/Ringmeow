@@ -78,7 +78,7 @@ func (o *outgoingCalls) logOutgoing(target outgoingTarget, outcome string, secon
 		return
 	}
 	who := o.outgoingCaller(target.number)
-	entry := callLogEntry{At: time.Now(), Account: target.account, Caller: callerLabel(who), Outcome: outcome, Outgoing: true, Number: callerNumber(caller{Phone: target.number}), Name: who.Username, Seconds: seconds}
+	entry := callLogEntry{At: time.Now(), Account: target.account, Caller: callerLabel(who), Outcome: outcome, Outgoing: true, Number: callerNumber(caller{Phone: target.number}), Name: who.Username, Seconds: seconds, ID: newCallID()}
 	if o.record != nil {
 		o.record(entry)
 		return

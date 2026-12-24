@@ -34,15 +34,28 @@ type bridge struct {
 	accountPolicy func() (accountCallerPolicy, bool)
 	wa            *whatsmeow.Client
 	// logCall records how an incoming call ended for the Recent calls list,
-	// with how many seconds it lasted once answered. It may be nil.
-	logCall func(caller, string, int)
+	// with its call ID and how many seconds it lasted once answered. It may
+	// be nil.
+	logCall func(id string, who caller, outcome string, seconds int)
+	// callEvent tells the call webhook that an incoming call started ringing
+	// the home phones or was answered. It must never wait for the network:
+	// it only queues the event. It may be nil.
+	callEvent func(kind, id string, who caller)
 }
 
-func (b *bridge) record(who caller, outcome string) { b.recordTalk(who, outcome, 0) }
+// record notes a call that never rang the home phones, such as a blocked one.
+func (b *bridge) record(who caller, outcome string) { b.recordTalk(newCallID(), who, outcome, 0) }
 
-func (b *bridge) recordTalk(who caller, outcome string, seconds int) {
+func (b *bridge) recordTalk(id string, who caller, outcome string, seconds int) {
 	if b.logCall != nil {
-		go b.logCall(who, outcome, seconds)
+		go b.logCall(id, who, outcome, seconds)
+	}
+}
+
+// event queues a "ringing" or "answered" webhook event for the call.
+func (b *bridge) event(kind, id string, who caller) {
+	if b.callEvent != nil {
+		b.callEvent(kind, id, who)
 	}
 }
 
@@ -235,7 +248,8 @@ func (b *bridge) install(ctx context.Context, slot *callGate) *meowcaller.Client
 		}
 		route := b.route()
 		if ring, answer, done, ok := slot.ring(ctx, groupID, route); ok {
-			go func() { defer done(); b.forward(ring, call, accepted.caller, route, answer) }()
+			id := newCallID()
+			go func() { defer done(); b.forward(ring, call, id, accepted.caller, route, answer) }()
 		} else {
 			b.record(accepted.caller, callBusy)
 		}
@@ -243,7 +257,9 @@ func (b *bridge) install(ctx context.Context, slot *callGate) *meowcaller.Client
 	return client
 }
 
-func (b *bridge) forward(parent context.Context, call *meowcaller.Call, identity caller, route *registrar, answer func() bool) {
+// forward rings the home phones for an incoming call and, once one answers,
+// bridges the audio. id is the call's ID in webhook events.
+func (b *bridge) forward(parent context.Context, call *meowcaller.Call, id string, identity caller, route *registrar, answer func() bool) {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	call.OnEnd(func(string) { cancel() })
@@ -253,7 +269,7 @@ func (b *bridge) forward(parent context.Context, call *meowcaller.Call, identity
 		if outcome == callNotAnswered && ctx.Err() != nil && parent.Err() == nil {
 			outcome = callHungUp
 		}
-		b.recordTalk(identity, outcome, talkSeconds(answeredAt, endedAt))
+		b.recordTalk(id, identity, outcome, talkSeconds(answeredAt, endedAt))
 	}()
 	if call.State() != meowcaller.CallPhaseRinging {
 		outcome = callHungUp
@@ -270,6 +286,7 @@ func (b *bridge) forward(parent context.Context, call *meowcaller.Call, identity
 	}
 	from := &sip.FromHeader{DisplayName: identity.Username, Address: sip.Uri{User: number, Host: "ringmeow.local"}}
 	ring, stopRing := context.WithTimeout(ctx, 25*time.Second)
+	b.event(webhookRinging, id, identity)
 	b.note("Sending SIP INVITE to the SIP device")
 	callID := sip.CallIDHeader(rand.Text() + "@ringmeow.local")
 	if b.dialogs != nil {
@@ -317,6 +334,7 @@ func (b *bridge) forward(parent context.Context, call *meowcaller.Call, identity
 		return
 	}
 	outcome, answeredAt = callAnswered, time.Now()
+	b.event(webhookAnswered, id, identity)
 	defer func() {
 		if call.State() != meowcaller.CallPhaseEnded {
 			_ = call.Hangup()

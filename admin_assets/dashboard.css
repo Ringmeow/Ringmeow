@@ -644,6 +644,7 @@ html.christmas .dashboard-sidebar { border-right: 2px solid var(--rm-navy); }
 .dashboard-views .settings-view > summary + form, .dashboard-views .settings-view > summary + * { margin-top: 0; }
 .settings-view .lead { margin: 0 0 18px; max-width: 70ch; font-size: 1.02rem; line-height: 1.55; color: #24384d; }
 .settings-view .detail { max-width: 78ch; line-height: 1.55; }
+.webhook-events .inline-choice { font-weight: 400; margin-block: 8px; }
 .option-card { margin: 0 0 16px; padding: 18px 20px; border: 2px solid var(--line); border-radius: 16px; background: #fbfcfe; }
 .option-card:focus-within { border-color: var(--rm-teal); background: #fff; }
 .option-card .option-title { display: flex; align-items: center; gap: 10px; margin: 0 0 6px; font-size: 1.06rem; font-weight: 750; color: var(--rm-navy); }

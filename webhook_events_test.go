@@ -1,0 +1,238 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// Settings saved before 1.0.22 have no Events: they keep sending only the
+// end of each call, in the same format plus event and call_id.
+func TestWebhookSettingsFromBefore1022SendOnlyTheEnd(t *testing.T) {
+	var old struct{ Webhook webhookSettings }
+	if err := json.Unmarshal([]byte(`{"Webhook":{"URLs":["http://192.168.1.20:8123/api/webhook/x"]}}`), &old); err != nil {
+		t.Fatal(err)
+	}
+	if !old.Webhook.sends(webhookEnded) || old.Webhook.sends(webhookRinging) || old.Webhook.sends(webhookAnswered) {
+		t.Fatalf("old settings send %+v", old.Webhook)
+	}
+	// Only "ended" is saved as none, so a backup reads the same in 1.0.21.
+	raw, _ := json.Marshal(webhookSettings{URLs: []string{"http://192.168.1.20/hook"}})
+	if strings.Contains(string(raw), "Events") {
+		t.Fatalf("ended-only settings saved as %s", raw)
+	}
+	// The end-of-call event keeps every field it had in 1.0.21, same values.
+	entry := callLogEntry{At: time.Date(2026, 12, 24, 17, 49, 0, 0, time.UTC), Caller: "Mum", Outcome: callNotAnswered, Number: "+447700900100", Name: "Mum"}
+	var fields map[string]any
+	body, _ := json.Marshal(newWebhookEvent(entry, "Home", time.UTC))
+	_ = json.Unmarshal(body, &fields)
+	for key, want := range map[string]any{"time": "2026-12-24T17:49:00Z", "direction": "incoming", "caller": "Mum", "number": "+447700900100", "name": "Mum", "line": "Home", "result": callNotAnswered, "duration": float64(0), "event": "ended"} {
+		if fields[key] != want {
+			t.Fatalf("%s = %v, want %v (in %s)", key, fields[key], want, body)
+		}
+	}
+	if id, _ := fields["call_id"].(string); len(id) < 20 {
+		t.Fatalf("an ended event without a call ID gets a new one, got %q", id)
+	}
+}
+
+func TestWebhookEventChoices(t *testing.T) {
+	for _, c := range []struct {
+		chosen []string
+		want   []string
+		bad    bool
+	}{
+		{chosen: []string{"ended"}, want: nil},
+		{chosen: []string{"ended", "ringing"}, want: []string{"ringing", "ended"}},
+		{chosen: []string{"answered", "ringing", "ended", "ringing"}, want: []string{"ringing", "answered", "ended"}},
+		{chosen: []string{"ringing"}, want: []string{"ringing"}},
+		{chosen: []string{"ringing", "hacked"}, bad: true},
+	} {
+		got, err := parseWebhookEvents(c.chosen)
+		if (err != nil) != c.bad || !slices.Equal(got, c.want) {
+			t.Fatalf("%v: %v %v", c.chosen, got, err)
+		}
+	}
+	ringingOnly := webhookSettings{Events: []string{webhookRinging}}
+	if !ringingOnly.sends(webhookRinging) || ringingOnly.sends(webhookEnded) || ringingOnly.sends(webhookAnswered) {
+		t.Fatal("only the chosen events may be sent")
+	}
+}
+
+func TestWebhookEventChoicesAreSaved(t *testing.T) {
+	db, err := openSessionDB(filepath.Join(t.TempDir(), "state.db"), strings.Repeat("d5", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	admin := "admin password for webhook events test"
+	p, err := loadAdminPasswords(t.Context(), db, "", "6001", admin, "shared SIP password for webhook events test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hook := "http://192.168.1.20:8123/api/webhook/x"
+	if err := p.saveWebhookSettings(t.Context(), hook, []string{"ringing", "ended"}, false, "wrong admin password"); err == nil || !strings.Contains(err.Error(), "password") {
+		t.Fatalf("wrong password = %v", err)
+	}
+	if err := p.saveWebhookSettings(t.Context(), hook, nil, false, admin); err == nil || !strings.Contains(err.Error(), "at least one") {
+		t.Fatalf("no events ticked = %v", err)
+	}
+	if err := p.saveWebhookSettings(t.Context(), hook, []string{"ringing", "bogus"}, false, admin); err == nil {
+		t.Fatal("an unknown event was saved")
+	}
+	if err := p.saveWebhookSettings(t.Context(), hook, []string{"ended", "ringing"}, false, admin); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := loadAdminPasswords(t.Context(), db, "", "6001", "", "")
+	if err != nil || !slices.Equal(restored.snapshot().Webhook.Events, []string{"ringing", "ended"}) {
+		t.Fatalf("events not kept: %v %v", restored.snapshot().Webhook, err)
+	}
+	// A Dashboard page from before 1.0.22 has no event boxes: keep the events.
+	if err := restored.saveWebhook(t.Context(), hook+"\nhttp://192.168.1.21/hook", admin); err != nil || !slices.Equal(restored.webhookState().Events, []string{"ringing", "ended"}) {
+		t.Fatalf("old form changed the events: %v %v", restored.webhookState(), err)
+	}
+	// Turning the webhook off needs no event ticked.
+	if err := restored.saveWebhookSettings(t.Context(), "", nil, false, admin); err != nil || restored.snapshot().Webhook.URLs != nil {
+		t.Fatalf("turning off = %v", err)
+	}
+	// The end of a call comes with the same call ID and the events chosen.
+	if err := restored.saveWebhookSettings(t.Context(), hook, []string{"answered"}, false, admin); err != nil {
+		t.Fatal(err)
+	}
+	var got []webhookSettings
+	var ids []string
+	restored.onCall = func(entry callLogEntry, saved webhookSettings) { got, ids = append(got, saved), append(ids, entry.ID) }
+	if err := restored.noteCall(t.Context(), callLogEntry{At: time.Now(), Caller: "Mum", Outcome: callAnswered, ID: "call-7"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || ids[0] != "call-7" || got[0].sends(webhookEnded) || !got[0].sends(webhookAnswered) {
+		t.Fatalf("onCall got %v %v", got, ids)
+	}
+	if strings.Contains(mustJSON(t, restored.snapshot().RecentCalls), "call-7") {
+		t.Fatal("the call ID must not be stored in Call history")
+	}
+}
+
+func mustJSON(t *testing.T, v any) string {
+	t.Helper()
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+// The whole flow as the bridge drives it: ringing and answered are queued
+// at once with one call ID, the end follows with the same ID, and only the
+// chosen events go out, in order.
+func TestWebhookRingingAnsweredAndEndedShareTheCallID(t *testing.T) {
+	allowLoopbackWebhooks(t)
+	var mu sync.Mutex
+	var got []webhookEvent
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		var event webhookEvent
+		if err := json.Unmarshal(body, &event); err != nil || strings.Contains(string(body), `"result"`) != (event.Event == webhookEnded) {
+			t.Errorf("event %s: %v", body, err)
+		}
+		mu.Lock()
+		got = append(got, event)
+		mu.Unlock()
+	}))
+	defer server.Close()
+	hook := server.URL + "/api/webhook/secret"
+	settings := webhookSettings{URLs: []string{hook}, Events: []string{webhookRinging, webhookAnswered, webhookEnded}}
+	s := newWebhookSender(func() webhookSettings { return settings })
+	start := s.callStart(func() webhookSettings { return settings }, func() string { return "Home" })
+	mum := caller{Username: "Mum", Phone: "447700900100"}
+	id := newCallID()
+	start(webhookRinging, id, mum)
+	start(webhookAnswered, id, mum)
+	s.add(newWebhookEvent(callLogEntry{At: time.Now(), Caller: "Mum", Number: "+447700900100", Name: "Mum", Outcome: callAnswered, Seconds: 12, ID: id}, "Home", time.Local), settings)
+	// A device that fails would be retried after real pauses: fail at once.
+	s.sleep = func(context.Context, time.Duration) bool { t.Error("a webhook was retried"); return false }
+	sent := func() []webhookEvent { mu.Lock(); defer mu.Unlock(); return slices.Clone(got) }
+	for range 3 {
+		job := <-s.queue
+		s.deliver(t.Context(), hook, job)
+	}
+	events := sent()
+	if len(events) != 3 || events[0].Event != webhookRinging || events[1].Event != webhookAnswered || events[2].Event != webhookEnded {
+		t.Fatalf("events %+v", events)
+	}
+	for _, event := range events {
+		if event.CallID != id || event.Caller != "Mum" || event.Number != "+447700900100" || event.Name != "Mum" || event.Line != "Home" || event.Direction != "incoming" || event.Time == "" {
+			t.Fatalf("event %+v", event)
+		}
+	}
+	if events[2].Duration != 12 || events[2].Result != callAnswered || events[0].Duration != 0 {
+		t.Fatalf("durations %+v", events)
+	}
+	// Events not chosen are not queued at all.
+	settings.Events = []string{webhookEnded}
+	start(webhookRinging, newCallID(), mum)
+	if len(s.queue) != 0 {
+		t.Fatal("ringing was queued although only ended is chosen")
+	}
+	// An event already waiting is dropped once its kind is unticked.
+	settings.Events = []string{webhookRinging}
+	start(webhookRinging, newCallID(), mum)
+	settings.Events = nil
+	s.deliver(t.Context(), hook, <-s.queue)
+	if len(sent()) != 3 {
+		t.Fatal("a waiting ringing event was sent after ringing was unticked")
+	}
+}
+
+// Ringing must never wait for the network, even when the device hangs.
+func TestWebhookRingingNeverHoldsUpTheCall(t *testing.T) {
+	settings := webhookSettings{URLs: []string{"http://192.168.1.20:8123/api/webhook/x"}, Events: []string{webhookRinging, webhookAnswered}}
+	s := newWebhookSender(func() webhookSettings { return settings })
+	// A device that never answers: every send waits until it is cancelled.
+	s.client = &http.Client{Transport: hangingTransport{}}
+	ctx, cancel := context.WithCancel(t.Context())
+	stopped := make(chan struct{})
+	go func() { s.run(ctx); close(stopped) }()
+	defer func() { cancel(); <-stopped }()
+	start := s.callStart(func() webhookSettings { return settings }, func() string { return "Home" })
+	began := time.Now()
+	for range webhookQueueSize + 10 {
+		id := newCallID()
+		start(webhookRinging, id, caller{Phone: "447700900100"})
+		start(webhookAnswered, id, caller{Phone: "447700900100"})
+	}
+	if waited := time.Since(began); waited > time.Second {
+		t.Fatalf("queueing call events waited %v for a device that does not answer", waited)
+	}
+}
+
+type hangingTransport struct{}
+
+func (hangingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	<-r.Context().Done()
+	return nil, r.Context().Err()
+}
+
+func TestDashboardWebhookEventBoxes(t *testing.T) {
+	render := func(view dashboardView) string {
+		var buf strings.Builder
+		if err := dashboardTemplate.Execute(&buf, view); err != nil {
+			t.Fatal(err)
+		}
+		return buf.String()
+	}
+	html := render(dashboardView{Version: "1.0.22-1", DNDOverview: "Off", WebhookRinging: true, WebhookEnded: true})
+	for _, part := range []string{`name="webhook-events" value="shown"`, `name="webhook-event" value="ringing" checked`, `name="webhook-event" value="answered" >`, `name="webhook-event" value="ended" checked`} {
+		if !strings.Contains(html, part) {
+			t.Errorf("missing %s", part)
+		}
+	}
+}

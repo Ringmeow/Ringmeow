@@ -104,12 +104,12 @@ func TestWebhookPostsTheCallAsJSON(t *testing.T) {
 	}))
 	defer server.Close()
 	zone := time.FixedZone("GMT", 0)
-	entry := callLogEntry{At: time.Date(2026, 12, 24, 17, 49, 0, 0, time.UTC), Account: "441", Caller: "Mum", Outcome: callAnswered, Number: "+447700900100", Name: "Mum", Seconds: 75}
+	entry := callLogEntry{At: time.Date(2026, 12, 24, 17, 49, 0, 0, time.UTC), Account: "441", Caller: "Mum", Outcome: callAnswered, Number: "+447700900100", Name: "Mum", Seconds: 75, ID: "call-1"}
 	event := newWebhookEvent(entry, "Home", zone)
 	if err := postWebhook(t.Context(), webhookClient(), server.URL+"/api/webhook/secret-id", event); err != nil {
 		t.Fatal(err)
 	}
-	want := webhookEvent{Time: "2026-12-24T17:49:00Z", Direction: "incoming", Caller: "Mum", Number: "+447700900100", Name: "Mum", Line: "Home", Result: callAnswered, Duration: 75}
+	want := webhookEvent{Event: webhookEnded, CallID: "call-1", Time: "2026-12-24T17:49:00Z", Direction: "incoming", Caller: "Mum", Number: "+447700900100", Name: "Mum", Line: "Home", Result: callAnswered, Duration: 75}
 	if method != http.MethodPost || contentType != "application/json" || got != want {
 		t.Fatalf("%s %s %+v", method, contentType, got)
 	}
