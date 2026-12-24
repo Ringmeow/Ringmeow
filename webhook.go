@@ -14,7 +14,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -253,7 +252,6 @@ type webhookSender struct {
 	client   *http.Client
 	settings func() webhookSettings
 	sleep    func(context.Context, time.Duration) bool
-	once     sync.Once
 }
 
 // webhookJob is one call to send. urls are the addresses saved when the call

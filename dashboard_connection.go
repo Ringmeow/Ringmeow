@@ -126,8 +126,8 @@ func loadSIPTLS(certificates string) (*tls.Config, *tls.Config, error) {
 	if err != nil {
 		return nil, nil, errors.New("invalid SIP certificate or key")
 	}
-	server := &tls.Config{MinVersion: tls.VersionTLS12, MaxVersion: tls.VersionTLS12, Certificates: []tls.Certificate{cert}}
-	peer := &tls.Config{MinVersion: tls.VersionTLS12, MaxVersion: tls.VersionTLS12}
+	server := &tls.Config{MinVersion: tls.VersionTLS12, MaxVersion: tls.VersionTLS12, Certificates: []tls.Certificate{cert}} // #nosec G402 -- SIP TLS stays on TLS 1.2 for home phones and routers (such as a FRITZ!Box); the Dashboard uses newer TLS
+	peer := &tls.Config{MinVersion: tls.VersionTLS12, MaxVersion: tls.VersionTLS12}                                          // #nosec G402 -- SIP TLS stays on TLS 1.2 for home phones and routers (such as a FRITZ!Box); the Dashboard uses newer TLS
 	trusted, err := os.ReadFile(filepath.Join(certificates, "sip-peer-ca.crt"))
 	if os.IsNotExist(err) {
 		trusted, err = os.ReadFile(filepath.Join(certificates, "fritz-ca.crt"))

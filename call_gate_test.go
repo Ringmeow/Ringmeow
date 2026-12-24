@@ -115,7 +115,8 @@ func TestConcurrentGroupAnswer(t *testing.T) {
 	won := make(chan bool, 2)
 	go func() { won <- a.win() }()
 	go func() { won <- b.win() }()
-	if (<-won) == (<-won) {
+	first, second := <-won, <-won
+	if first == second {
 		t.Fatal("expected one winner")
 	}
 }

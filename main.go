@@ -229,7 +229,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		return errors.New("invalid SIP mode")
 	}
 	var sipTLS *tls.Config
-	peerTLS := &tls.Config{MinVersion: tls.VersionTLS12, MaxVersion: tls.VersionTLS12}
+	peerTLS := &tls.Config{MinVersion: tls.VersionTLS12, MaxVersion: tls.VersionTLS12} // #nosec G402 -- SIP TLS stays on TLS 1.2 for home phones and routers (such as a FRITZ!Box); the Dashboard uses newer TLS
 	if protocol == "tls" {
 		sipTLS, peerTLS, err = loadSIPTLS(certificates)
 		if err != nil {
@@ -617,7 +617,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 			if err := saveAdminFile(launch, fmt.Sprintf("%s://127.0.0.1:%d/", scheme, ports.Web)); err != nil {
 				return err
 			}
-			if err := os.Chmod(launch, 0644); err != nil {
+			if err := os.Chmod(launch, 0644); err != nil { // #nosec G302 -- holds only the local Dashboard address, for the desktop launcher
 				return err
 			}
 			defer os.Remove(launch)

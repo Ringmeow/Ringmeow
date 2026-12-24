@@ -77,8 +77,7 @@ func TestAddPhoneCloseRetryHandoff(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	var calls atomic.Int32
-	var state *sipNetworkState
-	state = &sipNetworkState{ctx: ctx, shared: &registrar{}, access: &sipAccess{}, retryFirst: time.Millisecond}
+	state := &sipNetworkState{ctx: ctx, shared: &registrar{}, access: &sipAccess{}, retryFirst: time.Millisecond}
 	state.setRuntime(func(netip.Addr, []netip.Addr, netip.Prefix) error {
 		switch calls.Add(1) {
 		case 1:
@@ -108,8 +107,7 @@ func TestAddPhoneCloseRetryHandoff(t *testing.T) {
 	var most atomic.Int32
 	var failing atomic.Bool
 	failing.Store(true)
-	var busy *sipNetworkState
-	busy = &sipNetworkState{ctx: ctx, shared: &registrar{}, access: &sipAccess{}, retryFirst: time.Millisecond}
+	busy := &sipNetworkState{ctx: ctx, shared: &registrar{}, access: &sipAccess{}, retryFirst: time.Millisecond}
 	busy.setRuntime(func(netip.Addr, []netip.Addr, netip.Prefix) error {
 		if n := busy.retryWorkers.Load(); n > most.Load() {
 			most.Store(n)

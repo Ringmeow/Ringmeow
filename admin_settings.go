@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"crypto/md5"
+	"crypto/md5" // #nosec G501 -- SIP digest login (RFC 2617/8760) needs MD5 for phones that only support it
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -111,7 +111,7 @@ func (v *passwordValues) setAdmin(input string) error {
 
 func (v *passwordValues) setSIP(user, input string) {
 	material := []byte(user + ":" + sipRealm + ":" + input)
-	sum256, sumMD5 := sha256.Sum256(material), md5.Sum(material)
+	sum256, sumMD5 := sha256.Sum256(material), md5.Sum(material) // #nosec G401 -- SIP digest login needs MD5 for older phones
 	v.SIPUser, v.SIPFingerprint = user, sha256.Sum256([]byte(input))
 	v.SIP256, v.SIPMD5 = hex.EncodeToString(sum256[:]), hex.EncodeToString(sumMD5[:])
 	v.SIPRealm = sipRealm

@@ -36,7 +36,7 @@ func queueLocalUpdate(r *http.Request, root string) error {
 			return errArchive
 		}
 		delete(pending, h.Name)
-		dst, err := os.OpenFile(filepath.Join(dir, h.Name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		dst, err := os.OpenFile(filepath.Join(dir, h.Name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600) // #nosec G304 G305 -- h.Name is one of the four fixed names above
 		if err != nil {
 			return err
 		}

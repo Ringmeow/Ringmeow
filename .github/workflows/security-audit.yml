@@ -4,9 +4,12 @@ on:
   workflow_dispatch:
   schedule:
     - cron: '23 3 * * *'
+  # Check every change to main and every pull request, as well as nightly,
+  # so CodeQL, gosec and staticcheck see each release before and after it lands.
   push:
     branches: [main]
-    paths: ['.github/workflows/security-audit.yml']
+  pull_request:
+    branches: [main]
 permissions:
   contents: read
 jobs:
@@ -46,3 +49,28 @@ jobs:
           build-mode: autobuild
       - uses: github/codeql-action/autobuild@819595899d1cfe1cc8699600736abce75d59edb3
       - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3
+  go-checks:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      # Exact versions, checked against the Go checksum database when installed.
+      - name: Install staticcheck and gosec
+        run: |
+          go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
+          go install github.com/securego/gosec/v2/cmd/gosec@v2.31.0
+      # staticcheck.conf explains the one rule that is switched off.
+      - name: staticcheck (bugs and mistakes)
+        run: '"$(go env GOPATH)/bin/staticcheck" ./...'
+      # Each deliberate exception in the code carries a "#nosec" note with its
+      # reason. G304 (reading a file from a variable path) is off because every
+      # path is one of Ringmeow's own files, never one from a web request; G104
+      # (an ignored error) is off because those are clean-up steps whose
+      # failure changes nothing.
+      - name: gosec (security mistakes)
+        run: '"$(go env GOPATH)/bin/gosec" -quiet -exclude=G104,G304 ./...'

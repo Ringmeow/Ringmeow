@@ -4,7 +4,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
-	"crypto/sha1"
+	"crypto/sha1" // #nosec G505 -- authenticator app codes (TOTP, RFC 6238) use HMAC-SHA1
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base32"

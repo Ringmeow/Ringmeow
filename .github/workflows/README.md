@@ -6,6 +6,6 @@ After approval, run the Debian workflow on the verified main revision with publi
 
 # Independent security checks
 
-- **Security audit** (nightly): govulncheck against the release Go version, a redacted secret scan of the Git history, and CodeQL.
+- **Security audit** (nightly, on every push to main and on every pull request): govulncheck against the release Go version, a redacted secret scan of the Git history, CodeQL, staticcheck (bugs) and gosec (security mistakes). Deliberate exceptions carry a `#nosec` note in the code with the reason.
 - **Scorecard** (weekly and on every push to main): OpenSSF Scorecard checks the project's security practices and publishes the score shown by the README badge. It only reads the repository.
 
