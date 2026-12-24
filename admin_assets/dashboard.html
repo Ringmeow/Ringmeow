@@ -24,6 +24,7 @@
     <a href="#outgoing"><span aria-hidden="true">↗</span> Outgoing calls</a>
     <a href="#dnd-all"><span aria-hidden="true">◷</span> Do Not Disturb</a>
     <a href="#alerts"><span aria-hidden="true">✉</span> Alerts</a>
+    <a href="#webhook"><span aria-hidden="true">⇢</span> Webhook for calls</a>
     <div class="nav-label">Settings</div>
     {{if .SIPAddress}}<a href="#sip-setup"><span aria-hidden="true">▣</span> Phones</a>{{end}}
     <a href="#passwords"><span aria-hidden="true">⚿</span> Passwords</a>
@@ -673,6 +674,22 @@
         </div>
         <button name="action" value="save">Save alerts</button>
         <button name="action" value="test" class="logout">Save and test</button>
+      </form>
+    </details>
+    <details class="panel settings-view" id="webhook" data-dashboard-view="webhook" data-title="Webhook for calls" data-description="Send each call to your home automation." {{if .ShowWebhook}}open{{end}}>
+      <summary class="password-summary"><h2>Webhook for calls</h2></summary>
+      <form class="add" action="/webhook" method="post">
+        <input type="hidden" name="token" value="{{.FormToken}}">
+        <p class="detail">After every call that appears in Call history, Ringmeow sends the call's details to each of these addresses, for home automation such as Home Assistant, ioBroker or Node-RED. It sends them as JSON in an HTTP POST: the time, whether the call was incoming or outgoing, the caller, the WhatsApp account (line) and the result, as shown in Call history.</p>
+        <div class="fields">
+          <label>Webhook addresses, one per line<textarea name="webhook-urls" rows="3" maxlength="1600" autocapitalize="none" spellcheck="false" placeholder="http://homeassistant.local:8123/api/webhook/ringmeow">{{.WebhookURLs}}</textarea></label>
+        </div>
+        <p class="detail">Up to 3 addresses, only on your home network (http:// or https://), so call details never leave your home. Leave the box empty to turn the webhook off. Treat these addresses like passwords: anyone who knows one can send events to it. A device that is switched off never holds up a call: Ringmeow tries again twice, then notes it in its log. <strong>Send a test event</strong> sends a pretend call with <code>"test": true</code>.</p>
+        <div class="fields">
+          <label>Current admin password<input type="password" name="password" autocomplete="current-password" maxlength="128" required></label>
+        </div>
+        <button name="action" value="save">Save webhook</button>
+        <button name="action" value="test" class="logout">Save and send a test event</button>
       </form>
     </details>
     <details class="panel settings-view" id="connection" data-dashboard-view="connection" data-title="Connection and ports" data-description="Configure the network settings for Ringmeow." {{if .ShowPorts}}open{{end}}>

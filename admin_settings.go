@@ -39,6 +39,7 @@ type passwordValues struct {
 	OutgoingRegion        string        `json:",omitempty"`
 	AllowAllCalls         bool          `json:",omitempty"`
 	Alerts                alertSettings `json:",omitempty"`
+	Webhook               webhookSettings `json:",omitempty"`
 	Admin                 [32]byte
 	AdminSalt             [16]byte
 	SIPFingerprint        [32]byte
@@ -64,6 +65,9 @@ type adminPasswords struct {
 	learnedDevices  *sipDevices // saved by Add a phone since the service started
 	setupCredential [32]byte
 	setupCodePath   string
+	// onCall, when set, is told about every call added to Call history, for
+	// the call webhook. It must not wait.
+	onCall func(callLogEntry)
 }
 
 func (p *adminPasswords) snapshot() passwordValues {

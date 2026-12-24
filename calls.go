@@ -64,13 +64,18 @@ func (p *adminPasswords) update(ctx context.Context, change func(*passwordValues
 
 func (p *adminPasswords) noteCall(ctx context.Context, entry callLogEntry) error {
 	entry.At = entry.At.UTC()
-	return p.update(ctx, func(v *passwordValues) {
+	err := p.update(ctx, func(v *passwordValues) {
 		calls := v.RecentCalls
 		if len(calls) >= maxRecentCalls {
 			calls = calls[:maxRecentCalls-1]
 		}
 		v.RecentCalls = append([]callLogEntry{entry}, calls...)
 	})
+	// The call happened even if it could not be saved: tell the webhook anyway.
+	if p.onCall != nil {
+		p.onCall(entry)
+	}
+	return err
 }
 
 func (p *adminPasswords) clearCalls(ctx context.Context) error {

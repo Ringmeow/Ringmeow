@@ -107,6 +107,8 @@ type dashboardView struct {
 	AlertDelays            []int
 	AlertRingLengths       []int
 	ShowAlerts             bool
+	WebhookURLs            string
+	ShowWebhook            bool
 	NextAddress            string
 
 	FormToken             string
@@ -187,6 +189,8 @@ func dashboardSection(path, dndID string) string {
 		return "outgoing"
 	case "/alerts":
 		return "alerts"
+	case "/webhook":
+		return "webhook"
 	case "/sip-devices", "/shared-line", "/sip-device-name", "/sip-devices/test-ring", "/sip-devices/add-phone":
 		return "sip-setup"
 	case "/password":
@@ -426,6 +430,8 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		view.AlertDelays = alertDelays
 		view.AlertRingLengths = alertRingLengths
 		view.ShowAlerts = r.URL.Path == "/alerts"
+		view.WebhookURLs = strings.Join(settings.Webhook.URLs, "\n")
+		view.ShowWebhook = r.URL.Path == "/webhook"
 		view.GlobalDND = settings.DND[allAccountsDND]
 		view.DNDOverview = dndOverview(view.GlobalDND, rows, time.Now())
 		view.Ports = connection.ports
@@ -1006,6 +1012,27 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			return
 		}
 		render(w, r, http.StatusOK, message, false)
+	})
+	mux.HandleFunc("POST /webhook", func(w http.ResponseWriter, r *http.Request) {
+		if err := passwords.saveWebhook(r.Context(), r.PostForm.Get("webhook-urls"), r.PostForm.Get("password")); err != nil {
+			render(w, r, http.StatusBadRequest, err.Error(), false)
+			return
+		}
+		saved := passwords.snapshot().Webhook
+		if r.PostForm.Get("action") == "test" {
+			result, ok := testWebhooks(r.Context(), webhookClient(), saved.URLs, time.Now())
+			status := http.StatusOK
+			if !ok {
+				status = http.StatusBadGateway
+			}
+			render(w, r, status, "Webhook saved. "+result, false)
+			return
+		}
+		if len(saved.URLs) == 0 {
+			render(w, r, http.StatusOK, "Webhook saved. It is off, because no address is entered.", false)
+			return
+		}
+		render(w, r, http.StatusOK, "Webhook saved.", false)
 	})
 	mux.HandleFunc("POST /ports", func(w http.ResponseWriter, r *http.Request) {
 		if p.restart == nil || !connection.address.IsValid() {
