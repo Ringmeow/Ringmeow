@@ -756,7 +756,22 @@ jobs:
           cert = subprocess.check_output(["openssl", "x509", "-in", "/var/lib/ringmeow/tls/dashboard-lan.pem"], text=True)
           context = ssl.create_default_context(cadata=cert)
           password = "CI-only Debian LAN setup password"
-          for protocol, web_port in (("udp", 18443), ("tls", 80), ("udp", 443), ("udp", 8443)):
+          # Some hosted runners keep their own outbound proxy listening on port
+          # 443 (seen on arm64 as 127.0.0.2:443), so no program can take ports
+          # 80/443 there. Then the 80/443 checks cannot run on that computer:
+          # say so in the run summary and still test both SIP transports and a
+          # Dashboard port change, on other ports.
+          def held_by_another_program(port):
+              listening = subprocess.run(["ss", "-Hltnp", f"sport = :{port}"], capture_output=True, text=True, check=False).stdout
+              return [line for line in listening.splitlines() if line.strip() and '"ringmeow"' not in line]
+          busy = {port: held_by_another_program(port) for port in (80, 443)}
+          busy = {port: lines for port, lines in busy.items() if lines}
+          steps = (("udp", 18443), ("tls", 80), ("udp", 443), ("udp", 8443))
+          if busy:
+              for port, lines in busy.items():
+                  print(f"::warning title=Dashboard ports 80/443 not tested::Port {port} is held by another program on this test computer: {' | '.join(' '.join(line.split()) for line in lines)}")
+              steps = (("udp", 18443), ("tls", 18444), ("udp", 8443))
+          for protocol, web_port in steps:
               base = f"https://{config['adminLan']}:{config['webPort']}"
               client = build_opener(ProxyHandler({}), HTTPSHandler(context=context), HTTPCookieProcessor(CookieJar()))
               login = client.open(base + "/login").read()
