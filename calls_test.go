@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/netip"
 	"path/filepath"
@@ -56,10 +57,12 @@ func TestRecentCallRowsNameAccounts(t *testing.T) {
 	rows := recentCallRows([]callLogEntry{
 		{At: time.Date(2026, 12, 14, 18, 5, 0, 0, time.UTC), Account: "441", Caller: "Granny", Outcome: callAnswered},
 		{At: time.Date(2026, 12, 13, 7, 30, 0, 0, time.UTC), Account: "gone", Caller: "+447700900100", Outcome: callBlocked},
+		{At: time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC), Account: "441", Caller: "+442012345678", Outcome: callNoAnswer, Outgoing: true},
 	}, []accountStatus{{Number: 1, FriendlyName: "Home", identity: "441"}}, zone)
 	want := []recentCallRow{
-		{Time: "Mon 14 Dec 18:05", Caller: "Granny", Account: "Home", Outcome: callAnswered},
-		{Time: "Sun 13 Dec 07:30", Caller: "+447700900100", Account: "Removed account", Outcome: callBlocked},
+		{Time: "Mon 14 Dec 18:05", Caller: "Granny", Account: "Home", Outcome: callAnswered, Direction: "Incoming"},
+		{Time: "Sun 13 Dec 07:30", Caller: "+447700900100", Account: "Removed account", Outcome: callBlocked, Direction: "Incoming"},
+		{Time: "Sat 12 Dec 09:00", Caller: "+442012345678", Account: "Home", Outcome: callNoAnswer, Direction: "Outgoing"},
 	}
 	if fmt.Sprint(rows) != fmt.Sprint(want) {
 		t.Fatalf("got %+v", rows)
@@ -323,5 +326,28 @@ func TestRingMyPhonesPlaysToneWhenAnswered(t *testing.T) {
 		}
 	case <-ctx.Done():
 		t.Fatal("the phone did not hear the test call end")
+	}
+}
+
+func TestOutgoingCallLabelAndSavedDirection(t *testing.T) {
+	callers := &allowedCallers{entries: map[string]caller{"442012345678@s.whatsapp.net": {Phone: "442012345678", Username: "Granny"}}}
+	o := &outgoingCalls{callers: callers}
+	if got := o.outgoingLabel("+442012345678"); got != "Granny" {
+		t.Errorf("listed number shows %q", got)
+	}
+	if got := o.outgoingLabel("+447700900100"); got != "+447700900100" {
+		t.Errorf("unlisted number shows %q", got)
+	}
+	if got := (&outgoingCalls{}).outgoingLabel("+447700900100"); got != "+447700900100" {
+		t.Errorf("no caller lists shows %q", got)
+	}
+	// Calls saved before 1.0.19 have no Outgoing field: they are incoming.
+	var old callLogEntry
+	if err := json.Unmarshal([]byte(`{"At":"2026-12-14T18:05:00Z","Account":"441","Caller":"Granny","Outcome":"Answered"}`), &old); err != nil || old.Outgoing {
+		t.Fatalf("old entry %+v, %v", old, err)
+	}
+	saved, _ := json.Marshal(callLogEntry{Caller: "Granny"})
+	if strings.Contains(string(saved), "Outgoing") {
+		t.Errorf("an incoming call saves %s", saved)
 	}
 }

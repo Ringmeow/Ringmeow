@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
+	"log"
 	"net/netip"
 	"strings"
 	"sync"
@@ -23,6 +24,8 @@ type outgoingCalls struct {
 	shared    *registrar
 	dialogs   *sipDialogPeers
 	slot      *callGate
+	callers   *allowedCallers    // names for the Recent calls list; may be nil
+	record    func(callLogEntry) // tests only: replaces saving to Recent calls
 
 	mu         sync.Mutex
 	challenges map[string]inviteChallenge
@@ -49,6 +52,38 @@ type outgoingTarget struct {
 	dial    func(context.Context, string) (outgoingAudioCall, error)
 	number  string
 	peer    netip.Addr
+	account string // linked account identity, for the Recent calls list
+}
+
+// outgoingLabel is how an outgoing call's number shows in Recent calls: the
+// name from the caller list if the number is on it, else the number.
+func (o *outgoingCalls) outgoingLabel(number string) string {
+	if o.callers != nil {
+		if entry, ok := o.callers.lookup(strings.TrimPrefix(number, "+") + "@s.whatsapp.net"); ok {
+			return callerLabel(entry)
+		}
+	}
+	return callerLabel(caller{Phone: number})
+}
+
+// logOutgoing adds a finished outgoing call to the Recent calls list.
+func (o *outgoingCalls) logOutgoing(target outgoingTarget, outcome string) {
+	if target.account == "" {
+		return
+	}
+	entry := callLogEntry{At: time.Now(), Account: target.account, Caller: o.outgoingLabel(target.number), Outcome: outcome, Outgoing: true}
+	if o.record != nil {
+		o.record(entry)
+		return
+	}
+	if o.passwords == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := o.passwords.noteCall(ctx, entry); err != nil {
+		log.Print("Could not save the recent call list")
+	}
 }
 
 func (o *outgoingCalls) invite(next func(), req *sip.Request, tx sip.ServerTransaction, peer netip.Addr) {
@@ -136,7 +171,7 @@ func (o *outgoingCalls) invite(next func(), req *sip.Request, tx sip.ServerTrans
 	}
 	defer o.dialogs.active.CompareAndDelete(id.Value(), peer)
 	o.authorized.Store(id.Value(), outgoingTarget{
-		context: account.root, number: number, peer: peer,
+		context: account.root, number: number, peer: peer, account: account.sipIdentity(),
 		dial: func(ctx context.Context, number string) (outgoingAudioCall, error) {
 			return account.calls.Call(ctx, number)
 		},
@@ -292,11 +327,15 @@ func (o *outgoingCalls) serve(d *diago.DialogServerSession) {
 	if err := d.Trying(); err != nil {
 		return
 	}
+	// From here on the call is in the Recent calls list, with how it ended.
+	outcome := callCancelled
+	defer func() { o.logOutgoing(target, outcome) }()
 	ring, stopRing := context.WithTimeout(ctx, 35*time.Second)
 	defer stopRing()
 	call, err := target.dial(ring, target.number)
 	if err != nil {
 		if ctx.Err() == nil {
+			outcome = callCouldNotStart
 			_ = d.Respond(480, "WhatsApp call could not start", nil)
 		}
 		return
@@ -322,11 +361,13 @@ func (o *outgoingCalls) serve(d *diago.DialogServerSession) {
 	}
 	if ring.Err() != nil || call.State() == meowcaller.CallPhaseEnded {
 		if d.Context().Err() == nil {
+			outcome = callNoAnswer
 			_ = d.Respond(480, "WhatsApp call not answered", nil)
 		}
 		return
 	}
 	stopRing()
+	outcome = callAnswered
 	med, err := d.Answer(diago.AnswerOptions{})
 	if err != nil {
 		if d.Context().Err() == nil && d.InviteResponse == nil {

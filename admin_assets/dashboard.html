@@ -142,7 +142,7 @@
         </section>
       </div>
       <section class="panel overview-panel recent-calls" id="recent-calls" aria-labelledby="recent-calls-title">
-        <div class="section-head"><div><h2 id="recent-calls-title">Recent calls</h2><p class="detail">WhatsApp calls to your accounts and what happened to them.</p></div>{{if .RecentCalls}}<form action="/calls/clear" method="post" id="clear-calls"><input type="hidden" name="token" value="{{.FormToken}}"><button class="logout">Clear</button></form>{{end}}</div>
+        <div class="section-head"><div><h2 id="recent-calls-title">Recent calls</h2><p class="detail">WhatsApp calls to and from your accounts, which line they used and what happened to them.</p></div>{{if .RecentCalls}}<form action="/calls/clear" method="post" id="clear-calls"><input type="hidden" name="token" value="{{.FormToken}}"><button class="logout">Clear</button></form>{{end}}</div>
         {{if .RecentCalls}}<ul class="call-list">{{range .RecentCalls}}{{template "call-row" .}}{{end}}</ul>
         {{if .MoreCalls}}<details class="more-calls"><summary>Show {{len .MoreCalls}} more</summary><ul class="call-list">{{range .MoreCalls}}{{template "call-row" .}}{{end}}</ul></details>{{end}}
         {{else}}<p class="detail">No calls yet. WhatsApp calls will appear here.</p>{{end}}
@@ -816,4 +816,4 @@
             <button name="action" value="clear" class="logout">Clear temporary DND</button>
             </div>
 {{end}}
-{{define "call-row"}}<li><time class="call-time">{{.Time}}</time><span class="call-who"><strong>{{.Caller}}</strong><small>{{.Account}}</small></span><span class="call-outcome" data-outcome="{{.Outcome}}">{{.Outcome}}</span></li>{{end}}
+{{define "call-row"}}<li><time class="call-time">{{.Time}}</time><span class="call-who"><strong>{{.Caller}}</strong><small><span class="call-dir" data-direction="{{.Direction}}">{{if eq .Direction "Outgoing"}}↗{{else}}↙{{end}} {{.Direction}}</span> · Line: {{.Account}}</small></span><span class="call-outcome" data-outcome="{{.Outcome}}">{{.Outcome}}</span></li>{{end}}

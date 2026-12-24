@@ -8,13 +8,16 @@ import (
 	"time"
 )
 
-// callLogEntry is one incoming WhatsApp call in the Dashboard's Recent calls
-// list. It is kept in the encrypted settings, newest first.
+// callLogEntry is one WhatsApp call in the Dashboard's Recent calls list:
+// incoming, or made from a home phone (Outgoing). It is kept in the
+// encrypted settings, newest first. Entries saved before 1.0.19 have no
+// Outgoing field and are incoming calls.
 type callLogEntry struct {
-	At      time.Time
-	Account string // linked account identity
-	Caller  string // name from the caller list, else the phone number
-	Outcome string
+	At       time.Time
+	Account  string // linked account identity (the line)
+	Caller   string // name from the caller list, else the phone number
+	Outcome  string
+	Outgoing bool `json:",omitempty"`
 }
 
 const maxRecentCalls = 30
@@ -29,6 +32,10 @@ const (
 	callNoPhone     = "No phone online"
 	callBusy        = "Line busy"
 	callVideo       = "Video call (not supported yet)"
+	// Outgoing calls only.
+	callNoAnswer      = "No answer"
+	callCancelled     = "Cancelled"
+	callCouldNotStart = "Could not start"
 )
 
 func callerLabel(c caller) string {
@@ -71,10 +78,11 @@ func (p *adminPasswords) clearCalls(ctx context.Context) error {
 
 // recentCallRow is a call as the Dashboard shows it.
 type recentCallRow struct {
-	Time    string
-	Caller  string
-	Account string
-	Outcome string
+	Time      string
+	Caller    string
+	Account   string
+	Outcome   string
+	Direction string // "Incoming" or "Outgoing"
 }
 
 func recentCallRows(calls []callLogEntry, rows []accountStatus, zone *time.Location) []recentCallRow {
@@ -90,7 +98,11 @@ func recentCallRows(calls []callLogEntry, rows []accountStatus, zone *time.Locat
 		if account == "" {
 			account = "Removed account"
 		}
-		out = append(out, recentCallRow{Time: call.At.In(zone).Format("Mon 2 Jan 15:04"), Caller: call.Caller, Account: account, Outcome: call.Outcome})
+		direction := "Incoming"
+		if call.Outgoing {
+			direction = "Outgoing"
+		}
+		out = append(out, recentCallRow{Time: call.At.In(zone).Format("Mon 2 Jan 15:04"), Caller: call.Caller, Account: account, Outcome: call.Outcome, Direction: direction})
 	}
 	return out
 }
@@ -106,7 +118,7 @@ const backupReminderAge = 90 * 24 * time.Hour
 // an entry get a plain "updated" note with a link to the release notes.
 func whatsNew(version string) string {
 	notes := map[string]string{
-		"1.0.19": "The setup assistant can now show your computer's IP address and make it static, change it, or set it back to automatic, with an automatic undo if you lose the connection. The Dashboard now says Additional SIP device IP addresses.",
+		"1.0.19": "The setup assistant can now show your computer's IP address and make it static, change it, or set it back to automatic, with an automatic undo if you lose the connection. The Dashboard now says Additional SIP device IP addresses. Recent calls now shows whether each call was incoming or outgoing and which line it used, and lists calls made from your home phones.",
 		"1.0.18": "Installing the Ringmeow package by itself no longer changes your computer's login message. The setup assistant adds the Welcome to Ringmeow message instead. If you already have it, nothing changes. The Dashboard now says IP address wherever it means a network address.",
 		"1.0.17": "Ringmeow is now tested even more thoroughly before every release, and checked by about 70 antivirus programs. A few rare problems were fixed along the way, and the Phones page now says home phone instead of desk phone.",
 		"1.0.16": "Ben and Jerry, Misty's guinea pig big brothers, now sit in the garden on the sign-in pictures, in the snow in December. A library used by the phone side of Ringmeow was also updated for a security fix.",

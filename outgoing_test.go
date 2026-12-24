@@ -148,9 +148,10 @@ func TestOutgoingSIPAnswersAfterWhatsAppAndHangsUp(t *testing.T) {
 	}
 	const number = "+442012345678"
 	callID := sip.CallIDHeader("outgoing-test@ringmeow.local")
-	o := &outgoingCalls{}
+	logged := make(chan callLogEntry, 1)
+	o := &outgoingCalls{record: func(entry callLogEntry) { logged <- entry }}
 	o.authorized.Store(callID.Value(), outgoingTarget{
-		context: ctx, number: number, peer: netip.MustParseAddr(local),
+		context: ctx, number: number, peer: netip.MustParseAddr(local), account: "441",
 		dial: func(_ context.Context, dialed string) (outgoingAudioCall, error) {
 			if dialed != number {
 				t.Errorf("dialed %q, want %q", dialed, number)
@@ -224,5 +225,14 @@ func TestOutgoingSIPAnswersAfterWhatsAppAndHangsUp(t *testing.T) {
 	case <-call.ended:
 	case <-ctx.Done():
 		t.Fatal("SIP hangup did not end the WhatsApp call")
+	}
+	// The call is in Recent calls as an answered outgoing call on its line.
+	select {
+	case entry := <-logged:
+		if !entry.Outgoing || entry.Account != "441" || entry.Caller != number || entry.Outcome != callAnswered {
+			t.Fatalf("logged %+v", entry)
+		}
+	case <-ctx.Done():
+		t.Fatal("the outgoing call was not added to Recent calls")
 	}
 }

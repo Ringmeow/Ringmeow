@@ -505,8 +505,12 @@ html.christmas { background: #f5f7f2; --accent: #176044; --muted: #53685d; }
 .call-who { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
 .call-who strong { overflow-wrap: anywhere; }
 .call-who small { color: var(--muted); }
+.call-dir { font-weight: 700; color: #2f6f8f; }
+.call-dir[data-direction="Outgoing"] { color: #6b4fa0; }
 .call-outcome { flex: none; margin-left: auto; max-width: 150px; text-align: center; border-radius: 999px; padding: 5px 10px; font-size: .78rem; font-weight: 700; background: #fff0d6; color: #795619; }
 .call-outcome[data-outcome="Answered"] { background: #def2e4; color: #23633e; }
+.call-outcome[data-outcome="Could not start"] { background: #fce8e5; color: #8d3935; }
+.call-outcome[data-outcome="Cancelled"] { background: #edf0ed; color: #546257; }
 .call-outcome[data-outcome="Blocked"], .call-outcome[data-outcome="No phone online"] { background: #fce8e5; color: #8d3935; }
 .call-outcome[data-outcome="Caller hung up"], .call-outcome[data-outcome="Silenced by Do Not Disturb"] { background: #edf0ed; color: #546257; }
 .more-calls summary { cursor: pointer; padding: 9px 0; border-top: 1px solid var(--line); font-weight: 600; }

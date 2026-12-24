@@ -367,7 +367,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		return err
 	}
 	defer callSlot.close()
-	outgoing := &outgoingCalls{passwords: passwords, accounts: accounts, shared: registry, dialogs: dialogPeers, slot: callSlot}
+	outgoing := &outgoingCalls{passwords: passwords, accounts: accounts, shared: registry, dialogs: dialogPeers, slot: callSlot, callers: callers}
 	dialogPeers.outgoing = outgoing
 	alertRoute := func(pair *pairing) (*registrar, error) {
 		account := pair.sipIdentity()
