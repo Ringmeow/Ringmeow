@@ -1595,7 +1595,9 @@ remove_nightly_check() {
   status=0
   run_as_root sh -c '
     unit=$1
-    if [ -f "/etc/systemd/system/$unit.timer" ] || [ -f "/etc/systemd/system/$unit.service" ]; then
+    # A broken link left in place of either file counts too.
+    if [ -e "/etc/systemd/system/$unit.timer" ] || [ -L "/etc/systemd/system/$unit.timer" ] ||
+      [ -e "/etc/systemd/system/$unit.service" ] || [ -L "/etc/systemd/system/$unit.service" ]; then
       systemctl disable --now "$unit.timer" >/dev/null 2>&1 || :
       rm -f "/etc/systemd/system/$unit.timer" "/etc/systemd/system/$unit.service" || failed=1
       systemctl daemon-reload 2>/dev/null || :

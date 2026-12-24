@@ -428,6 +428,22 @@ jobs:
           test ! -e "$hook"; test -e "$marker"
           test ! -e /var/lib/ringmeow-login-message-off
           fresh_start
+          # Uninstall removes the nightly check even when only a broken link
+          # of its timer or service is left, and removes the normal files.
+          units=/etc/systemd/system/ringmeow-nightly-check
+          for leftover in timer service; do
+            sh install.sh install "$(realpath "$package")"
+            ln -s /nonexistent "$units.$leftover"
+            printf 'DELETE\n' | sh install.sh uninstall --purge > /tmp/ringmeow-uninstall.out
+            test ! -e "$units.$leftover"; test ! -L "$units.$leftover"
+            grep -F 'The nightly check was removed.' /tmp/ringmeow-uninstall.out
+          done
+          sh install.sh install "$(realpath "$package")"
+          printf '[Timer]\n' > "$units.timer"; printf '[Service]\n' > "$units.service"
+          mkdir -p /usr/local/lib/ringmeow-setup; touch /usr/local/lib/ringmeow-setup/nightly-check
+          printf 'DELETE\n' | sh install.sh uninstall --purge > /tmp/ringmeow-uninstall.out
+          test ! -e "$units.timer"; test ! -e "$units.service"; test ! -e /usr/local/lib/ringmeow-setup
+          grep -F 'The nightly check was removed.' /tmp/ringmeow-uninstall.out
 
   linux-firewall:
     strategy:
