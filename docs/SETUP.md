@@ -229,7 +229,7 @@ To send each call to your home automation, such as Home Assistant, ioBroker or N
 3. Enter your current admin password and select **Save and send a test event**.
 4. Check that your home automation received a pretend call marked `"test": true`.
 
-After that, every call in Call history is sent as JSON with the time, direction, caller, line and result. See [Webhook for calls](../README.md#webhook-for-calls) for details.
+After that, every call in Call history is sent as JSON with the time, direction, number and name, line, result and how many seconds it lasted. See [Webhook for calls](../README.md#webhook-for-calls) for details.
 
 ## 12. System information and machine power
 

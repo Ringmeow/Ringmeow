@@ -58,20 +58,27 @@ type outgoingTarget struct {
 // outgoingLabel is how an outgoing call's number shows in Recent calls: the
 // name from the caller list if the number is on it, else the number.
 func (o *outgoingCalls) outgoingLabel(number string) string {
+	return callerLabel(o.outgoingCaller(number))
+}
+
+// outgoingCaller is the caller-list entry for a dialled number, or just the
+// number when it is not in the lists.
+func (o *outgoingCalls) outgoingCaller(number string) caller {
 	if o.callers != nil {
 		if entry, ok := o.callers.lookup(strings.TrimPrefix(number, "+") + "@s.whatsapp.net"); ok {
-			return callerLabel(entry)
+			return entry
 		}
 	}
-	return callerLabel(caller{Phone: number})
+	return caller{Phone: number}
 }
 
 // logOutgoing adds a finished outgoing call to the Recent calls list.
-func (o *outgoingCalls) logOutgoing(target outgoingTarget, outcome string) {
+func (o *outgoingCalls) logOutgoing(target outgoingTarget, outcome string, seconds int) {
 	if target.account == "" {
 		return
 	}
-	entry := callLogEntry{At: time.Now(), Account: target.account, Caller: o.outgoingLabel(target.number), Outcome: outcome, Outgoing: true}
+	who := o.outgoingCaller(target.number)
+	entry := callLogEntry{At: time.Now(), Account: target.account, Caller: callerLabel(who), Outcome: outcome, Outgoing: true, Number: callerNumber(caller{Phone: target.number}), Name: who.Username, Seconds: seconds}
 	if o.record != nil {
 		o.record(entry)
 		return
@@ -329,7 +336,8 @@ func (o *outgoingCalls) serve(d *diago.DialogServerSession) {
 	}
 	// From here on the call is in the Recent calls list, with how it ended.
 	outcome := callCancelled
-	defer func() { o.logOutgoing(target, outcome) }()
+	var answeredAt time.Time
+	defer func() { o.logOutgoing(target, outcome, talkSeconds(answeredAt, time.Now())) }()
 	ring, stopRing := context.WithTimeout(ctx, 35*time.Second)
 	defer stopRing()
 	call, err := target.dial(ring, target.number)
@@ -367,7 +375,7 @@ func (o *outgoingCalls) serve(d *diago.DialogServerSession) {
 		return
 	}
 	stopRing()
-	outcome = callAnswered
+	outcome, answeredAt = callAnswered, time.Now()
 	med, err := d.Answer(diago.AnswerOptions{})
 	if err != nil {
 		if d.Context().Err() == nil && d.InviteResponse == nil {

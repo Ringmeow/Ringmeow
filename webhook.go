@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -39,7 +40,10 @@ var webhookRetryDelays = []time.Duration{5 * time.Second, 30 * time.Second}
 
 // webhookAddressAllowed says whether a webhook may be sent to addr: only to
 // devices on the home network (private IPv4 and IPv6 ranges), never to the
-// internet, this computer itself or cloud metadata addresses. Tests replace it.
+// internet, loopback (localhost) or link-local and cloud metadata addresses.
+// This computer's own home-network IP address is allowed on purpose, so a
+// program such as Home Assistant running on the same computer can receive
+// calls; only the admin can save addresses. Tests replace it.
 var webhookAddressAllowed = func(addr netip.Addr) bool {
 	addr = addr.Unmap()
 	return addr.IsValid() && addr.IsPrivate()
@@ -140,8 +144,11 @@ type webhookEvent struct {
 	Time      string `json:"time"`      // when the call ended, RFC 3339 in local time
 	Direction string `json:"direction"` // "incoming" or "outgoing"
 	Caller    string `json:"caller"`    // name from the caller list, else the phone number
+	Number    string `json:"number"`    // phone number with +, "" when unknown
+	Name      string `json:"name"`      // name from the caller list, "" when there is none
 	Line      string `json:"line"`      // the WhatsApp account's name in Ringmeow
 	Result    string `json:"result"`    // as in Call history, such as "Answered"
+	Duration  int    `json:"duration"`  // seconds from answering to hanging up, 0 if not answered
 	Test      bool   `json:"test,omitempty"`
 }
 
@@ -150,13 +157,13 @@ func newWebhookEvent(entry callLogEntry, line string, zone *time.Location) webho
 	if entry.Outgoing {
 		direction = "outgoing"
 	}
-	return webhookEvent{Time: entry.At.In(zone).Format(time.RFC3339), Direction: direction, Caller: entry.Caller, Line: line, Result: entry.Outcome}
+	return webhookEvent{Time: entry.At.In(zone).Format(time.RFC3339), Direction: direction, Caller: entry.Caller, Number: entry.Number, Name: entry.Name, Line: line, Result: entry.Outcome, Duration: entry.Seconds}
 }
 
 // testWebhookEvent is the sample call "Send a test event" sends. The number
 // is one set aside for drama and examples, so it never belongs to anyone.
 func testWebhookEvent(now time.Time, zone *time.Location) webhookEvent {
-	return webhookEvent{Time: now.In(zone).Format(time.RFC3339), Direction: "incoming", Caller: "+447700900123", Line: "WhatsApp account 1", Result: callAnswered, Test: true}
+	return webhookEvent{Time: now.In(zone).Format(time.RFC3339), Direction: "incoming", Caller: "Test caller", Number: "+447700900123", Name: "Test caller", Line: "WhatsApp account 1", Result: callAnswered, Duration: 42, Test: true}
 }
 
 // webhookClient sends webhooks. It connects only to an address that was
@@ -249,8 +256,11 @@ type webhookSender struct {
 	once     sync.Once
 }
 
+// webhookJob is one call to send. urls are the addresses saved when the call
+// happened: a call is never sent to an address added afterwards.
 type webhookJob struct {
 	event webhookEvent
+	urls  []string
 }
 
 func newWebhookSender(settings func() webhookSettings) *webhookSender {
@@ -275,11 +285,15 @@ func newWebhookSender(settings func() webhookSettings) *webhookSender {
 // is full, because devices have not answered for a long time, the event is
 // dropped and that is logged.
 func (s *webhookSender) add(event webhookEvent) {
-	if s == nil || len(s.settings().URLs) == 0 {
+	if s == nil {
+		return
+	}
+	urls := append([]string(nil), s.settings().URLs...)
+	if len(urls) == 0 {
 		return
 	}
 	select {
-	case s.queue <- webhookJob{event: event}:
+	case s.queue <- webhookJob{event: event, urls: urls}:
 	default:
 		log.Print("Call webhook: too many calls are waiting to be sent, so one was skipped.")
 	}
@@ -292,16 +306,26 @@ func (s *webhookSender) run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case job := <-s.queue:
-			for _, raw := range s.settings().URLs {
+			for _, raw := range job.urls {
 				s.deliver(ctx, raw, job.event)
 			}
 		}
 	}
 }
 
-// deliver tries one address up to webhookTries times.
+// stillSaved reports whether raw is still one of the saved addresses.
+func (s *webhookSender) stillSaved(raw string) bool {
+	return slices.Contains(s.settings().URLs, raw)
+}
+
+// deliver tries one address up to webhookTries times. Before every try it
+// checks the address is still saved, so removing an address or turning the
+// webhook off also stops calls waiting to be sent and their retries.
 func (s *webhookSender) deliver(ctx context.Context, raw string, event webhookEvent) {
 	for try := 1; ; try++ {
+		if !s.stillSaved(raw) {
+			return
+		}
 		sendCtx, cancel := context.WithTimeout(ctx, webhookTimeout)
 		err := postWebhook(sendCtx, s.client, raw, event)
 		cancel()

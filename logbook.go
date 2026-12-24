@@ -51,13 +51,25 @@ func newLogBook(out io.Writer) *logBook {
 	return &logBook{out: out, now: time.Now}
 }
 
-var logURL = regexp.MustCompile(`(?i)\b(https?)://([^/\s"'<>]+)[^\s"'<>]*`)
+// logURL matches a web address. Only the scheme and host (with port) are
+// kept: user information, the path, the query and the fragment can all hold
+// a secret, such as a password or a webhook ID.
+var logURL = regexp.MustCompile(`(?i)\b(https?)://(?:[^/?#\s"'<>]*@)?([^/?#@\s"'<>]+)[^\s"'<>]*`)
 
-// cleanLogLine keeps one message short and never shows a web address's path,
-// which can hold a secret such as a webhook ID.
-func cleanLogLine(text string) string {
-	text = strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(text, "\r", " "), "\n", " "))
+// logSecret matches name=value pairs whose value is likely a secret.
+var logSecret = regexp.MustCompile(`(?i)\b(token|password|passwd|secret|api[_-]?key|key|auth|code)=[^\s&"'<>]+`)
+
+// redactLog removes web address details and secret-looking values. It keeps
+// line breaks, so the journal still gets readable multi-line messages.
+func redactLog(text string) string {
 	text = logURL.ReplaceAllString(text, "$1://$2")
+	return logSecret.ReplaceAllString(text, "$1=…")
+}
+
+// cleanLogLine makes one short, single-line message for the Dashboard log.
+func cleanLogLine(text string) string {
+	text = redactLog(text)
+	text = strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(text, "\r", " "), "\n", " "))
 	if len(text) > maxLogLine {
 		cut := maxLogLine
 		for cut > 0 && !utf8Start(text[cut]) {
@@ -87,12 +99,11 @@ func logLevel(text string) string {
 	return logLevelInfo
 }
 
-// Write is called by the log package once per message.
+// Write is called by the log package once per message. The journal gets the
+// message with the same secrets removed as the Dashboard log; a journal that
+// is unavailable never stops logging.
 func (b *logBook) Write(p []byte) (int, error) {
-	n, err := b.out.Write(p)
-	if err != nil {
-		n = len(p) // the journal being unavailable must not stop logging
-	}
+	_, _ = io.WriteString(b.out, redactLog(string(p)))
 	text := cleanLogLine(string(p))
 	if text == "" {
 		return len(p), nil
@@ -105,7 +116,7 @@ func (b *logBook) Write(p []byte) (int, error) {
 	}
 	b.entries = append([]logEntry{{At: b.now().UTC(), Level: logLevel(text), Text: text}}, entries...)
 	b.dirty = true
-	return n, nil
+	return len(p), nil
 }
 
 // list returns the kept messages, newest first.

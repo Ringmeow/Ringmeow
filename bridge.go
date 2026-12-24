@@ -33,14 +33,16 @@ type bridge struct {
 	allowAll      func() bool
 	accountPolicy func() (accountCallerPolicy, bool)
 	wa            *whatsmeow.Client
-	// logCall records how an incoming call ended for the Recent calls list.
-	// It may be nil.
-	logCall func(caller, string)
+	// logCall records how an incoming call ended for the Recent calls list,
+	// with how many seconds it lasted once answered. It may be nil.
+	logCall func(caller, string, int)
 }
 
-func (b *bridge) record(who caller, outcome string) {
+func (b *bridge) record(who caller, outcome string) { b.recordTalk(who, outcome, 0) }
+
+func (b *bridge) recordTalk(who caller, outcome string, seconds int) {
 	if b.logCall != nil {
-		go b.logCall(who, outcome)
+		go b.logCall(who, outcome, seconds)
 	}
 }
 
@@ -246,11 +248,12 @@ func (b *bridge) forward(parent context.Context, call *meowcaller.Call, identity
 	defer cancel()
 	call.OnEnd(func(string) { cancel() })
 	outcome := callNotAnswered
+	var answeredAt time.Time
 	defer func() {
 		if outcome == callNotAnswered && ctx.Err() != nil && parent.Err() == nil {
 			outcome = callHungUp
 		}
-		b.record(identity, outcome)
+		b.recordTalk(identity, outcome, talkSeconds(answeredAt, time.Now()))
 	}()
 	if call.State() != meowcaller.CallPhaseRinging {
 		outcome = callHungUp
@@ -313,7 +316,7 @@ func (b *bridge) forward(parent context.Context, call *meowcaller.Call, identity
 	if err := call.Answer(); err != nil {
 		return
 	}
-	outcome = callAnswered
+	outcome, answeredAt = callAnswered, time.Now()
 	defer func() {
 		if call.State() != meowcaller.CallPhaseEnded {
 			_ = call.Hangup()

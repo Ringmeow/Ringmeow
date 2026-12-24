@@ -144,3 +144,38 @@ func TestDashboardLogSection(t *testing.T) {
 		t.Fatal("clearing the log must return to the log page")
 	}
 }
+
+// Secrets in user information, query strings and name=value pairs never
+// reach the Dashboard log or the journal. The values are made up.
+func TestLogRemovesSecretsBeforeBothOutputs(t *testing.T) {
+	inputs := []string{
+		"Could not reach https://device.local?token=SAMPLE1 just now",
+		"Could not reach https://user:SAMPLE2@device.local/path today",
+		"Could not reach http://SAMPLE3@192.168.1.20:8123/x#SAMPLE4",
+		"Login failed: password=SAMPLE5 api_key=SAMPLE6\nsecond line token=SAMPLE7",
+	}
+	var journal bytes.Buffer
+	b := newLogBook(&journal)
+	for _, in := range inputs {
+		if n, err := b.Write([]byte(in + "\n")); err != nil || n != len(in)+1 {
+			t.Fatalf("Write = %d, %v", n, err)
+		}
+	}
+	all := journal.String()
+	for _, e := range b.list() {
+		all += "\n" + e.Text
+	}
+	for i := 1; i <= 7; i++ {
+		if secret := fmt.Sprintf("SAMPLE%d", i); strings.Contains(all, secret) {
+			t.Fatalf("%s survived:\n%s", secret, all)
+		}
+	}
+	for _, want := range []string{"https://device.local just now", "https://device.local today", "http://192.168.1.20:8123", "password=… api_key=…", "second line token=…"} {
+		if !strings.Contains(all, want) {
+			t.Fatalf("want %q in:\n%s", want, all)
+		}
+	}
+	if !strings.Contains(journal.String(), "\nsecond line") {
+		t.Fatalf("the journal should keep line breaks: %q", journal.String())
+	}
+}

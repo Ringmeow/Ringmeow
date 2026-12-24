@@ -697,7 +697,7 @@
           <textarea id="webhook-urls" name="webhook-urls" rows="3" maxlength="1600" autocapitalize="none" spellcheck="false" placeholder="http://192.168.1.20:8123/api/webhook/ringmeow">{{.WebhookURLs}}</textarea>
           <ul class="points">
             <li>Up to 3 addresses, only on your home network, so call details never leave your home. Leave the box empty to turn it off.</li>
-            <li>Each call is sent as JSON in an HTTP POST: the time, incoming or outgoing, the caller, the line (WhatsApp account) and the result.</li>
+            <li>Each call is sent as JSON in an HTTP POST: the time, incoming or outgoing, the number and name, the line (WhatsApp account), the result and how long it lasted.</li>
             <li>A switched-off device never holds up a call: Ringmeow tries twice more, then notes it in the <a href="#log">Log</a>.</li>
             <li>Treat these addresses like passwords. <strong>Send a test event</strong> sends a pretend call marked <code>"test": true</code>.</li>
           </ul>

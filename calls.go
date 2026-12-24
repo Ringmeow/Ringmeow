@@ -17,7 +17,10 @@ type callLogEntry struct {
 	Account  string // linked account identity (the line)
 	Caller   string // name from the caller list, else the phone number
 	Outcome  string
-	Outgoing bool `json:",omitempty"`
+	Outgoing bool   `json:",omitempty"`
+	Number   string `json:",omitempty"` // phone number with +, when known (from 1.0.20)
+	Name     string `json:",omitempty"` // name from the caller list, when there is one
+	Seconds  int    `json:",omitempty"` // how long an answered call lasted
 }
 
 // maxRecentCalls is how many calls Call history keeps.
@@ -38,6 +41,23 @@ const (
 	callCancelled     = "Cancelled"
 	callCouldNotStart = "Could not start"
 )
+
+// callerNumber is a caller's phone number with +, or "" when unknown.
+func callerNumber(c caller) string {
+	if c.Phone == "" {
+		return ""
+	}
+	return "+" + strings.TrimPrefix(c.Phone, "+")
+}
+
+// talkSeconds is how long a call lasted, in whole seconds, from when it was
+// answered; zero if it never was.
+func talkSeconds(answered, ended time.Time) int {
+	if answered.IsZero() || ended.Before(answered) {
+		return 0
+	}
+	return int(ended.Sub(answered).Round(time.Second) / time.Second)
+}
 
 func callerLabel(c caller) string {
 	switch {

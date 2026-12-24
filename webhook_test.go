@@ -104,12 +104,12 @@ func TestWebhookPostsTheCallAsJSON(t *testing.T) {
 	}))
 	defer server.Close()
 	zone := time.FixedZone("GMT", 0)
-	entry := callLogEntry{At: time.Date(2026, 12, 24, 17, 49, 0, 0, time.UTC), Account: "441", Caller: "Mum", Outcome: callNotAnswered}
+	entry := callLogEntry{At: time.Date(2026, 12, 24, 17, 49, 0, 0, time.UTC), Account: "441", Caller: "Mum", Outcome: callAnswered, Number: "+447700900100", Name: "Mum", Seconds: 75}
 	event := newWebhookEvent(entry, "Home", zone)
 	if err := postWebhook(t.Context(), webhookClient(), server.URL+"/api/webhook/secret-id", event); err != nil {
 		t.Fatal(err)
 	}
-	want := webhookEvent{Time: "2026-12-24T17:49:00Z", Direction: "incoming", Caller: "Mum", Line: "Home", Result: callNotAnswered}
+	want := webhookEvent{Time: "2026-12-24T17:49:00Z", Direction: "incoming", Caller: "Mum", Number: "+447700900100", Name: "Mum", Line: "Home", Result: callAnswered, Duration: 75}
 	if method != http.MethodPost || contentType != "application/json" || got != want {
 		t.Fatalf("%s %s %+v", method, contentType, got)
 	}
@@ -118,7 +118,7 @@ func TestWebhookPostsTheCallAsJSON(t *testing.T) {
 		t.Fatal("outgoing calls must say outgoing")
 	}
 	test := testWebhookEvent(entry.At, zone)
-	if !test.Test || test.Caller != "+447700900123" {
+	if !test.Test || test.Number != "+447700900123" || test.Duration == 0 {
 		t.Fatalf("test event %+v", test)
 	}
 	raw, _ := json.Marshal(event)
@@ -273,5 +273,92 @@ func TestDashboardWebhookSection(t *testing.T) {
 	}
 	if dashboardSection("/webhook", "") != "webhook" {
 		t.Fatal("webhook form results must return to the webhook page")
+	}
+}
+
+// A call is sent only to the addresses saved when it happened, and only
+// while they are still saved: switching from /old to /new before the queue
+// runs sends it nowhere, never to /new.
+func TestWebhookCallsStayWithTheAddressesSavedAtTheTime(t *testing.T) {
+	allowLoopbackWebhooks(t)
+	var mu sync.Mutex
+	var paths []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		paths = append(paths, r.URL.Path)
+		mu.Unlock()
+	}))
+	defer server.Close()
+	var settingsMu sync.Mutex
+	saved := webhookSettings{URLs: []string{server.URL + "/old"}}
+	s := newWebhookSender(func() webhookSettings { settingsMu.Lock(); defer settingsMu.Unlock(); return saved })
+	s.add(webhookEvent{Caller: "before the change"})
+	settingsMu.Lock()
+	saved = webhookSettings{URLs: []string{server.URL + "/new"}}
+	settingsMu.Unlock()
+	s.add(webhookEvent{Caller: "after the change"})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go s.run(ctx)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		mu.Lock()
+		n := len(paths)
+		mu.Unlock()
+		if n >= 1 || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	time.Sleep(200 * time.Millisecond)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(paths) != 1 || paths[0] != "/new" {
+		t.Fatalf("sent to %v, want only the call made after the change, to /new", paths)
+	}
+
+	// Turning the webhook off stops calls still waiting to be sent.
+	settingsMu.Lock()
+	saved = webhookSettings{URLs: []string{server.URL + "/new"}}
+	settingsMu.Unlock()
+	off := newWebhookSender(func() webhookSettings { settingsMu.Lock(); defer settingsMu.Unlock(); return saved })
+	off.add(webhookEvent{})
+	settingsMu.Lock()
+	saved = webhookSettings{}
+	settingsMu.Unlock()
+	job := <-off.queue
+	for _, raw := range job.urls {
+		off.deliver(t.Context(), raw, job.event)
+	}
+	if len(paths) != 1 {
+		t.Fatalf("a call was sent after the webhook was turned off: %v", paths)
+	}
+}
+
+// Removing an address during the pause between tries stops the retries.
+func TestWebhookRetriesStopWhenTheAddressIsRemoved(t *testing.T) {
+	allowLoopbackWebhooks(t)
+	var mu sync.Mutex
+	tries := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		mu.Lock()
+		tries++
+		mu.Unlock()
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer server.Close()
+	raw := server.URL + "/hook"
+	var settingsMu sync.Mutex
+	saved := webhookSettings{URLs: []string{raw}}
+	s := newWebhookSender(func() webhookSettings { settingsMu.Lock(); defer settingsMu.Unlock(); return saved })
+	s.sleep = func(context.Context, time.Duration) bool {
+		settingsMu.Lock()
+		saved = webhookSettings{URLs: []string{server.URL + "/another"}}
+		settingsMu.Unlock()
+		return true
+	}
+	s.deliver(t.Context(), raw, webhookEvent{})
+	if tries != 1 {
+		t.Fatalf("%d tries after the address was removed, want 1", tries)
 	}
 }

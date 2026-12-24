@@ -359,3 +359,29 @@ func TestOutgoingCallLabelAndSavedDirection(t *testing.T) {
 		t.Errorf("an incoming call saves %s", saved)
 	}
 }
+
+func TestCallsKeepNumberNameAndLength(t *testing.T) {
+	answered := time.Date(2026, 12, 24, 18, 0, 0, 0, time.UTC)
+	if got := talkSeconds(answered, answered.Add(74600*time.Millisecond)); got != 75 {
+		t.Fatalf("talkSeconds = %d, want 75", got)
+	}
+	if talkSeconds(time.Time{}, answered) != 0 || talkSeconds(answered, answered.Add(-time.Second)) != 0 {
+		t.Fatal("a call that was never answered lasted 0 seconds")
+	}
+	if callerNumber(caller{Phone: "447700900100"}) != "+447700900100" || callerNumber(caller{}) != "" {
+		t.Fatal("numbers get one +, unknown numbers stay empty")
+	}
+	callers := &allowedCallers{entries: map[string]caller{"442012345678@s.whatsapp.net": {Phone: "442012345678", Username: "Granny"}}}
+	o := &outgoingCalls{callers: callers}
+	got := make(chan callLogEntry, 1)
+	o.record = func(entry callLogEntry) { got <- entry }
+	o.logOutgoing(outgoingTarget{account: "441", number: "+447700900100"}, callAnswered, 12)
+	entry := <-got
+	if entry.Number != "+447700900100" || entry.Name != "" || entry.Seconds != 12 || entry.Caller != "+447700900100" || !entry.Outgoing {
+		t.Fatalf("outgoing entry %+v", entry)
+	}
+	o.logOutgoing(outgoingTarget{account: "441", number: "+442012345678"}, callNoAnswer, 0)
+	if entry := <-got; entry.Number != "+442012345678" || entry.Name != "Granny" || entry.Caller != "Granny" || entry.Seconds != 0 {
+		t.Fatalf("named outgoing entry %+v", entry)
+	}
+}
