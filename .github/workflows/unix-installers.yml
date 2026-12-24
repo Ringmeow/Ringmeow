@@ -1053,10 +1053,20 @@ jobs:
           (cd dist && printf '%s  Ringmeow.deb\n' "$(cat Ringmeow.deb.sha256)" | sha256sum -c -)
           tag="v$(dpkg-deb -f dist/Ringmeow.deb Version)"
           cat > release-notes.md <<'NOTES'
-          ### Dashboard fix for tall screens, and a bigger logo
+          ### Real-time call events for your home automation
+
+          - **Webhook for calls** can now send each call as it happens, not only after it ends. Tick the events to send under **Webhook for calls**:
+            - **Ringing:** as soon as an incoming WhatsApp call starts ringing your home phones.
+            - **Answered:** when a home phone answers it.
+            - **Ended:** every call in Call history, incoming or outgoing, with the result and how long it lasted, as before.
+          - Every event carries `"event"` (`ringing`, `answered` or `ended`) and a random `"call_id"` that is the same in all events for one call, plus the time, direction, caller, number, name and line as before. Home automation can now tell at once that a call coming in is a WhatsApp call, for example to replace a FRITZ!Box call notification with the WhatsApp caller's details.
+          - **Your existing webhooks keep working:** only **Ended** is ticked unless you choose otherwise, and it has the same fields as before, with `event` and `call_id` added. Calls that never ring your phones, such as blocked or silenced calls, send only **Ended**.
+          - The same safeguards apply to every event: addresses only on your home network, no redirects, at most 5 seconds per try, and a device that is slow or switched off never holds up a call. Events are sent in order in the background.
+
+          ### Earlier in 1.0.21: Dashboard fix for tall screens, and a bigger logo
 
           - On a screen taller than the page, short Dashboard pages (such as Connection & ports, Log or About) started a few hundred pixels below the top bar, leaving a big empty space. They now start right under it, as on other screens. The layout problem dated from before 1.0.0.
-          - The Ringmeow logo in the Dashboard's top bar is now 44 pixels tall on computers, the same size as on www.ringmeow.com (it was 34). Phones and the sign-in page are unchanged.
+          - The Ringmeow logo in the Dashboard's top bar is now 44 pixels tall on computers, the same size as on www.ringmeow.com (it was 34). On phones the Dashboard keeps the smaller logo and the sign-in page is unchanged; the two-step verification page shows the larger logo on phones too.
           - Nothing else changes.
 
           ### Earlier in 1.0.20: Webhook for calls, a Dashboard log and a fresh Dashboard look
