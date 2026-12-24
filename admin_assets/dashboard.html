@@ -11,10 +11,10 @@
 <body{{if not (or .PasswordChanged .NextAddress)}} class="dashboard-page"{{end}}>
   <header class="top"><div class="wrapper bar">
     <a class="brand" href="/" aria-label="Ringmeow home"><img class="brand-image" src="/ringmeow-logo.svg" alt="Ringmeow" width="420" height="112"></a>
-    <nav aria-label="Session actions">{{if not .PasswordChanged}}<form action="/logout" method="post"><input type="hidden" name="token" value="{{.FormToken}}"><button class="logout">Log out</button></form>{{end}}</nav>
+    <nav aria-label="Session actions">{{if not (or .PasswordChanged .NextAddress)}}<button type="button" class="menu-toggle logout" aria-expanded="false" aria-controls="dashboard-menu"><span aria-hidden="true">☰</span> Menu</button>{{end}}{{if not .PasswordChanged}}<form action="/logout" method="post"><input type="hidden" name="token" value="{{.FormToken}}"><button class="logout">Log out</button></form>{{end}}</nav>
   </div></header>
   {{if not (or .PasswordChanged .NextAddress)}}
-  <aside class="dashboard-sidebar"><nav aria-label="Dashboard">
+  <aside class="dashboard-sidebar" id="dashboard-menu"><nav aria-label="Dashboard">
     <div class="nav-label">Overview</div>
     <a href="#overview" aria-current="location"><span aria-hidden="true">⌂</span> Dashboard</a>
     <div class="nav-label">Calls &amp; accounts</div>
@@ -23,6 +23,7 @@
     <a href="#pairing"><span aria-hidden="true">◉</span> WhatsApp accounts</a>
     <a href="#outgoing"><span aria-hidden="true">↗</span> Outgoing calls</a>
     <a href="#dnd-all"><span aria-hidden="true">◷</span> Do Not Disturb</a>
+    <div class="nav-label">Alerts &amp; home automation</div>
     <a href="#alerts"><span aria-hidden="true">✉</span> Alerts</a>
     <a href="#webhook"><span aria-hidden="true">⇢</span> Webhook for calls</a>
     <div class="nav-label">Settings</div>
@@ -165,7 +166,7 @@
       {{else}}<p class="detail">No calls yet. WhatsApp calls will appear here.</p>{{end}}
     </section>
     <section class="panel settings-view" id="log" data-dashboard-view="log" data-title="Log" data-description="Ringmeow's latest messages, newest first.">
-      <div class="section-head"><div><h2>Log</h2><p class="detail">The log helps find problems. Not every entry is a real fault: many errors are brief, for example while the internet or a phone reconnects, and clear up by themselves. The last {{len .LogRows}} of up to 200 messages are kept on this computer, not in backups. They never include passwords or codes.</p></div>{{if .LogRows}}<form action="/log/clear" method="post" id="clear-log"><input type="hidden" name="token" value="{{.FormToken}}"><button class="logout">Clear</button></form>{{end}}</div>
+      <div class="section-head"><div><p class="detail">The log helps find problems. Not every entry is a real fault: many errors are brief, for example while the internet or a phone reconnects, and clear up by themselves. The last {{len .LogRows}} of up to 200 messages are kept on this computer, not in backups. They never include passwords or codes.</p></div>{{if .LogRows}}<form action="/log/clear" method="post" id="clear-log"><input type="hidden" name="token" value="{{.FormToken}}"><button class="logout">Clear</button></form>{{end}}</div>
       {{if .LogRows}}<ol class="log-list">{{range .LogRows}}<li class="log-{{.Level}}"><span class="log-text">{{.Text}}</span> <time>{{.Time}}</time></li>{{end}}</ol>
       {{else}}<p class="detail">No messages yet.</p>{{end}}
     </section>
@@ -642,9 +643,10 @@
       <summary class="password-summary"><h2>Disconnect alerts</h2></summary>
       <form class="add" action="/alerts" method="post">
         <input type="hidden" name="token" value="{{.FormToken}}">
-        <p class="detail">While a linked WhatsApp account is disconnected, its WhatsApp calls cannot ring your phones. The Dashboard always shows a warning. You can also choose one or both of these alerts. Each is sent once per disconnection, after the time you choose below.</p>
-        <label class="inline-choice"><input type="checkbox" name="alert-ring" value="yes" {{if .Alerts.Ring}}checked{{end}}> Ring my phones</label>
-        <p class="detail">Rings the SIP phones for that account for the time you choose, showing <strong>WhatsApp offline</strong> as the caller. If you answer, it hangs up. Nothing rings while Do Not Disturb is on. Your phone system may stop sooner, for example if it sends unanswered calls to voicemail.</p>
+        <p class="lead">While a linked WhatsApp account is disconnected, its calls cannot ring your phones. The Dashboard always shows a warning; choose one or both alerts as well. Each is sent once per disconnection.</p>
+        <div class="option-card">
+        <label class="inline-choice option-title"><input type="checkbox" name="alert-ring" value="yes" {{if .Alerts.Ring}}checked{{end}}> Ring my phones</label>
+        <p class="detail">Rings that account's SIP phones, showing <strong>WhatsApp offline</strong> as the caller. If you answer, it hangs up. Nothing rings while Do Not Disturb is on, and your phone system may stop sooner, for example if it sends unanswered calls to voicemail.</p>
         <div class="fields" data-alert-reveal="alert-ring">
           <label>Ring for
             <select name="alert-ring-seconds">
@@ -652,8 +654,10 @@
             </select>
           </label>
         </div>
-        <label class="inline-choice"><input type="checkbox" name="alerts" value="yes" {{if .Alerts.Enabled}}checked{{end}}> E-mail me</label>
-        <p class="detail">Sends an e-mail when an account disconnects and another when it connects again. Enter the outgoing mail (SMTP) details from your e-mail provider. Many providers, such as Gmail and Outlook, need an app password instead of your normal password. The connection to the mail server is always encrypted.</p>
+        </div>
+        <div class="option-card">
+        <label class="inline-choice option-title"><input type="checkbox" name="alerts" value="yes" {{if .Alerts.Enabled}}checked{{end}}> E-mail me</label>
+        <p class="detail">Sends an e-mail when an account disconnects and another when it connects again, using the outgoing mail (SMTP) details from your e-mail provider. Many, such as Gmail and Outlook, need an app password instead of your normal password. The connection is always encrypted.</p>
         <div class="fields" data-alert-reveal="alerts">
           <label>Send alerts to<input type="email" name="alert-to" value="{{.Alerts.To}}" maxlength="254" autocomplete="email"></label>
           <label>Send from<input type="email" name="alert-from" value="{{.Alerts.From}}" maxlength="254"></label>
@@ -670,7 +674,8 @@
           </label>
           </div></details>
         </div>
-        <div class="fields">
+        </div>
+        <div class="fields form-footer">
           <label>Send an alert after
             <select name="alert-minutes">
               {{range .AlertDelays}}<option value="{{.}}" {{if eq . $.Alerts.Minutes}}selected{{end}}>{{.}} minutes disconnected</option>{{end}}
@@ -678,24 +683,30 @@
           </label>
           <label>Current admin password<input type="password" name="password" autocomplete="current-password" maxlength="128" required></label>
         </div>
-        <button name="action" value="save">Save alerts</button>
-        <button name="action" value="test" class="logout">Save and test</button>
+        <div class="form-actions"><button name="action" value="save">Save alerts</button>
+        <button name="action" value="test" class="logout">Save and test</button></div>
       </form>
     </details>
     <details class="panel settings-view" id="webhook" data-dashboard-view="webhook" data-title="Webhook for calls" data-description="Send each call to your home automation." {{if .ShowWebhook}}open{{end}}>
       <summary class="password-summary"><h2>Webhook for calls</h2></summary>
       <form class="add" action="/webhook" method="post">
         <input type="hidden" name="token" value="{{.FormToken}}">
-        <p class="detail">After every call that appears in Call history, Ringmeow sends the call's details to each of these addresses, for home automation such as Home Assistant, ioBroker or Node-RED. It sends them as JSON in an HTTP POST: the time, whether the call was incoming or outgoing, the caller, the WhatsApp account (line) and the result, as shown in Call history.</p>
-        <div class="fields">
-          <label>Webhook addresses, one per line<textarea name="webhook-urls" rows="3" maxlength="1600" autocapitalize="none" spellcheck="false" placeholder="http://homeassistant.local:8123/api/webhook/ringmeow">{{.WebhookURLs}}</textarea></label>
+        <p class="lead">After every call in Call history, Ringmeow sends its details to these addresses, for home automation such as Home Assistant, ioBroker or Node-RED.</p>
+        <div class="option-card">
+          <label class="option-title" for="webhook-urls">Webhook addresses, one per line</label>
+          <textarea id="webhook-urls" name="webhook-urls" rows="3" maxlength="1600" autocapitalize="none" spellcheck="false" placeholder="http://homeassistant.local:8123/api/webhook/ringmeow">{{.WebhookURLs}}</textarea>
+          <ul class="points">
+            <li>Up to 3 addresses, only on your home network, so call details never leave your home. Leave the box empty to turn it off.</li>
+            <li>Each call is sent as JSON in an HTTP POST: the time, incoming or outgoing, the caller, the line (WhatsApp account) and the result.</li>
+            <li>A switched-off device never holds up a call: Ringmeow tries twice more, then notes it in the <a href="#log">Log</a>.</li>
+            <li>Treat these addresses like passwords. <strong>Send a test event</strong> sends a pretend call marked <code>"test": true</code>.</li>
+          </ul>
         </div>
-        <p class="detail">Up to 3 addresses, only on your home network (http:// or https://), so call details never leave your home. Leave the box empty to turn the webhook off. Treat these addresses like passwords: anyone who knows one can send events to it. A device that is switched off never holds up a call: Ringmeow tries again twice, then notes it in its log. <strong>Send a test event</strong> sends a pretend call with <code>"test": true</code>.</p>
-        <div class="fields">
+        <div class="fields form-footer">
           <label>Current admin password<input type="password" name="password" autocomplete="current-password" maxlength="128" required></label>
         </div>
-        <button name="action" value="save">Save webhook</button>
-        <button name="action" value="test" class="logout">Save and send a test event</button>
+        <div class="form-actions"><button name="action" value="save">Save webhook</button>
+        <button name="action" value="test" class="logout">Save and send a test event</button></div>
       </form>
     </details>
     <details class="panel settings-view" id="connection" data-dashboard-view="connection" data-title="Connection and ports" data-description="Configure the network settings for Ringmeow." {{if .ShowPorts}}open{{end}}>

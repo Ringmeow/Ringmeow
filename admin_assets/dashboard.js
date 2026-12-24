@@ -741,3 +741,23 @@ if (navigator.clipboard) {
     value.after(button);
   }
 }
+
+// On phones the menu folds away behind the Menu button in the top bar.
+const menuToggle = document.querySelector(".menu-toggle");
+const menu = document.getElementById("dashboard-menu");
+if (menuToggle && menu) {
+  const setMenu = (open) => {
+    menu.classList.toggle("open", open);
+    menuToggle.setAttribute("aria-expanded", String(open));
+  };
+  menuToggle.addEventListener("click", () => setMenu(!menu.classList.contains("open")));
+  menu.addEventListener("click", (event) => {
+    if (event.target.closest("a")) setMenu(false);
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && menu.classList.contains("open")) {
+      setMenu(false);
+      menuToggle.focus();
+    }
+  });
+}

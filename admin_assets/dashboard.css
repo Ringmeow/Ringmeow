@@ -614,3 +614,75 @@ html.christmas { background-color: #fff8e6; --accent: #027a82; --muted: #4b5d70;
 .log-list li.log-error { border-left-color: #c8473f; background: #fdecea; }
 .log-list li.log-warning { border-left-color: #d9a21b; background: #fff5d6; }
 .log-list time { color: var(--muted); font-size: .85rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* ---- Ringmeow 1.0.20 look ----------------------------------------------
+   The top bar and the side menu are rounded cards on the cream background,
+   like every other card, instead of white strips; on phones the menu folds
+   away behind a Menu button. Settings pages group each choice in its own
+   card, with short text and the admin password and buttons in a footer. */
+.dashboard-page { grid-template-columns: 264px minmax(0, 1fr); column-gap: 0; }
+.dashboard-page > .top { position: sticky; top: 12px; margin: 12px 16px 0; border: 2px solid var(--rm-navy); border-radius: 22px; box-shadow: 4px 4px 0 var(--rm-navy); background: #fff; }
+.dashboard-page .bar { min-height: 68px; padding: 8px 14px 8px 22px; }
+.dashboard-page .top nav { display: flex; align-items: center; gap: 10px; }
+.dashboard-page .top nav form { margin: 0; }
+.christmas .dashboard-page > .top, .christmas.dashboard-page > .top { border-bottom: 2px solid var(--rm-navy); box-shadow: 4px 4px 0 #b83139; }
+html.christmas .dashboard-page > .top { border-bottom: 2px solid var(--rm-navy); box-shadow: 4px 4px 0 #b83139; }
+.menu-toggle { display: none; }
+.dashboard-sidebar { position: sticky; top: calc(var(--navigation-height, 72px) + 28px); height: auto; max-height: calc(100vh - var(--navigation-height, 72px) - 48px); margin: 22px 0 20px 16px; padding: 14px 12px; border: 2px solid var(--rm-navy); border-radius: 22px; box-shadow: 4px 4px 0 var(--rm-navy); background: #fff; }
+html.christmas .dashboard-sidebar { border-right: 2px solid var(--rm-navy); }
+.dashboard-sidebar nav { gap: 2px; }
+.dashboard-sidebar a { padding: 9px 12px; border-radius: 12px; font-size: .95rem; }
+.dashboard-sidebar a:hover, .dashboard-sidebar a[aria-current] { box-shadow: inset 4px 0 0 var(--rm-teal); }
+.nav-label { padding: 16px 12px 5px; font-size: .68rem; }
+.dashboard-sidebar nav > .nav-label:first-child { padding-top: 4px; }
+.sidebar-footer { padding-top: 18px; border-top: 1px solid var(--line); margin-top: 14px; color: var(--muted); }
+.dashboard-page .dashboard-main { padding-top: 26px; }
+
+/* Settings pages */
+.dashboard-views .settings-view > summary + form, .dashboard-views .settings-view > summary + * { margin-top: 0; }
+.settings-view .lead { margin: 0 0 18px; max-width: 70ch; font-size: 1.02rem; line-height: 1.55; color: #24384d; }
+.settings-view .detail { max-width: 78ch; line-height: 1.55; }
+.option-card { margin: 0 0 16px; padding: 18px 20px; border: 2px solid var(--line); border-radius: 16px; background: #fbfcfe; }
+.option-card:focus-within { border-color: var(--rm-teal); background: #fff; }
+.option-card .option-title { display: flex; align-items: center; gap: 10px; margin: 0 0 6px; font-size: 1.06rem; font-weight: 750; color: var(--rm-navy); }
+.option-card .option-title input[type="checkbox"] { width: 20px; height: 20px; margin: 0; accent-color: var(--rm-teal-dark); }
+.option-card > .detail { margin: 0 0 4px; }
+.option-card .fields { margin-top: 12px; }
+.option-card textarea { width: 100%; min-height: 96px; margin: 6px 0 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .92rem; }
+.points { margin: 0; padding-left: 20px; max-width: 78ch; color: var(--muted); line-height: 1.55; }
+.points li { margin: 4px 0; }
+.points li::marker { color: var(--rm-teal-dark); }
+.form-footer { margin-top: 6px; padding-top: 16px; border-top: 1px solid var(--line); }
+.form-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 14px; }
+.form-actions button { margin: 0; }
+.settings-view .section-head { margin-bottom: 14px; }
+
+/* Log */
+.log-list li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 16px; margin: 0; border-radius: 0; border-left-width: 4px; background: transparent; border-bottom: 1px solid var(--line); }
+.log-list li:first-child { border-top: 1px solid var(--line); }
+.log-list li.log-error { background: #fdf0ee; }
+.log-list li.log-warning { background: #fff8e1; }
+.log-list .log-text { flex: 1 1 28em; }
+
+/* Phones: the menu folds away behind the Menu button. */
+@media (max-width: 720px) {
+  .dashboard-page > .top { top: 8px; margin: 8px 10px 0; border-radius: 18px; }
+  .dashboard-page .bar { min-height: 58px; padding: 6px 8px 6px 14px; }
+  .dashboard-page .brand-image { height: 34px; width: auto; }
+  .menu-toggle { display: inline-flex; align-items: center; gap: 6px; }
+  .dashboard-sidebar { display: none; position: static; max-height: none; margin: 12px 10px 0; padding: 10px; border: 2px solid var(--rm-navy); border-radius: 18px; }
+  .dashboard-sidebar.open { display: block; }
+  .dashboard-sidebar nav { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 6px; }
+  .dashboard-sidebar .nav-label { display: block; grid-column: 1 / -1; padding: 12px 8px 3px; }
+  .dashboard-sidebar a { font-size: .9rem; padding: 10px 8px; }
+  .sidebar-footer { display: none; }
+  .option-card { padding: 14px; }
+  .form-actions button { flex: 1 1 100%; }
+}
+@media (prefers-reduced-motion: reduce) { .option-card { transition: none; } }
+/* Passwords: the two forms as option cards, buttons at the bottom. */
+.password-grid > form { border: 2px solid var(--line); border-radius: 16px; background: #fbfcfe; padding: 18px 20px; display: flex; flex-direction: column; }
+.password-grid > form:focus-within { border-color: var(--rm-teal); background: #fff; }
+.password-grid > form h3 { margin-top: 0; color: var(--rm-navy); font-size: 1.06rem; }
+.password-grid > form > p { color: var(--muted); }
+.password-grid > form > button { align-self: flex-start; }
