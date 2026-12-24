@@ -137,11 +137,14 @@ jobs:
           test "$(dpkg-deb -f "$package" Architecture)" = all
           test "$(dpkg-deb -f "$package" Version)" = "$version"
           description=$(dpkg-deb -f "$package" Description)
-          if [[ ${description%%$'\n'*} != 'Ringmeow' ]]; then
+          if [[ ${description%%$'\n'*} != 'WhatsApp calls on your home SIP phone' ]]; then
             printf 'Unexpected package description: %s\n' "$description" >&2
             exit 1
           fi
+          test "$(dpkg-deb -f "$package" Maintainer)" = 'Ringmeow <support@ringmeow.com>'
+          test "$(dpkg-deb -f "$package" Homepage)" = https://www.ringmeow.com
           dpkg-deb -c "$package" > /tmp/ringmeow-files
+          grep -Fq "./usr/share/doc/ringmeow/copyright" /tmp/ringmeow-files
           grep -Fq "./usr/share/applications/ringmeow.desktop" /tmp/ringmeow-files
           grep -Fq "./usr/share/icons/hicolor/scalable/apps/ringmeow.svg" /tmp/ringmeow-files
           grep -Fq "./usr/share/metainfo/ringmeow.metainfo.xml" /tmp/ringmeow-files
@@ -1033,6 +1036,7 @@ jobs:
           - If you already have the message, it is left exactly as it is, including any changes you made to it.
           - **VirusTotal:** each release again tries to send the package to VirusTotal automatically. In 1.0.17 the large-file upload address VirusTotal gave was refused by a safety check, so the package was sent by hand. Sending is best effort: if VirusTotal is busy, the report may appear later.
           - **IP address:** the Dashboard, the setup assistant, the README and the setup guide now say **IP address** wherever they mean a computer's or phone's network address, instead of just "address". For example, the phone access choice is now **Only these IP addresses**.
+          - **Package details:** the package now has a proper description, a contact address (support@ringmeow.com), the website link and a standard copyright file, as Debian's package checker expects.
           - Nothing else in Ringmeow or the Dashboard changes.
 
           ### Earlier in 1.0.17: More testing before every release

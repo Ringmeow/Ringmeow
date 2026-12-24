@@ -42,6 +42,23 @@ printf '/etc/ringmeow/ringmeow.conf\n' > "$stage/DEBIAN/conffiles"
 
 notices="$stage/usr/share/doc/ringmeow/licenses"
 install -m 0644 LICENSE "$notices/ringmeow-gpl-3.0"
+# Debian's standard copyright file: Ringmeow's own licence, and where the
+# licences of the parts it includes are.
+cat > "$stage/usr/share/doc/ringmeow/copyright" <<'COPYRIGHT'
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: Ringmeow
+Upstream-Contact: support@ringmeow.com
+Source: https://github.com/Ringmeow/Ringmeow
+
+Files: *
+Copyright: Ringmeow.com
+License: GPL-3
+ On Debian systems the full text is in /usr/share/common-licenses/GPL-3,
+ and a copy is in /usr/share/doc/ringmeow/licenses/ringmeow-gpl-3.0.
+Comment: The libraries and tools Ringmeow includes keep their own licences,
+ which are in /usr/share/doc/ringmeow/licenses/.
+COPYRIGHT
+chmod 0644 "$stage/usr/share/doc/ringmeow/copyright"
 # Verify the pinned upstream archive before packaging the binary and licence.
 gh_version=2.107.0
 case "$arch" in
@@ -82,13 +99,15 @@ cat > "$stage/DEBIAN/control" <<CONTROL
 Package: ringmeow
 Version: $version
 Architecture: $arch
-Maintainer: Ringmeow maintainers
+Maintainer: Ringmeow <support@ringmeow.com>
+Homepage: https://www.ringmeow.com
 Depends: adduser, ca-certificates, curl, init-system-helpers, libssl3 | libssl3t64, openssl, python3
 Suggests: ufw
 Section: net
 Priority: optional
-Description: Ringmeow
- Runs a local dashboard and bridges incoming WhatsApp voice calls to SIP devices.
+Description: WhatsApp calls on your home SIP phone
+ Ringmeow rings your SIP home phone, FRITZ!Box or phone app whenever someone
+ calls your WhatsApp, and runs a local Dashboard to set it up.
 CONTROL
 mkdir -p "$output"
 dpkg-deb --root-owner-group --build "$stage" "$output/ringmeow_${version}_${arch}.deb"
