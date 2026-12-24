@@ -45,7 +45,7 @@ trap 'exit 143' TERM
 
 # The setup script's own version: shown in the menu, saved when setup
 # installs or repairs, and reported by health diagnostics.
-setup_version=2026.12.24.1
+setup_version=2026.12.24.2
 setup_record=/var/lib/ringmeow-setup/version
 
 # Reads an answer into the variable named $1. Express setup answers by itself
@@ -448,22 +448,257 @@ health_diagnostics() {
   printf 'Modified configuration files are not necessarily errors.\n'
 }
 
-network_review() {
-  printf '\nNetwork configuration\n'
-  if command -v ip >/dev/null 2>&1; then
-    ip -brief address || :
-    ip route show default || :
+# --- network section (menu option 7) ---
+# See the IP address, make it static, change it, or go back to automatic
+# (DHCP). Changes are made only through NetworkManager (nmcli), and every
+# change first sets up an automatic undo: unless it is kept within about two
+# minutes, the old settings come back by themselves, so a lost SSH connection
+# always returns.
+net_undo_unit=ringmeow-network-undo
+net_change_unit=ringmeow-network-change
+net_undo_seconds=150
+
+# Whether this computer's network can be changed here: NetworkManager running,
+# and not a container or WSL (their network is set by the host).
+net_manageable() {
+  command -v nmcli >/dev/null 2>&1 || return 1
+  systemctl is-active --quiet NetworkManager 2>/dev/null || return 1
+  case "$(systemd-detect-virt --container 2>/dev/null || :)" in ''|none) ;; *) return 1 ;; esac
+  ! grep -qiE 'microsoft|wsl' /proc/sys/kernel/osrelease 2>/dev/null
+}
+
+net_details() {
+  route=$(ip -4 route show default 2>/dev/null | head -n 1)
+  net_dev=$(printf '%s\n' "$route" | awk '{ for (i = 1; i < NF; i++) if ($i == "dev") { print $(i + 1); exit } }')
+  net_gateway=$(printf '%s\n' "$route" | awk '$2 == "via" { print $3; exit }')
+  net_cidr=
+  [ -z "$net_dev" ] || net_cidr=$(ip -4 -o address show dev "$net_dev" scope global 2>/dev/null | awk '{ print $4; exit }')
+  net_ip=${net_cidr%/*}
+  net_uuid='' net_method='' net_dns=''
+  [ -n "$net_dev" ] && net_manageable || return 0
+  net_uuid=$(nmcli -g GENERAL.CON-UUID device show "$net_dev" 2>/dev/null) || net_uuid=
+  [ -n "$net_uuid" ] || return 0
+  net_method=$(nmcli -g ipv4.method connection show "$net_uuid" 2>/dev/null) || net_method=
+  net_dns=$(nmcli -g IP4.DNS device show "$net_dev" 2>/dev/null | tr '|\n' '  ' | tr -s ' ' | sed 's/^ //; s/ $//')
+}
+
+# The Dashboard address at IP address $1, from Ringmeow's runtime file.
+net_dashboard_url() {
+  python3 -I - "$1" <<'PY' 2>/dev/null
+import ipaddress, json, sys
+try:
+    status = json.load(open("/run/ringmeow/connection.json"))
+    port = status.get("webPort")
+    ip = ipaddress.IPv4Address(sys.argv[1])
+except (OSError, ValueError, AttributeError):
+    sys.exit(1)
+if type(port) is not int or not 0 < port < 65536:
+    sys.exit(1)
+scheme = "http" if status.get("adminMode") == "http" else "https"
+print(f"{scheme}://{ip}" + ("" if (scheme, port) in (("https", 443), ("http", 80)) else f":{port}"))
+PY
+}
+
+# Checks a new IP address $1 for the network $2 (the current IP/prefix) with
+# router $3. Prints why it can't be used, if it can't.
+net_check_ip() {
+  python3 -I - "$1" "$2" "$3" <<'PY'
+import ipaddress, sys
+new, current, router = sys.argv[1:4]
+try:
+    ip = ipaddress.IPv4Address(new.strip())
+except ValueError:
+    sys.exit("That is not an IPv4 address. It looks like 192.168.1.50.")
+here = ipaddress.IPv4Interface(current)
+net = here.network
+if not ip.is_private:
+    sys.exit("Use a private IP address from your home network, like the one it has now.")
+if ip not in net:
+    sys.exit(f"Use an IP address in your home network ({net}), so your phones and router can still reach it.")
+if ip in (net.network_address, net.broadcast_address):
+    sys.exit("That IP address is reserved for the network itself. Choose another one.")
+if router and ip == ipaddress.IPv4Address(router):
+    sys.exit("That is your router's IP address. Choose another one.")
+if ip == here.ip:
+    sys.exit("That is the IP address it has now.")
+PY
+}
+
+# Whether another device already answers at IP address $1.
+net_in_use() {
+  command -v ping >/dev/null 2>&1 && ping -c 2 -W 1 -- "$1" >/dev/null 2>&1
+}
+
+# Applies ipv4.method $1, ipv4.addresses $2, ipv4.gateway $3 and ipv4.dns $4
+# to the connection $net_uuid, with the automatic undo set up first.
+net_apply() {
+  old_addresses=$(nmcli -g ipv4.addresses connection show "$net_uuid" 2>/dev/null) || return 1
+  old_gateway=$(nmcli -g ipv4.gateway connection show "$net_uuid" 2>/dev/null) || return 1
+  old_dns=$(nmcli -g ipv4.dns connection show "$net_uuid" 2>/dev/null) || return 1
+  for unit in "$net_undo_unit.timer" "$net_undo_unit.service" "$net_change_unit.timer" "$net_change_unit.service"; do
+    run_as_root systemctl stop "$unit" >/dev/null 2>&1 || :
+    run_as_root systemctl reset-failed "$unit" >/dev/null 2>&1 || :
+  done
+  # shellcheck disable=SC2016 # Expanded by the inner sh, from its arguments.
+  set_ipv4='nmcli connection modify "$1" ipv4.method "$2" ipv4.addresses "$3" ipv4.gateway "$4" ipv4.dns "$5" && nmcli connection up "$1"; systemctl try-restart ringmeow.service'
+  if ! run_as_root systemd-run --quiet --unit="$net_undo_unit" --on-active="$net_undo_seconds" --timer-property=AccuracySec=1s \
+    /bin/sh -c "$set_ipv4" sh "$net_uuid" "$net_method" "$old_addresses" "$old_gateway" "$old_dns"; then
+    printf 'Could not set up the automatic undo, so nothing was changed.\n' >&2
+    return 1
   fi
-  if command -v nmcli >/dev/null 2>&1; then
-    nmcli -f NAME,DEVICE,TYPE connection show --active || :
+  # A few seconds later and outside this session, so a dropped SSH
+  # connection can't stop it halfway.
+  if ! run_as_root systemd-run --quiet --unit="$net_change_unit" --on-active=5 --timer-property=AccuracySec=1s \
+    /bin/sh -c "$set_ipv4" sh "$net_uuid" "$1" "$2" "$3" "$4"; then
+    run_as_root systemctl stop "$net_undo_unit.timer" >/dev/null 2>&1 || :
+    printf 'Could not change the network settings. Nothing was changed.\n' >&2
+    return 1
+  fi
+}
+
+net_undo_pending() {
+  systemctl is-active --quiet "$net_undo_unit.timer" 2>/dev/null
+}
+
+# Keeps the new settings ($1 = yes) or switches back now.
+net_keep() {
+  if ! net_undo_pending; then
+    printf 'Too late: the old network settings have already come back.\n'
+    return 1
+  fi
+  if [ "$1" = yes ]; then
+    run_as_root systemctl stop "$net_undo_unit.timer" >/dev/null 2>&1 || :
+    if net_undo_pending; then
+      printf 'Could not keep the new settings; they switch back by themselves shortly.\n' >&2
+      return 1
+    fi
+    printf 'Kept. The new network settings stay.\n'
+  else
+    run_as_root systemctl start "$net_undo_unit.service" || :
+    run_as_root systemctl stop "$net_undo_unit.timer" >/dev/null 2>&1 || :
+    printf 'Switched back to the old network settings.\n'
+  fi
+}
+
+# After a change: asks to keep it. A lost connection never answers, and the
+# undo then switches back by itself.
+net_confirm() {
+  sleep 8
+  printf '\nCan you still use this computer as normal? Type yes to keep the new settings.\n'
+  printf 'Anything else switches back now; with no answer they switch back by themselves in about 2 minutes: '
+  IFS= read -r keep || keep=
+  case "$keep" in y|Y|yes|YES|Yes) net_keep yes ;; *) net_keep no ;; esac
+}
+
+net_after_new_ip() {
+  printf '\nAfter the change:\n'
+  printf '  1. Open the Dashboard at its new address%s.\n' "$(url=$(net_dashboard_url "$1") && printf ': %s' "$url")"
+  printf '  2. In Phones, save your SIP network settings again (Ringmeow pauses SIP until you do).\n'
+  printf '  3. On every phone or adaptor, change the Server to %s.\n' "$1"
+  printf 'With Only these IP addresses, the phones'"'"' own IP addresses (Additional SIP device IP addresses in Phones)\n'
+  printf 'stay as they are; check them only if a phone has also moved.\n'
+  printf 'Tip: also reserve %s in your router, so it never gives it to another device.\n' "$1"
+}
+
+network_review() {
+  printf '\nNetwork and IP address\n'
+  if net_undo_pending; then
+    printf '\nYou changed the network settings. They switch back by themselves in about 2 minutes unless you keep them.\n'
+    printf 'Keep the new settings? [y/N] '
+    IFS= read -r keep || keep=
+    case "$keep" in y|Y|yes|YES|Yes) net_keep yes ;; *) net_keep no ;; esac
+  fi
+  net_details
+  if [ -z "$net_ip" ]; then
+    printf 'This computer has no IPv4 address on a network right now.\n'
+    ip -brief address 2>/dev/null || :
+    printf 'No network settings have been changed.\n'
+    return 0
+  fi
+  case "$net_method" in
+    auto) kind='automatic (DHCP): your router chooses it, so it can change' ;;
+    manual) kind='static: set on this computer' ;;
+    *) kind='set outside NetworkManager' ;;
+  esac
+  printf '\nIP address:  %s (on %s, %s)\n' "$net_ip" "$net_dev" "$kind"
+  printf 'Router:      %s\n' "${net_gateway:-not found}"
+  [ -z "$net_dns" ] || printf 'DNS servers: %s\n' "$net_dns"
+  if url=$(net_dashboard_url "$net_ip"); then printf 'Dashboard:   %s\n' "$url"; fi
+  if [ -z "$net_uuid" ] || [ -z "$net_gateway" ] || { [ "$net_method" != auto ] && [ "$net_method" != manual ]; } || [ ! -t 0 ]; then
+    printf '\nRecommended: reserve this IP address in your router (DHCP reservation), so it never changes.\n'
+    printf 'This computer'"'"'s IP address can only be changed here on systems that use NetworkManager.\n'
+    printf 'For Proxmox LXC, Docker or WSL, set the IP address on the host.\n'
+    printf 'No network settings have been changed.\n'
+    return 0
   fi
   if [ -n "${SSH_CONNECTION:-}" ] || [ -n "${SSH_TTY:-}" ]; then
-    printf 'SSH session detected. Changing the IP address may disconnect you.\n'
+    printf '\nYou are connected over SSH. If a change cuts you off, it switches back by itself in about 2 minutes.\n'
   fi
-  printf 'Recommended: reserve the current IP address in your router DHCP settings.\n'
-  printf 'For Proxmox LXC, configure the IP address in Proxmox.\n'
-  printf 'No network settings have been changed.\n'
+  printf '\n'
+  [ "$net_method" = manual ] || printf '  1) Make this IP address static (keep %s)\n' "$net_ip"
+  printf '  2) Change to a different IP address\n'
+  [ "$net_method" != manual ] || printf '  3) Go back to automatic (DHCP)\n'
+  printf '  0) Back\n\nChoose an option: '
+  IFS= read -r choice || return 0
+  dns=${net_dns:-$net_gateway}
+  dns=$(printf '%s' "$dns" | tr ' ' ',')
+  case "$choice" in
+    1)
+      [ "$net_method" != manual ] || { printf 'It is already static.\n'; return 0; }
+      printf '\n%s stays the IP address of this computer, set here instead of by the router.\n' "$net_ip"
+      printf 'The Dashboard address and your phones'"'"' Server setting stay the same.\n'
+      printf 'Tip: also reserve %s in your router, so it never gives it to another device.\n' "$net_ip"
+      printf 'Make %s static? [Y/n] ' "$net_ip"
+      IFS= read -r confirm || return 0
+      case "$confirm" in ''|y|Y|yes|YES|Yes) ;; *) printf 'No network settings have been changed.\n'; return 0 ;; esac
+      net_apply manual "$net_cidr" "$net_gateway" "$dns" || return 0
+      printf 'Making %s static in a few seconds...\n' "$net_ip"
+      net_confirm
+      ;;
+    2)
+      printf '\nChoose an IP address in your home network that no other device uses.\n'
+      printf 'Pick one outside the range your router hands out automatically (its DHCP range).\n'
+      printf 'New IP address (Enter to cancel): '
+      IFS= read -r new_ip || return 0
+      new_ip=$(printf '%s' "$new_ip" | tr -d '[:space:]')
+      [ -n "$new_ip" ] || { printf 'No network settings have been changed.\n'; return 0; }
+      if ! why=$(net_check_ip "$new_ip" "$net_cidr" "$net_gateway" 2>&1); then
+        printf '%s\nNo network settings have been changed.\n' "$why"
+        return 0
+      fi
+      if net_in_use "$new_ip"; then
+        printf 'Another device already answers at %s. Choose another one.\nNo network settings have been changed.\n' "$new_ip"
+        return 0
+      fi
+      net_after_new_ip "$new_ip"
+      if [ -n "${SSH_CONNECTION:-}" ] || [ -n "${SSH_TTY:-}" ]; then
+        printf '\nThis SSH connection will stop. Connect again to %s within 2 minutes, run the setup\n' "$new_ip"
+        printf 'assistant and choose 7 to keep the new IP address, or it switches back by itself.\n'
+      fi
+      printf 'Change the IP address from %s to %s? [y/N] ' "$net_ip" "$new_ip"
+      IFS= read -r confirm || return 0
+      case "$confirm" in y|Y|yes|YES|Yes) ;; *) printf 'No network settings have been changed.\n'; return 0 ;; esac
+      net_apply manual "$new_ip/${net_cidr#*/}" "$net_gateway" "$dns" || return 0
+      printf 'Changing the IP address to %s in a few seconds...\n' "$new_ip"
+      net_confirm
+      ;;
+    3)
+      [ "$net_method" = manual ] || { printf 'It is already automatic.\n'; return 0; }
+      printf '\nYour router will choose the IP address again, and it may change.\n'
+      printf 'If it changes, open the Dashboard at the new address, save your SIP network settings\n'
+      printf 'again in Phones and change the Server on every phone. Reserving an IP address\n'
+      printf 'in your router avoids this.\n'
+      printf 'Go back to automatic (DHCP)? [y/N] '
+      IFS= read -r confirm || return 0
+      case "$confirm" in y|Y|yes|YES|Yes) ;; *) printf 'No network settings have been changed.\n'; return 0 ;; esac
+      net_apply auto '' '' '' || return 0
+      printf 'Going back to automatic in a few seconds...\n'
+      net_confirm
+      ;;
+    *) printf 'No network settings have been changed.\n' ;;
+  esac
 }
+# --- end of network section ---
 
 firewall_review() {
   printf '\nFirewall checks\n'
@@ -2434,7 +2669,7 @@ while [ "$#" -eq 0 ]; do
   printf 'Setup assistant version %s\n\n' "$setup_version"
   printf 'Bring your WhatsApp calls to your SIP phones.\n\n'
   printf 'This setup assistant will help you install,\nupdate and maintain Ringmeow.\n\n'
-  printf '  1) Install, upgrade or repair\n  2) Back up your settings\n  3) Restore a backup\n  4) Uninstall Ringmeow\n  5) Run health diagnostics\n  6) Configure operating system updates\n  7) Review network / static IP address\n  8) Check firewall\n  9) Change the computer name (hostname)\n 10) Change your Linux user password\n 11) Security and virus protection\n 12) Start-up logo\n  0) Exit\n\n'
+  printf '  1) Install, upgrade or repair\n  2) Back up your settings\n  3) Restore a backup\n  4) Uninstall Ringmeow\n  5) Run health diagnostics\n  6) Configure operating system updates\n  7) Network and IP address\n  8) Check firewall\n  9) Change the computer name (hostname)\n 10) Change your Linux user password\n 11) Security and virus protection\n 12) Start-up logo\n  0) Exit\n\n'
   printf '© Ringmeow.com · Ringmeow™ is a trade mark of the Ringmeow project\nWhatsApp is a trade mark of WhatsApp LLC\nChoose an option: '
   IFS= read -r choice || { printf '\nInput closed; setup cancelled.\n' >&2; exit 1; }
   choice=$(printf '%s' "$choice" | LC_ALL=C sed 's/^[[:space:]]*//;s/[[:space:]]*$//')

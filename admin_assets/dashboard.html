@@ -533,7 +533,7 @@
         </ol></details>
         <p class="detail"><a href="https://github.com/Ringmeow/Ringmeow/blob/main/docs/SETUP.md#6-configure-a-desk-phone-or-softphone" target="_blank" rel="noopener noreferrer">Full guide for more devices ↗</a></p>
       </details>
-      {{if not .ManagedSIPDevices}}<p class="detail">SIP device IPs are managed by your host or Docker configuration. The list above reflects the currently approved IP addresses.</p>{{end}}
+      {{if not .ManagedSIPDevices}}<p class="detail">SIP device IP addresses are managed by your host or Docker configuration. The list above reflects the currently approved IP addresses.</p>{{end}}
       <h2 class="add">Set up a SIP device</h2>
 
       <p class="detail"><a href="https://github.com/Ringmeow/Ringmeow/blob/main/docs/SETUP.md#6-configure-a-desk-phone-or-softphone" target="_blank" rel="noopener noreferrer">Open the SIP device setup guide ↗ (Yealink, FRITZ!Box, Zoiper and more)</a></p>
@@ -552,7 +552,7 @@
         </fieldset>
         <div class="fields">
           <label data-sip-exact>SIP device or PBX IP address<input name="default-peer" value="{{.SIPDeviceIP}}" aria-describedby="default-sip-help"></label>
-          <label data-sip-exact>Additional SIP device IPs<input name="additional-peers" value="{{.AdditionalSIPPeerText}}" aria-describedby="additional-sip-help" placeholder="192.168.1.25, 10.20.30.40"></label>
+          <label data-sip-exact>Additional SIP device IP addresses<input name="additional-peers" value="{{.AdditionalSIPPeerText}}" aria-describedby="additional-sip-help" placeholder="192.168.1.25, 10.20.30.40"></label>
           <label>Current admin password<input name="password" type="password" autocomplete="current-password" required></label>
         </div>
         <p id="default-sip-help" class="detail" data-sip-home>With <strong>Any phone on my home network</strong>, leave the IP addresses empty. To connect from another network, such as a VPN, choose <strong>Only these IP addresses</strong>.</p>

@@ -50,6 +50,8 @@ Interactive setup also adds a **nightly check** (a small timer at about 05:15, a
 
 Use a computer just for Ringmeow: it becomes your home phone system (a PBX server) that runs all the time. A Raspberry Pi, a spare PC, or a virtual machine or container used only for Ringmeow is ideal. New installations ask you to confirm this first.
 
+**Network and IP address (main menu option 7):** shows this computer's IP address, whether it is automatic (DHCP) or static, the router, the DNS servers and the Dashboard address. On systems that use NetworkManager (such as Raspberry Pi OS), it can also make the current IP address static, change to a different IP address, or go back to automatic. Every change switches back by itself after about 2 minutes unless you keep it, so an SSH connection that drops always comes back. After changing to a different IP address, open the Dashboard at the new address, save your SIP network settings again in **Phones**, and change the Server on every phone. In containers, WSL and without NetworkManager it only shows the details; reserve the IP address in your router instead.
+
 UFW is a Linux firewall. Setup offers to install it and turn it on (Yes by default). Before turning it on, setup finds your SSH ports and allows them from any IP address, like the Dashboard, with repeated attempts slowed down; you can restrict SSH further yourself. Ringmeow configures access to the Dashboard and opens the SIP and audio ports for the SIP devices you approve. You can turn UFW on later from main menu option 8 (Check firewall). If the computer still has its factory name, such as `raspberrypi`, setup also offers to rename it to `ringmeow`. For full control, install `Ringmeow.deb` yourself instead: it installs Ringmeow only. If you manage the firewall yourself, ensure the configured Dashboard port, SIP port, and UDP ports 17000–17015 are reachable from the appropriate devices.
 
 ## 2. Open the Dashboard
@@ -80,7 +82,7 @@ Phones still need a valid SIP username and password, and devices outside your ho
 
 1. Find the IP address of your home phone, PBX, or softphone. On a Yealink phone, its IP address is shown in the phone's status screen. Reserve it in your router so it stays the same.
 2. Select **Only these IP addresses** and enter the IP address of your primary SIP device.
-3. If you have more devices, enter the other IP addresses under **Additional SIP device IPs**, separating them with commas. For example, `192.168.50.21, 192.168.50.22`.
+3. If you have more devices, enter the other IP addresses under **Additional SIP device IP addresses**, separating them with commas. For example, `192.168.50.21, 192.168.50.22`.
 4. Enter the current admin password, save, and allow Ringmeow to restart.
 
 For a VPN connection, enter the source IP address Ringmeow sees for the SIP device. The local Wi-Fi IP may differ. If your browser and softphone run on the same device using the same route, the Dashboard shows the browser's connection address as a hint.
