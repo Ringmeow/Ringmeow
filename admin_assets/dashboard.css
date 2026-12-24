@@ -190,7 +190,8 @@ fieldset { border-radius: 9px; }
 .state:before { background: #bd7e13; }
 .state[data-state="Connected"]:before, .state[data-state="Registered"]:before { background: #258653; }
 .add-caller > summary { color: var(--accent); cursor: pointer; font-weight: 700; }
-.dashboard-page { display: grid; grid-template-columns: 220px minmax(0, 1fr); align-items: start; min-height: 100vh; }
+/* Rows: the top bar keeps its height; any spare height on a tall screen goes below the pages, not above them. */
+.dashboard-page { display: grid; grid-template-columns: 220px minmax(0, 1fr); grid-template-rows: auto 1fr; align-items: start; min-height: 100vh; }
 .dashboard-page > .top { grid-column: 1 / -1; }
 .dashboard-page .bar { width: auto; margin: 0; padding: 12px 32px; min-height: 80px; }
 .dashboard-sidebar { display: flex; flex-direction: column; position: sticky; top: var(--navigation-height, 80px); height: calc(100vh - var(--navigation-height, 80px)); overflow: auto; background: #fff; border-right: 1px solid var(--line); padding: 24px 16px; }

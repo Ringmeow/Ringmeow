@@ -22,6 +22,20 @@ func TestHiddenElementsStayHidden(t *testing.T) {
 	}
 }
 
+// On a tall screen a short page starts right under the top bar: the spare
+// height goes to the pages' row, not to the top bar's (which pushed every
+// short page down by up to a few hundred pixels).
+func TestDashboardSpareHeightGoesBelowThePages(t *testing.T) {
+	css, err := os.ReadFile("admin_assets/dashboard.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rule := "\n.dashboard-page { display: grid; grid-template-columns: 220px minmax(0, 1fr); grid-template-rows: auto 1fr; align-items: start; min-height: 100vh; }\n"
+	if !strings.Contains("\n"+string(css), rule) {
+		t.Fatal("dashboard.css: the Dashboard grid needs rows auto 1fr, or short pages are pushed down on tall screens")
+	}
+}
+
 // An update that skips releases still shows their notes, such as the
 // warning that older backups no longer restore.
 func TestWhatsNewSinceKeepsSkippedNotes(t *testing.T) {
