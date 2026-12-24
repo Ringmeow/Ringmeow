@@ -65,10 +65,12 @@ const logSecretNames = `(token|password|passwd|secret|api[_-]?key|key|auth|code)
 
 // logSecretQuoted matches a secret-looking name followed by = or : and a
 // quoted value (which may contain spaces), as in password="a b" or the JSON
-// "token": "x". logSecret matches the same names with an unquoted value
+// "token": "x". A backslash escapes the next character, so an escaped quote
+// does not end the value. A value with no closing quote is removed up to the
+// end of the line. logSecret matches the same names with an unquoted value
 // after =.
 var (
-	logSecretQuoted = regexp.MustCompile(`(?i)\b` + logSecretNames + `(["']?\s*[=:]\s*)(?:"[^"]*"|'[^']*')`)
+	logSecretQuoted = regexp.MustCompile(`(?i)\b` + logSecretNames + `(["']?\s*[=:]\s*)(?:"(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?)`)
 	logSecret       = regexp.MustCompile(`(?i)\b` + logSecretNames + `=[^\s&"'<>]+`)
 )
 

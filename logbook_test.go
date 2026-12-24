@@ -157,6 +157,11 @@ func TestLogRemovesSecretsBeforeBothOutputs(t *testing.T) {
 		"Login failed: password=SAMPLE5 api_key=SAMPLE6\nsecond line token=SAMPLE7",
 		`Account Home password="SAMPLE8 with spaces" and secret='SAMPLE9'`,
 		`Reply {"token": "SAMPLE10", "ok": true}`,
+		`Escaped password="ab\"SAMPLE11" end`,
+		`JSON {"password":"a\\\"SAMPLE12\\\\", "ok": true}`,
+		`Single secret='it\'s SAMPLE13' end`,
+		`Unclosed token="SAMPLE14 and more`,
+		`Backslash password="SAMPLE15\\" end`,
 	}
 	var journal bytes.Buffer
 	b := newLogBook(&journal)
@@ -169,12 +174,13 @@ func TestLogRemovesSecretsBeforeBothOutputs(t *testing.T) {
 	for _, e := range b.list() {
 		all += "\n" + e.Text
 	}
-	for i := 1; i <= 10; i++ {
+	for i := 1; i <= 15; i++ {
 		if secret := fmt.Sprintf("SAMPLE%d", i); strings.Contains(all, secret) {
 			t.Fatalf("%s survived:\n%s", secret, all)
 		}
 	}
-	for _, want := range []string{"https://device.local just now", "https://device.local today", "http://192.168.1.20:8123", "password=… api_key=…", "second line token=…", "Account Home password=… and secret=…", `Reply {"token": …, "ok": true}`} {
+	for _, want := range []string{"https://device.local just now", "https://device.local today", "http://192.168.1.20:8123", "password=… api_key=…", "second line token=…", "Account Home password=… and secret=…", `Reply {"token": …, "ok": true}`,
+		"Escaped password=… end", `JSON {"password":…, "ok": true}`, "Single secret=… end", "Unclosed token=…", "Backslash password=… end"} {
 		if !strings.Contains(all, want) {
 			t.Fatalf("want %q in:\n%s", want, all)
 		}
