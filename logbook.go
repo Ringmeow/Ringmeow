@@ -79,8 +79,10 @@ var (
 // catches the common forms, not every way a secret could be written, so
 // Ringmeow's own messages also avoid including secrets at all.
 func redactLog(text string) string {
-	text = logURL.ReplaceAllString(text, "$1://$2")
+	// Quoted values go first: shortening a web address inside one could
+	// remove an escape and end the quoted value early.
 	text = logSecretQuoted.ReplaceAllString(text, "$1$2…")
+	text = logURL.ReplaceAllString(text, "$1://$2")
 	return logSecret.ReplaceAllString(text, "$1=…")
 }
 
