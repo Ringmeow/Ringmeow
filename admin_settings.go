@@ -65,9 +65,13 @@ type adminPasswords struct {
 	learnedDevices  *sipDevices // saved by Add a phone since the service started
 	setupCredential [32]byte
 	setupCodePath   string
-	// onCall, when set, is told about every call added to Call history, for
-	// the call webhook. It must not wait.
-	onCall func(callLogEntry)
+	// onCall, when set, is told about every call added to Call history, with
+	// the webhook addresses saved at that moment, for the call webhook. It
+	// must not wait.
+	onCall func(callLogEntry, webhookSettings)
+	// webhookGeneration goes up whenever a saved webhook address is removed;
+	// see webhookSettings.Generation. Guarded by mu.
+	webhookGeneration uint64
 }
 
 func (p *adminPasswords) snapshot() passwordValues {

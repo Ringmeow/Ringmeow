@@ -99,7 +99,9 @@ func TestLogBookSurvivesRestartsButNotBackups(t *testing.T) {
 	if strings.Join(texts, "|") != "new start|after the database opened|before the database opened" {
 		t.Fatalf("after restart: %v", texts)
 	}
-	second.clear(t.Context())
+	if err := second.clear(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	second.detach()
 	third := newLogBook(&bytes.Buffer{})
 	if err := third.attach(t.Context(), db); err != nil || len(third.list()) != 0 {
@@ -153,6 +155,8 @@ func TestLogRemovesSecretsBeforeBothOutputs(t *testing.T) {
 		"Could not reach https://user:SAMPLE2@device.local/path today",
 		"Could not reach http://SAMPLE3@192.168.1.20:8123/x#SAMPLE4",
 		"Login failed: password=SAMPLE5 api_key=SAMPLE6\nsecond line token=SAMPLE7",
+		`Account Home password="SAMPLE8 with spaces" and secret='SAMPLE9'`,
+		`Reply {"token": "SAMPLE10", "ok": true}`,
 	}
 	var journal bytes.Buffer
 	b := newLogBook(&journal)
@@ -165,12 +169,12 @@ func TestLogRemovesSecretsBeforeBothOutputs(t *testing.T) {
 	for _, e := range b.list() {
 		all += "\n" + e.Text
 	}
-	for i := 1; i <= 7; i++ {
+	for i := 1; i <= 10; i++ {
 		if secret := fmt.Sprintf("SAMPLE%d", i); strings.Contains(all, secret) {
 			t.Fatalf("%s survived:\n%s", secret, all)
 		}
 	}
-	for _, want := range []string{"https://device.local just now", "https://device.local today", "http://192.168.1.20:8123", "password=… api_key=…", "second line token=…"} {
+	for _, want := range []string{"https://device.local just now", "https://device.local today", "http://192.168.1.20:8123", "password=… api_key=…", "second line token=…", "Account Home password=… and secret=…", `Reply {"token": …, "ok": true}`} {
 		if !strings.Contains(all, want) {
 			t.Fatalf("want %q in:\n%s", want, all)
 		}
@@ -178,4 +182,23 @@ func TestLogRemovesSecretsBeforeBothOutputs(t *testing.T) {
 	if !strings.Contains(journal.String(), "\nsecond line") {
 		t.Fatalf("the journal should keep line breaks: %q", journal.String())
 	}
+}
+
+// A save in progress holds its copy until it is written, so a log cleared
+// meanwhile is never overwritten by the older copy.
+func TestLogSavesNeverOverwriteANewerCopy(t *testing.T) {
+	b := newLogBook(&bytes.Buffer{})
+	b.flushing.Lock() // an older save is in progress
+	cleared := make(chan struct{})
+	go func() {
+		_ = b.clear(t.Context()) // must wait for the save in progress
+		close(cleared)
+	}()
+	select {
+	case <-cleared:
+		t.Fatal("clear did not wait for the save in progress")
+	case <-time.After(100 * time.Millisecond):
+	}
+	b.flushing.Unlock()
+	<-cleared
 }

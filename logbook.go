@@ -35,12 +35,16 @@ type logEntry struct {
 // logBook writes every message to out (the journal) and keeps the newest
 // maxLogEntries of them.
 type logBook struct {
-	mu      sync.Mutex
-	out     io.Writer
-	entries []logEntry // newest first
-	db      *sql.DB
-	dirty   bool
-	now     func() time.Time
+	mu sync.Mutex
+	// flushing is held for a whole save, from taking the copy to the
+	// database write, so an older copy can never overwrite a newer one (such
+	// as a cleared log) and detach waits for a save in progress.
+	flushing sync.Mutex
+	out      io.Writer
+	entries  []logEntry // newest first
+	db       *sql.DB
+	dirty    bool
+	now      func() time.Time
 }
 
 // systemLog receives everything written with the log package once main
@@ -56,13 +60,25 @@ func newLogBook(out io.Writer) *logBook {
 // a secret, such as a password or a webhook ID.
 var logURL = regexp.MustCompile(`(?i)\b(https?)://(?:[^/?#\s"'<>]*@)?([^/?#@\s"'<>]+)[^\s"'<>]*`)
 
-// logSecret matches name=value pairs whose value is likely a secret.
-var logSecret = regexp.MustCompile(`(?i)\b(token|password|passwd|secret|api[_-]?key|key|auth|code)=[^\s&"'<>]+`)
+// logSecretNames are names whose value is likely a secret.
+const logSecretNames = `(token|password|passwd|secret|api[_-]?key|key|auth|code)`
+
+// logSecretQuoted matches a secret-looking name followed by = or : and a
+// quoted value (which may contain spaces), as in password="a b" or the JSON
+// "token": "x". logSecret matches the same names with an unquoted value
+// after =.
+var (
+	logSecretQuoted = regexp.MustCompile(`(?i)\b` + logSecretNames + `(["']?\s*[=:]\s*)(?:"[^"]*"|'[^']*')`)
+	logSecret       = regexp.MustCompile(`(?i)\b` + logSecretNames + `=[^\s&"'<>]+`)
+)
 
 // redactLog removes web address details and secret-looking values. It keeps
-// line breaks, so the journal still gets readable multi-line messages.
+// line breaks, so the journal still gets readable multi-line messages. It
+// catches the common forms, not every way a secret could be written, so
+// Ringmeow's own messages also avoid including secrets at all.
 func redactLog(text string) string {
 	text = logURL.ReplaceAllString(text, "$1://$2")
+	text = logSecretQuoted.ReplaceAllString(text, "$1$2…")
 	return logSecret.ReplaceAllString(text, "$1=…")
 }
 
@@ -151,7 +167,7 @@ func (b *logBook) attach(ctx context.Context, db *sql.DB) error {
 	}
 	b.entries, b.db, b.dirty = merged, db, true
 	b.mu.Unlock()
-	go func() {
+	go func() { // #nosec G118 -- the save loop lives as long as Ringmeow, not one request
 		ticker := time.NewTicker(logFlushEvery)
 		defer ticker.Stop()
 		for {
@@ -159,7 +175,7 @@ func (b *logBook) attach(ctx context.Context, db *sql.DB) error {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				b.flush(context.Background())
+				_ = b.flush(context.Background())
 			}
 		}
 	}()
@@ -167,14 +183,18 @@ func (b *logBook) attach(ctx context.Context, db *sql.DB) error {
 }
 
 // flush saves the messages if they changed.
-func (b *logBook) flush(ctx context.Context) {
+// flush saves the messages if they changed. It returns an error only when the
+// database write failed; the save is then tried again later.
+func (b *logBook) flush(ctx context.Context) error {
+	b.flushing.Lock()
+	defer b.flushing.Unlock()
 	b.mu.Lock()
 	db, dirty := b.db, b.dirty
 	entries := append([]logEntry(nil), b.entries...)
 	b.dirty = false
 	b.mu.Unlock()
 	if db == nil || !dirty {
-		return
+		return nil
 	}
 	blob, err := json.Marshal(entries)
 	if err == nil {
@@ -189,22 +209,25 @@ func (b *logBook) flush(ctx context.Context) {
 		b.dirty = true
 		b.mu.Unlock()
 	}
+	return err
 }
 
 // detach saves the messages one last time and stops using db.
 func (b *logBook) detach() {
-	b.flush(context.Background())
+	_ = b.flush(context.Background())
 	b.mu.Lock()
 	b.db = nil
 	b.mu.Unlock()
 }
 
-// clear forgets every kept message.
-func (b *logBook) clear(ctx context.Context) {
+// clear forgets every kept message. An error means the empty log could not be
+// saved yet (it is tried again later), so old messages could reappear after
+// a restart in the meantime.
+func (b *logBook) clear(ctx context.Context) error {
 	b.mu.Lock()
 	b.entries, b.dirty = nil, true
 	b.mu.Unlock()
-	b.flush(ctx)
+	return b.flush(ctx)
 }
 
 // logRow is a message as the Dashboard shows it.

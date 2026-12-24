@@ -279,7 +279,7 @@ Save with your current admin password. **Save and test** sends a test e-mail and
 
 ## Webhook for calls
 
-Under **Webhook for calls**, enter up to 3 addresses, one per line, and save with your current admin password. After every call that appears in Call history, Ringmeow sends an HTTP POST with JSON like this to each address:
+Under **Webhook for calls**, enter up to 3 addresses, one per line, and save with your current admin password. After each call that appears in Call history, Ringmeow sends an HTTP POST with JSON like this to each address (best effort: see below):
 
 ```json
 {"time":"2026-12-24T18:30:05Z","direction":"incoming","caller":"Granny","number":"+447700900123","name":"Granny","line":"Home","result":"Answered","duration":75}
@@ -287,9 +287,9 @@ Under **Webhook for calls**, enter up to 3 addresses, one per line, and save wit
 
 `direction` is `incoming` or `outgoing`; `caller` is what Call history shows (the name from your caller lists, else the phone number); `number` is the phone number with `+` (empty if WhatsApp did not give one) and `name` the name from your caller lists (empty if none); `line` is the WhatsApp account's name in Ringmeow; `result` is as shown in Call history (for example `Answered`, `Not answered` or `Blocked`); `duration` is how many seconds the call lasted once answered (0 if it was not). **Save and send a test event** sends a pretend call with `"test": true`.
 
-- Addresses must use `http://` or `https://` and be on your home network: a private IP address, or a name that points only to private IP addresses (checked again when connecting). `localhost` is refused; to reach a program on the Ringmeow computer itself, such as Home Assistant, use that computer's home-network IP address. This keeps call details inside your home.
-- Ringmeow waits at most 5 seconds, does not follow redirects and treats any answer other than 2xx as a failure. It tries twice more, after 5 and 30 seconds, then writes a line in the Log. Calls never wait for the webhook. A call is only sent to the addresses saved when it happened; if you remove an address or turn the webhook off, calls still waiting and their retries stop.
-- Leave the box empty to turn the webhook off. The addresses are stored in the encrypted settings database and included in encrypted backups; treat them like passwords, because anyone who knows one can send events to it. The Log only ever shows the device's name and port.
+- Addresses must use `http://` or `https://` and be on your home network: a private IP address, or a name that points only to private IP addresses (checked again when connecting). Ringmeow can only check that an address is private, not which device answers there, so enter only addresses of your own devices; if the computer is also connected to another private network, such as a VPN, check the addresses are on your home network. `localhost` is refused; to reach a program on the Ringmeow computer itself, such as Home Assistant, use that computer's home-network IP address. This keeps call details inside your home.
+- Ringmeow waits at most 5 seconds, does not follow redirects and treats any answer other than 2xx as a failure. It tries twice more, after 5 and 30 seconds, then writes a line in the Log. Calls never wait for the webhook. If devices stay unreachable and 50 calls are waiting to be sent, newer calls are skipped and the Log says how many. A call is only sent to the addresses saved when it happened; if you remove an address or turn the webhook off, calls still waiting and their retries stop.
+- Leave the box empty to turn the webhook off. The addresses are stored in the encrypted settings database and included in encrypted backups; treat them like passwords, because anyone who knows one can send events to it. A restored backup keeps them: after restoring onto a different computer or network, check them under **Webhook for calls** and send a test event. The Log only ever shows the device's name and port.
 
 For Home Assistant, create an automation with a **Webhook** trigger and use `http://<home-assistant-IP>:8123/api/webhook/<webhook-id>`.
 
@@ -297,7 +297,7 @@ For Home Assistant, create an automation with a **Webhook** trigger and use `htt
 
 **Log** shows Ringmeow's latest messages, newest first: Ringmeow starting, WhatsApp accounts connecting and disconnecting, phones coming online, alerts and webhooks, and anything that failed. Errors are red and warnings yellow. Not every error is a real fault: many are brief and clear up by themselves.
 
-The last 200 messages are kept in the encrypted settings database on this computer, so they survive a restart, and are left out of backups. Messages never include passwords or codes: web addresses are shortened to the device's name and port (no user name, password, path or query), and values such as `token=` or `password=` are hidden. The journal copy is cleaned the same way. **Clear** empties the log. The same messages also go to the system journal (`journalctl -u ringmeow`).
+The last 200 messages are kept in the encrypted settings database on this computer, so they survive a restart, and are left out of backups. Ringmeow's messages are written not to include passwords or codes. As a safeguard, web addresses are shortened to the device's name and port (no user name, password, path or query), and values such as `token=…`, `password="…"` or `"token": "…"` are hidden; the journal copy is cleaned the same way. This catches the common forms, not every possible one, so treat the log as private. **Clear** empties the log. The same messages also go to the system journal (`journalctl -u ringmeow`).
 
 ## System and machine power
 

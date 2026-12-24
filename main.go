@@ -643,10 +643,10 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 			}
 		}()
 	}
-	webhooks := newWebhookSender(func() webhookSettings { return passwords.snapshot().Webhook })
+	webhooks := newWebhookSender(passwords.webhookState)
 	go webhooks.run(ctx)
-	passwords.onCall = func(entry callLogEntry) {
-		webhooks.add(newWebhookEvent(entry, callLineTitle(accounts, passwords.snapshot(), entry.Account), time.Local))
+	passwords.onCall = func(entry callLogEntry, saved webhookSettings) {
+		webhooks.add(newWebhookEvent(entry, callLineTitle(accounts, passwords.snapshot(), entry.Account), time.Local), saved)
 	}
 	for _, account := range accounts.list() {
 		account.reconnect()

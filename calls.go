@@ -51,8 +51,12 @@ func callerNumber(c caller) string {
 }
 
 // talkSeconds is how long a call lasted, in whole seconds, from when it was
-// answered; zero if it never was.
+// answered to when its audio ended; zero if it never was answered. A zero
+// ended means the call is ending now.
 func talkSeconds(answered, ended time.Time) int {
+	if ended.IsZero() {
+		ended = time.Now()
+	}
 	if answered.IsZero() || ended.Before(answered) {
 		return 0
 	}
@@ -84,16 +88,20 @@ func (p *adminPasswords) update(ctx context.Context, change func(*passwordValues
 
 func (p *adminPasswords) noteCall(ctx context.Context, entry callLogEntry) error {
 	entry.At = entry.At.UTC()
+	var saved webhookSettings
 	err := p.update(ctx, func(v *passwordValues) {
 		calls := v.RecentCalls
 		if len(calls) >= maxRecentCalls {
 			calls = calls[:maxRecentCalls-1]
 		}
 		v.RecentCalls = append([]callLogEntry{entry}, calls...)
+		// Read under the same lock as the call is recorded, so a webhook
+		// change saved afterwards cannot apply to this call.
+		saved = webhookSettings{URLs: append([]string(nil), p.values.Webhook.URLs...), Generation: p.webhookGeneration}
 	})
 	// The call happened even if it could not be saved: tell the webhook anyway.
 	if p.onCall != nil {
-		p.onCall(entry)
+		p.onCall(entry, saved)
 	}
 	return err
 }

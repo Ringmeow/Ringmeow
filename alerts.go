@@ -633,7 +633,7 @@ func testTone(sampleRate, channels int) []byte {
 			samples = append(samples, make([]float64, n)...)
 			continue
 		}
-		samples = append(samples, meow(n, sampleRate, p.pitch, uint32(len(samples)+1))...)
+		samples = append(samples, meow(n, sampleRate, p.pitch, uint32(len(samples)+1))...) // #nosec G115 -- a few seconds of audio, far below 2^32 samples
 	}
 	var peak float64
 	for _, v := range samples {
@@ -643,7 +643,7 @@ func testTone(sampleRate, channels int) []byte {
 	for _, v := range samples {
 		sample := int16(0.3 * v / peak * math.MaxInt16)
 		for range channels {
-			out = append(out, byte(sample), byte(uint16(sample)>>8))
+			out = append(out, byte(sample), byte(uint16(sample)>>8)) // #nosec G115 -- splits a 16-bit audio sample into two bytes on purpose
 		}
 	}
 	return out

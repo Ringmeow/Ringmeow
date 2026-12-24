@@ -7,5 +7,5 @@ func restrictNewFiles() {
 }
 
 func restartProcess(executable string, args, environment []string) error {
-	return syscall.Exec(executable, args, environment) // #nosec G204 -- restarts Ringmeow itself, with its own path and arguments
+	return syscall.Exec(executable, args, environment) // #nosec G204 G702 -- restarts Ringmeow itself, with its own path and arguments
 }

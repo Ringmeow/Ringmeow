@@ -54,7 +54,7 @@ func (s *adminSessions) create(w http.ResponseWriter, r *http.Request, password 
 	}
 	key := rand.Text()
 	s.active[key] = adminSession{certificate: adminCertificate(r), password: password, expires: now.Add(adminSessionLifetime)}
-	http.SetCookie(w, &http.Cookie{Name: adminSessionCookie(r), Value: key, Path: "/", Secure: r.TLS != nil, HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: int(adminSessionLifetime.Seconds())})
+	http.SetCookie(w, &http.Cookie{Name: adminSessionCookie(r), Value: key, Path: "/", Secure: r.TLS != nil, HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: int(adminSessionLifetime.Seconds())}) // #nosec G124 -- HttpOnly and SameSite Strict; Secure whenever the Dashboard uses HTTPS (plain HTTP is a home-network option)
 	return true
 }
 
@@ -82,7 +82,7 @@ func (s *adminSessions) logout(w http.ResponseWriter, r *http.Request) {
 		delete(s.active, cookie.Value)
 		s.mu.Unlock()
 	}
-	http.SetCookie(w, &http.Cookie{Name: adminSessionCookie(r), Path: "/", Secure: r.TLS != nil, HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: -1})
+	http.SetCookie(w, &http.Cookie{Name: adminSessionCookie(r), Path: "/", Secure: r.TLS != nil, HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: -1}) // #nosec G124 -- removes the cookie; same attributes as when it was set
 }
 
 // mfaSecret keeps unconfirmed enrollment material in the signing-in browser's

@@ -248,12 +248,12 @@ func (b *bridge) forward(parent context.Context, call *meowcaller.Call, identity
 	defer cancel()
 	call.OnEnd(func(string) { cancel() })
 	outcome := callNotAnswered
-	var answeredAt time.Time
+	var answeredAt, endedAt time.Time
 	defer func() {
 		if outcome == callNotAnswered && ctx.Err() != nil && parent.Err() == nil {
 			outcome = callHungUp
 		}
-		b.recordTalk(identity, outcome, talkSeconds(answeredAt, time.Now()))
+		b.recordTalk(identity, outcome, talkSeconds(answeredAt, endedAt))
 	}()
 	if call.State() != meowcaller.CallPhaseRinging {
 		outcome = callHungUp
@@ -324,6 +324,7 @@ func (b *bridge) forward(parent context.Context, call *meowcaller.Call, identity
 	}()
 	b.note("Starting the two-way audio bridge")
 	pumpCallAudio(ctx, dialog.Context(), call, med)
+	endedAt = time.Now() // before hanging up, which can wait for the phone
 }
 
 const sipSamples = 160

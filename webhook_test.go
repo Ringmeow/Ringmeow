@@ -169,7 +169,7 @@ func TestWebhookSenderRetriesAndNeverLogsTheSecretPath(t *testing.T) {
 	s := newWebhookSender(func() webhookSettings { return webhookSettings{URLs: []string{secret}} })
 	var pauses []time.Duration
 	s.sleep = func(_ context.Context, d time.Duration) bool { pauses = append(pauses, d); return true }
-	s.deliver(t.Context(), secret, webhookEvent{Caller: "Mum"})
+	s.deliver(t.Context(), secret, webhookJob{event: webhookEvent{Caller: "Mum"}})
 	if tries != webhookTries || len(pauses) != webhookTries-1 {
 		t.Fatalf("%d tries, pauses %v", tries, pauses)
 	}
@@ -183,7 +183,7 @@ func TestWebhookQueueNeverWaits(t *testing.T) {
 	log.SetOutput(&logged)
 	t.Cleanup(func() { log.SetOutput(io.Discard) })
 	off := newWebhookSender(func() webhookSettings { return webhookSettings{} })
-	off.add(webhookEvent{})
+	off.add(webhookEvent{}, off.settings())
 	if len(off.queue) != 0 {
 		t.Fatal("nothing must be queued while the webhook is off")
 	}
@@ -191,7 +191,7 @@ func TestWebhookQueueNeverWaits(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		for range webhookQueueSize + 5 {
-			s.add(webhookEvent{})
+			s.add(webhookEvent{}, s.settings())
 		}
 		close(done)
 	}()
@@ -200,8 +200,13 @@ func TestWebhookQueueNeverWaits(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("adding a call waited for the queue")
 	}
-	if len(s.queue) != webhookQueueSize || !strings.Contains(logged.String(), "skipped") {
-		t.Fatalf("queue %d, log %q", len(s.queue), logged.String())
+	// Adding never logs (logging could wait); the worker reports skips later.
+	if len(s.queue) != webhookQueueSize || s.skipped.Load() != 5 || logged.Len() != 0 {
+		t.Fatalf("queue %d, skipped %d, log %q", len(s.queue), s.skipped.Load(), logged.String())
+	}
+	s.reportSkipped()
+	if !strings.Contains(logged.String(), "so 5 were skipped") || s.skipped.Load() != 0 {
+		t.Fatalf("log %q", logged.String())
 	}
 }
 
@@ -230,15 +235,26 @@ func TestSavedCallsGoToTheWebhookAndSettingsPersist(t *testing.T) {
 		t.Fatal("webhook addresses were not kept in the encrypted database")
 	}
 	var seen []callLogEntry
-	restored.onCall = func(entry callLogEntry) { seen = append(seen, entry) }
+	var addresses []webhookSettings
+	restored.onCall = func(entry callLogEntry, saved webhookSettings) {
+		seen, addresses = append(seen, entry), append(addresses, saved)
+	}
 	if err := restored.noteCall(t.Context(), callLogEntry{At: time.Now(), Account: "441", Caller: "Mum", Outcome: callAnswered}); err != nil {
 		t.Fatal(err)
 	}
-	if len(seen) != 1 || seen[0].Caller != "Mum" {
-		t.Fatalf("webhook saw %v", seen)
+	// The addresses come with the call, read when it was recorded.
+	if len(seen) != 1 || seen[0].Caller != "Mum" || len(addresses[0].URLs) != 1 || addresses[0].URLs[0] != "http://192.168.1.20:8123/api/webhook/x" {
+		t.Fatalf("webhook saw %v with %v", seen, addresses)
+	}
+	before := restored.webhookState().Generation
+	if err := restored.saveWebhook(t.Context(), "http://192.168.1.20:8123/api/webhook/x\nhttp://192.168.1.21/hook", admin); err != nil || restored.webhookState().Generation != before {
+		t.Fatal("adding an address must not cancel waiting calls")
 	}
 	if err := restored.saveWebhook(t.Context(), "", admin); err != nil || restored.snapshot().Webhook.URLs != nil {
 		t.Fatal("an empty box must turn the webhook off")
+	}
+	if restored.webhookState().Generation == before {
+		t.Fatal("turning the webhook off must cancel waiting calls")
 	}
 }
 
@@ -292,11 +308,11 @@ func TestWebhookCallsStayWithTheAddressesSavedAtTheTime(t *testing.T) {
 	var settingsMu sync.Mutex
 	saved := webhookSettings{URLs: []string{server.URL + "/old"}}
 	s := newWebhookSender(func() webhookSettings { settingsMu.Lock(); defer settingsMu.Unlock(); return saved })
-	s.add(webhookEvent{Caller: "before the change"})
+	s.add(webhookEvent{Caller: "before the change"}, s.settings())
 	settingsMu.Lock()
 	saved = webhookSettings{URLs: []string{server.URL + "/new"}}
 	settingsMu.Unlock()
-	s.add(webhookEvent{Caller: "after the change"})
+	s.add(webhookEvent{Caller: "after the change"}, s.settings())
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	go s.run(ctx)
@@ -322,13 +338,13 @@ func TestWebhookCallsStayWithTheAddressesSavedAtTheTime(t *testing.T) {
 	saved = webhookSettings{URLs: []string{server.URL + "/new"}}
 	settingsMu.Unlock()
 	off := newWebhookSender(func() webhookSettings { settingsMu.Lock(); defer settingsMu.Unlock(); return saved })
-	off.add(webhookEvent{})
+	off.add(webhookEvent{}, off.settings())
 	settingsMu.Lock()
 	saved = webhookSettings{}
 	settingsMu.Unlock()
 	job := <-off.queue
 	for _, raw := range job.urls {
-		off.deliver(t.Context(), raw, job.event)
+		off.deliver(t.Context(), raw, job)
 	}
 	if len(paths) != 1 {
 		t.Fatalf("a call was sent after the webhook was turned off: %v", paths)
@@ -357,8 +373,48 @@ func TestWebhookRetriesStopWhenTheAddressIsRemoved(t *testing.T) {
 		settingsMu.Unlock()
 		return true
 	}
-	s.deliver(t.Context(), raw, webhookEvent{})
+	s.deliver(t.Context(), raw, webhookJob{})
 	if tries != 1 {
 		t.Fatalf("%d tries after the address was removed, want 1", tries)
+	}
+}
+
+// A call waiting while the webhook is turned off is never sent, even if the
+// same address is saved again before the worker reaches it.
+func TestWebhookCallsStayCancelledWhenTheAddressComesBack(t *testing.T) {
+	allowLoopbackWebhooks(t)
+	var mu sync.Mutex
+	var hits int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		mu.Lock()
+		hits++
+		mu.Unlock()
+	}))
+	defer server.Close()
+	raw := server.URL + "/hook"
+	p := &adminPasswords{values: passwordValues{Webhook: webhookSettings{URLs: []string{raw}}}}
+	s := newWebhookSender(p.webhookState)
+	s.add(webhookEvent{Caller: "waiting"}, p.webhookState())
+	save := func(urls []string) { // what saveWebhook does once the settings are stored
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		p.noteWebhookURLs(urls)
+		p.values.Webhook.URLs = urls
+	}
+	save(nil)           // turned off
+	save([]string{raw}) // and the same address saved again
+	job := <-s.queue
+	for _, u := range job.urls {
+		s.deliver(t.Context(), u, job)
+	}
+	s.add(webhookEvent{Caller: "new"}, p.webhookState())
+	job = <-s.queue
+	for _, u := range job.urls {
+		s.deliver(t.Context(), u, job)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if hits != 1 {
+		t.Fatalf("%d sends, want only the call made after the address came back", hits)
 	}
 }

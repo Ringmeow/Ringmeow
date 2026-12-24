@@ -224,12 +224,12 @@ Each disconnection sends at most one ring and one e-mail, plus a second e-mail w
 
 To send each call to your home automation, such as Home Assistant, ioBroker or Node-RED:
 
-1. In your home automation, create a webhook and copy its address, for example `http://192.168.1.20:8123/api/webhook/ringmeow-calls`. An IP address always works; a name such as `homeassistant.local` works only if the Ringmeow computer can look it up.
+1. In your home automation, create a webhook and copy its address, for example `http://192.168.1.20:8123/api/webhook/ringmeow-calls`. Use the home-network IP address of the computer running your home automation, even if that is the Ringmeow computer itself (`localhost` and `127.0.0.1` are refused). A name such as `homeassistant.local` works only if the Ringmeow computer can look it up.
 2. In the Dashboard, open **Webhook for calls** and paste the address (up to 3, one per line). Addresses must be on your home network.
 3. Enter your current admin password and select **Save and send a test event**.
 4. Check that your home automation received a pretend call marked `"test": true`.
 
-After that, every call in Call history is sent as JSON with the time, direction, number and name, line, result and how many seconds it lasted. See [Webhook for calls](../README.md#webhook-for-calls) for details.
+After that, each call in Call history is sent (best effort) as JSON with the time, direction, number and name, line, result and how many seconds it lasted. See [Webhook for calls](../README.md#webhook-for-calls) for details.
 
 ## 12. System information and machine power
 

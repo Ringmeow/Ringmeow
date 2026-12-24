@@ -56,8 +56,8 @@ func readSystemInfo() systemInfo {
 	info.Memory = memoryUsage(systemProcDir + "/meminfo")
 	var fs syscall.Statfs_t
 	if syscall.Statfs(systemStoragePath, &fs) == nil && fs.Blocks > 0 {
-		total := fs.Blocks * uint64(fs.Bsize)
-		free := fs.Bavail * uint64(fs.Bsize)
+		total := fs.Blocks * uint64(fs.Bsize) // #nosec G115 -- block size is always positive
+		free := fs.Bavail * uint64(fs.Bsize)  // #nosec G115 -- block size is always positive
 		info.Storage = usage(total-free, total)
 	}
 	if data, err := os.ReadFile(systemThermalZone); err == nil {
@@ -177,7 +177,7 @@ func defaultRoute(path string) (string, string) {
 		if err != nil {
 			continue
 		}
-		gateway := net.IPv4(byte(raw), byte(raw>>8), byte(raw>>16), byte(raw>>24))
+		gateway := net.IPv4(byte(raw), byte(raw>>8), byte(raw>>16), byte(raw>>24)) // #nosec G115 -- takes each byte of a 32-bit address on purpose
 		return fields[0], gateway.String()
 	}
 	return "", ""

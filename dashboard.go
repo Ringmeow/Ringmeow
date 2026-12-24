@@ -466,7 +466,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 				view.SIPDeviceIP = view.SIPPeer
 			}
 			if view.SIPLocalOnly && connection.canConfigureSIP() && connection.lanAddress.IsValid() {
-				view.SIPNetworkAddress = netip.AddrPortFrom(connection.lanAddress, uint16(connection.ports.SIP)).String()
+				view.SIPNetworkAddress = netip.AddrPortFrom(connection.lanAddress, uint16(connection.ports.SIP)).String() // #nosec G115 -- SIP ports are checked to be 1024–65535 when saved
 			}
 			view.AdditionalSIPPeers = approved
 			view.SIPDeviceNames = passwords.snapshot().SIPDeviceNames
@@ -583,7 +583,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			return true
 		}
 		w.Header().Set("Retry-After", "12")
-		log.Printf("Ringmeow Dashboard authentication rate limited from %s", ip)
+		log.Printf("Ringmeow Dashboard authentication rate limited from %s", ip) // #nosec G706 -- a parsed IP address, which cannot contain line breaks
 		return false
 	}
 	mux.HandleFunc("POST /login", func(w http.ResponseWriter, r *http.Request) {
@@ -637,7 +637,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			if err == errInvalidAdminPassword || err == errInvalidAdminCode {
 				if remote, parseErr := netip.ParseAddrPort(r.RemoteAddr); parseErr == nil {
 					ip := remote.Addr().Unmap().WithZone("")
-					log.Printf("Ringmeow Dashboard authentication failed from %s", ip)
+					log.Printf("Ringmeow Dashboard authentication failed from %s", ip) // #nosec G706 -- a parsed IP address, which cannot contain line breaks
 				}
 			}
 			renderLogin(w, r, http.StatusUnauthorized, err.Error())
@@ -1018,7 +1018,11 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		render(w, r, http.StatusOK, message, false)
 	})
 	mux.HandleFunc("POST /log/clear", func(w http.ResponseWriter, r *http.Request) {
-		systemLog.clear(r.Context())
+		if err := systemLog.clear(r.Context()); err != nil {
+			log.Print("The Dashboard log was cleared, but saving that failed; trying again shortly.")
+			render(w, r, http.StatusInternalServerError, "The log was cleared here, but could not be saved yet. Ringmeow will try again shortly.", false)
+			return
+		}
 		log.Print("The Dashboard log was cleared.")
 		render(w, r, http.StatusOK, "Log cleared.", false)
 	})
@@ -1168,7 +1172,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 				}
 				w.Header().Set("Content-Type", "application/octet-stream")
 				w.Header().Set("Content-Disposition", "attachment; filename=ringmeow-"+time.Now().UTC().Format("20060102-150405")+".ringmeow-backup")
-				if _, err := w.Write(data); err == nil {
+				if _, err := w.Write(data); err == nil { // #nosec G705 -- an encrypted backup file sent as a download (octet-stream attachment), not a page
 					if err := passwords.update(r.Context(), func(v *passwordValues) { v.LastBackup = time.Now().UTC() }); err != nil {
 						log.Print("Could not record the backup time")
 					}
@@ -1306,11 +1310,11 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			return
 		}
 		if err := powerRequest(action); err != nil {
-			log.Printf("Ringmeow could not request machine %s: %v", action, err)
+			log.Printf("Ringmeow could not request machine %s: %v", action, err) // #nosec G706 -- action is one of two fixed words checked above
 			render(w, r, http.StatusInternalServerError, "The request could not be saved. Nothing was changed.", false)
 			return
 		}
-		log.Printf("Ringmeow Dashboard requested machine %s", action)
+		log.Printf("Ringmeow Dashboard requested machine %s", action) // #nosec G706 -- action is one of two fixed words checked above
 		message := "The machine is shutting down. Calls have ended. Turn it back on at the machine itself."
 		if action == "reboot" {
 			message = "The machine is restarting. Calls have ended. Sign in again when it is back, usually within a few minutes."
@@ -1533,7 +1537,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 				_ = controller.SetReadDeadline(time.Now().Add(10 * time.Minute))
 				_ = controller.SetWriteDeadline(time.Now().Add(11 * time.Minute))
 				r.Body = http.MaxBytesReader(w, r.Body, 205<<20)
-				parseErr = r.ParseMultipartForm(1 << 20)
+				parseErr = r.ParseMultipartForm(1 << 20) // #nosec G120 -- body is capped by MaxBytesReader on the line above
 				if r.MultipartForm != nil {
 					defer r.MultipartForm.RemoveAll()
 				}

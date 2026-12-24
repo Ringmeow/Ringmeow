@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -23,6 +24,10 @@ import (
 // holds a secret webhook ID, so it is never written to the log.
 type webhookSettings struct {
 	URLs []string `json:",omitempty"`
+	// Generation goes up whenever a saved address is removed or the webhook
+	// is turned off. A waiting call remembers it, so it is never sent once
+	// that has happened, even if the address is added back. Not saved.
+	Generation uint64 `json:"-"`
 }
 
 const (
@@ -252,13 +257,15 @@ type webhookSender struct {
 	client   *http.Client
 	settings func() webhookSettings
 	sleep    func(context.Context, time.Duration) bool
+	skipped  atomic.Uint64 // calls skipped because the queue was full
 }
 
 // webhookJob is one call to send. urls are the addresses saved when the call
 // happened: a call is never sent to an address added afterwards.
 type webhookJob struct {
-	event webhookEvent
-	urls  []string
+	event      webhookEvent
+	urls       []string
+	generation uint64
 }
 
 func newWebhookSender(settings func() webhookSettings) *webhookSender {
@@ -279,21 +286,28 @@ func newWebhookSender(settings func() webhookSettings) *webhookSender {
 	}
 }
 
-// add queues an event for every saved address. It never waits: when the queue
-// is full, because devices have not answered for a long time, the event is
-// dropped and that is logged.
-func (s *webhookSender) add(event webhookEvent) {
-	if s == nil {
-		return
-	}
-	urls := append([]string(nil), s.settings().URLs...)
-	if len(urls) == 0 {
+// add queues an event for the addresses saved when the call happened. It
+// never waits, not even to log: when the queue is full, because devices have
+// not answered for a long time, the event is counted as skipped and the
+// worker logs that.
+func (s *webhookSender) add(event webhookEvent, saved webhookSettings) {
+	if s == nil || len(saved.URLs) == 0 {
 		return
 	}
 	select {
-	case s.queue <- webhookJob{event: event, urls: urls}:
+	case s.queue <- webhookJob{event: event, urls: append([]string(nil), saved.URLs...), generation: saved.Generation}:
 	default:
-		log.Print("Call webhook: too many calls are waiting to be sent, so one was skipped.")
+		s.skipped.Add(1)
+	}
+}
+
+// reportSkipped logs how many calls were skipped since it last ran.
+func (s *webhookSender) reportSkipped() {
+	switch n := s.skipped.Swap(0); {
+	case n == 1:
+		log.Print("Call webhook: too many calls were waiting to be sent, so one was skipped.")
+	case n > 1:
+		log.Printf("Call webhook: too many calls were waiting to be sent, so %d were skipped.", n)
 	}
 }
 
@@ -305,23 +319,28 @@ func (s *webhookSender) run(ctx context.Context) {
 			return
 		case job := <-s.queue:
 			for _, raw := range job.urls {
-				s.deliver(ctx, raw, job.event)
+				s.deliver(ctx, raw, job)
 			}
+			s.reportSkipped()
 		}
 	}
 }
 
-// stillSaved reports whether raw is still one of the saved addresses.
-func (s *webhookSender) stillSaved(raw string) bool {
-	return slices.Contains(s.settings().URLs, raw)
+// stillWanted reports whether the job may still go to raw: the address is
+// still saved and no address has been removed, nor the webhook turned off,
+// since the call happened.
+func (s *webhookSender) stillWanted(raw string, job webhookJob) bool {
+	now := s.settings()
+	return now.Generation == job.generation && slices.Contains(now.URLs, raw)
 }
 
 // deliver tries one address up to webhookTries times. Before every try it
-// checks the address is still saved, so removing an address or turning the
-// webhook off also stops calls waiting to be sent and their retries.
-func (s *webhookSender) deliver(ctx context.Context, raw string, event webhookEvent) {
+// checks the job is still wanted, so removing an address or turning the
+// webhook off stops calls waiting to be sent and their retries for good.
+func (s *webhookSender) deliver(ctx context.Context, raw string, job webhookJob) {
+	event := job.event
 	for try := 1; ; try++ {
-		if !s.stillSaved(raw) {
+		if !s.stillWanted(raw, job) {
 			return
 		}
 		sendCtx, cancel := context.WithTimeout(ctx, webhookTimeout)
@@ -360,8 +379,29 @@ func (p *adminPasswords) saveWebhook(ctx context.Context, text, admin string) er
 	if err := p.persist(ctx, next); err != nil {
 		return errors.New("Could not save the webhook settings.")
 	}
+	p.noteWebhookURLs(urls)
 	p.values = next
 	return nil
+}
+
+// noteWebhookURLs is called with p.mu held just before the saved addresses
+// become urls. If any saved address is being removed (turning the webhook
+// off removes them all), the generation goes up, which stops every call still
+// waiting to be sent, for good.
+func (p *adminPasswords) noteWebhookURLs(urls []string) {
+	for _, old := range p.values.Webhook.URLs {
+		if !slices.Contains(urls, old) {
+			p.webhookGeneration++
+			return
+		}
+	}
+}
+
+// webhookState is the saved webhook addresses with the current generation.
+func (p *adminPasswords) webhookState() webhookSettings {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return webhookSettings{URLs: append([]string(nil), p.values.Webhook.URLs...), Generation: p.webhookGeneration}
 }
 
 // testWebhooks sends the sample call once to each saved address and says what

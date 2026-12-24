@@ -368,6 +368,9 @@ func TestCallsKeepNumberNameAndLength(t *testing.T) {
 	if talkSeconds(time.Time{}, answered) != 0 || talkSeconds(answered, answered.Add(-time.Second)) != 0 {
 		t.Fatal("a call that was never answered lasted 0 seconds")
 	}
+	if got := talkSeconds(time.Now().Add(-3*time.Second), time.Time{}); got != 3 {
+		t.Fatalf("a call ending now lasted %d seconds, want 3", got)
+	}
 	if callerNumber(caller{Phone: "447700900100"}) != "+447700900100" || callerNumber(caller{}) != "" {
 		t.Fatal("numbers get one +, unknown numbers stay empty")
 	}

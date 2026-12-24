@@ -336,8 +336,8 @@ func (o *outgoingCalls) serve(d *diago.DialogServerSession) {
 	}
 	// From here on the call is in the Recent calls list, with how it ended.
 	outcome := callCancelled
-	var answeredAt time.Time
-	defer func() { o.logOutgoing(target, outcome, talkSeconds(answeredAt, time.Now())) }()
+	var answeredAt, endedAt time.Time
+	defer func() { o.logOutgoing(target, outcome, talkSeconds(answeredAt, endedAt)) }()
 	ring, stopRing := context.WithTimeout(ctx, 35*time.Second)
 	defer stopRing()
 	call, err := target.dial(ring, target.number)
@@ -394,4 +394,5 @@ func (o *outgoingCalls) serve(d *diago.DialogServerSession) {
 		return
 	}
 	pumpCallAudio(ctx, d.Context(), call, med)
+	endedAt = time.Now() // before hanging up, which can wait for the phone
 }

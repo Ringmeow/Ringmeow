@@ -166,7 +166,7 @@
       {{else}}<p class="detail">No calls yet. WhatsApp calls will appear here.</p>{{end}}
     </section>
     <section class="panel settings-view" id="log" data-dashboard-view="log" data-title="Log" data-description="Ringmeow's latest messages, newest first.">
-      <div class="section-head"><div><p class="detail">The log helps find problems. Not every entry is a real fault: many errors are brief, for example while the internet or a phone reconnects, and clear up by themselves. The last {{len .LogRows}} of up to 200 messages are kept on this computer, not in backups. They never include passwords or codes.</p></div>{{if .LogRows}}<form action="/log/clear" method="post" id="clear-log"><input type="hidden" name="token" value="{{.FormToken}}"><button class="logout">Clear</button></form>{{end}}</div>
+      <div class="section-head"><div><p class="detail">The log helps find problems. Not every entry is a real fault: many errors are brief, for example while the internet or a phone reconnects, and clear up by themselves. The last {{len .LogRows}} of up to 200 messages are kept on this computer, not in backups. Passwords, codes and web address details are left out, but treat the log as private.</p></div>{{if .LogRows}}<form action="/log/clear" method="post" id="clear-log"><input type="hidden" name="token" value="{{.FormToken}}"><button class="logout">Clear</button></form>{{end}}</div>
       {{if .LogRows}}<ol class="log-list">{{range .LogRows}}<li class="log-{{.Level}}"><span class="log-text">{{.Text}}</span> <time>{{.Time}}</time></li>{{end}}</ol>
       {{else}}<p class="detail">No messages yet.</p>{{end}}
     </section>
