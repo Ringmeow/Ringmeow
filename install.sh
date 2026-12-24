@@ -45,7 +45,7 @@ trap 'exit 143' TERM
 
 # The setup script's own version: shown in the menu, saved when setup
 # installs or repairs, and reported by health diagnostics.
-setup_version=2026.12.24.2
+setup_version=2026.12.24.3
 setup_record=/var/lib/ringmeow-setup/version
 
 # Reads an answer into the variable named $1. Express setup answers by itself
@@ -1499,7 +1499,19 @@ boot_logo_turn_on() {
   fi
 }
 
-# During setup: add the start-up logo, unless it is on already or was turned off.
+# What the start-up logo is and what it changes, shown before asking.
+boot_logo_explain() {
+  printf 'The start-up logo shows the Ringmeow logo on a navy screen while this computer\n'
+  printf 'starts, instead of lines of scrolling text. To do this it installs Plymouth (the\n'
+  printf 'usual Linux start-up screen) and adds "quiet splash" to the start-up settings\n'
+  printf '(GRUB on a PC, cmdline.txt on a Raspberry Pi), keeping a copy of how they were.\n'
+  printf 'Ringmeow works the same with or without it. Main menu option 12 turns it off\n'
+  printf 'again and puts the start-up screen from before back.\n'
+}
+
+# During setup: offer the start-up logo, unless it is on already or was turned
+# off. Express setup answers Yes by itself; No is remembered, like turning it
+# off, so setup does not ask again (main menu option 12 can still add it).
 add_boot_logo() {
   method=$(boot_logo_method) || return 0
   if run_as_root test -e "$boot_logo_state/on"; then
@@ -1510,7 +1522,20 @@ add_boot_logo() {
   if run_as_root test -e "$boot_logo_state/off"; then
     return 0
   fi
-  printf '\nAdding the Ringmeow start-up logo. This can take a minute...\n'
+  printf '\n'
+  boot_logo_explain
+  printf 'Show the Ringmeow logo when this computer starts? (recommended) [Y/n] '
+  read_answer choice y || return 0
+  case "$choice" in
+    ''|y|Y|yes|YES) ;;
+    *)
+      run_as_root mkdir -p "$boot_logo_state" && run_as_root sh -c ': > "$1/off"' sh "$boot_logo_state" ||
+        printf 'Could not note your answer, so setup may ask again next time.\n' >&2
+      printf 'The start-up logo was not added. Main menu option 12 can add it later.\n'
+      return 0
+      ;;
+  esac
+  printf 'Adding the Ringmeow start-up logo. This can take a minute...\n'
   boot_logo_turn_on
 }
 
@@ -1544,6 +1569,7 @@ boot_logo_menu() {
         ;;
     esac
   else
+    boot_logo_explain
     printf 'Show the Ringmeow logo when this computer starts? [Y/n] '
     IFS= read -r confirm || return 0
     case "$confirm" in

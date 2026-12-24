@@ -52,7 +52,8 @@ for line in ("Is this computer just for Ringmeow? [Y/n] y",
              "Enable this protection for direct Dashboard connections? [y/N] y",
              "Enable automatic OS security updates and APT cleanup? [y/N] y",
              "Rename this computer to ringmeow? (recommended) [Y/n] y",
-             "Turn on the firewall now? (recommended) [Y/n] y"):
+             "Turn on the firewall now? (recommended) [Y/n] y",
+             "Show the Ringmeow logo when this computer starts? (recommended) [Y/n] y"):
     assert line in out, line
 assert "Adding the Ringmeow start-up logo" in out, out
 assert "The firewall is on." in out, out
