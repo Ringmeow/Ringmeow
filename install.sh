@@ -457,6 +457,13 @@ health_diagnostics() {
 net_undo_unit=ringmeow-network-undo
 net_change_unit=ringmeow-network-change
 net_undo_seconds=150
+# One menu session at a time may use this section (flock on this file).
+net_lock=/run/lock/ringmeow-network.lock
+# Run by systemd (inner sh): sets the ipv4 settings and brings the connection
+# up. Its exit status is nmcli's, so a failed change or undo shows as failed;
+# Ringmeow is restarted either way, to bind to the IP address it now has.
+# shellcheck disable=SC2016 # Expanded by the inner sh, from its arguments.
+net_set_ipv4='if nmcli connection modify "$1" ipv4.method "$2" ipv4.addresses "$3" ipv4.gateway "$4" ipv4.dns "$5" && nmcli connection up "$1"; then r=0; else r=1; fi; systemctl try-restart ringmeow.service || :; exit "$r"'
 
 # Whether this computer's network can be changed here: NetworkManager running,
 # and not a container or WSL (their network is set by the host).
@@ -539,17 +546,19 @@ net_apply() {
     run_as_root systemctl stop "$unit" >/dev/null 2>&1 || :
     run_as_root systemctl reset-failed "$unit" >/dev/null 2>&1 || :
   done
-  # shellcheck disable=SC2016 # Expanded by the inner sh, from its arguments.
-  set_ipv4='nmcli connection modify "$1" ipv4.method "$2" ipv4.addresses "$3" ipv4.gateway "$4" ipv4.dns "$5" && nmcli connection up "$1"; systemctl try-restart ringmeow.service'
+  # Both run as oneshot services that stay "active" once they succeed and
+  # "failed" if nmcli failed, so their result can be checked afterwards.
   if ! run_as_root systemd-run --quiet --unit="$net_undo_unit" --on-active="$net_undo_seconds" --timer-property=AccuracySec=1s \
-    /bin/sh -c "$set_ipv4" sh "$net_uuid" "$net_method" "$old_addresses" "$old_gateway" "$old_dns"; then
+    --property=Type=oneshot --property=RemainAfterExit=yes \
+    /bin/sh -c "$net_set_ipv4" sh "$net_uuid" "$net_method" "$old_addresses" "$old_gateway" "$old_dns"; then
     printf 'Could not set up the automatic undo, so nothing was changed.\n' >&2
     return 1
   fi
   # A few seconds later and outside this session, so a dropped SSH
   # connection can't stop it halfway.
   if ! run_as_root systemd-run --quiet --unit="$net_change_unit" --on-active=5 --timer-property=AccuracySec=1s \
-    /bin/sh -c "$set_ipv4" sh "$net_uuid" "$1" "$2" "$3" "$4"; then
+    --property=Type=oneshot --property=RemainAfterExit=yes \
+    /bin/sh -c "$net_set_ipv4" sh "$net_uuid" "$1" "$2" "$3" "$4"; then
     run_as_root systemctl stop "$net_undo_unit.timer" >/dev/null 2>&1 || :
     printf 'Could not change the network settings. Nothing was changed.\n' >&2
     return 1
@@ -560,24 +569,77 @@ net_undo_pending() {
   systemctl is-active --quiet "$net_undo_unit.timer" 2>/dev/null
 }
 
-# Keeps the new settings ($1 = yes) or switches back now.
+net_change_state() {
+  systemctl show -p ActiveState --value "$net_change_unit.service" 2>/dev/null || :
+}
+
+# How the change went: worked, failed, or waiting (not finished within about a
+# minute). Waits while it is still to start or still running.
+net_change_result() {
+  tries=0
+  while :; do
+    if systemctl is-active --quiet "$net_change_unit.timer" 2>/dev/null; then state=waiting; else state=$(net_change_state); fi
+    case "$state" in
+      active) echo worked; return 0 ;;
+      waiting|activating|reloading) ;;
+      *) echo failed; return 0 ;;
+    esac
+    [ "$tries" -lt 60 ] || { echo waiting; return 0; }
+    tries=$((tries + 1))
+    sleep 1
+  done
+}
+
+# Switches back now: first cancels a change that has not started yet and
+# waits for one that is running, so it can't take effect after the undo.
+# If the undo fails, its timer is left to try again by itself.
+net_switch_back() {
+  run_as_root systemctl stop "$net_change_unit.timer" >/dev/null 2>&1 || :
+  tries=0
+  while [ "$(net_change_state)" = activating ] && [ "$tries" -lt 60 ]; do
+    tries=$((tries + 1))
+    sleep 1
+  done
+  if [ "$(net_change_state)" = activating ]; then
+    printf 'The change is still being made. The old network settings come back by themselves in about 2 minutes.\n' >&2
+    return 1
+  fi
+  if ! run_as_root systemctl start "$net_undo_unit.service"; then
+    printf 'Could not switch back just now. The automatic undo tries again by itself in about 2 minutes.\n' >&2
+    printf 'If the network still does not work after that, restart the computer from its own screen and keyboard.\n' >&2
+    return 1
+  fi
+  run_as_root systemctl stop "$net_undo_unit.timer" >/dev/null 2>&1 || :
+  printf 'Switched back to the old network settings.\n'
+}
+
+# Keeps the new settings ($1 = yes), only once the change has worked, or
+# switches back now.
 net_keep() {
   if ! net_undo_pending; then
     printf 'Too late: the old network settings have already come back.\n'
     return 1
   fi
-  if [ "$1" = yes ]; then
-    run_as_root systemctl stop "$net_undo_unit.timer" >/dev/null 2>&1 || :
-    if net_undo_pending; then
-      printf 'Could not keep the new settings; they switch back by themselves shortly.\n' >&2
-      return 1
-    fi
-    printf 'Kept. The new network settings stay.\n'
-  else
-    run_as_root systemctl start "$net_undo_unit.service" || :
-    run_as_root systemctl stop "$net_undo_unit.timer" >/dev/null 2>&1 || :
-    printf 'Switched back to the old network settings.\n'
+  if [ "$1" != yes ]; then
+    net_switch_back
+    return
   fi
+  if [ "$(net_change_result)" != worked ]; then
+    printf 'The new network settings did not take effect, so they cannot be kept.\n' >&2
+    net_switch_back
+    return 1
+  fi
+  run_as_root systemctl stop "$net_undo_unit.timer" >/dev/null 2>&1 || :
+  if net_undo_pending; then
+    printf 'Could not keep the new settings; they switch back by themselves shortly.\n' >&2
+    return 1
+  fi
+  printf 'Kept. The new network settings stay.\n'
+}
+
+net_is_yes() {
+  case "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')" in y|yes) return 0 ;; esac
+  return 1
 }
 
 # After a change: asks to keep it. A lost connection never answers, and the
@@ -587,7 +649,7 @@ net_confirm() {
   printf '\nCan you still use this computer as normal? Type yes to keep the new settings.\n'
   printf 'Anything else switches back now; with no answer they switch back by themselves in about 2 minutes: '
   IFS= read -r keep || keep=
-  case "$keep" in y|Y|yes|YES|Yes) net_keep yes ;; *) net_keep no ;; esac
+  if net_is_yes "$keep"; then net_keep yes; else net_keep no; fi
 }
 
 net_after_new_ip() {
@@ -600,13 +662,30 @@ net_after_new_ip() {
   printf 'Tip: also reserve %s in your router, so it never gives it to another device.\n' "$1"
 }
 
+# Main menu option 7, one session at a time.
 network_review() {
   printf '\nNetwork and IP address\n'
+  if command -v flock >/dev/null 2>&1 && [ -d "${net_lock%/*}" ] && [ -w "${net_lock%/*}" ]; then
+    exec 9>>"$net_lock"
+    if ! flock -n 9; then
+      exec 9>&-
+      printf 'Another session is using this section right now. Try again when it has finished.\n'
+      return 0
+    fi
+    net_menu
+    status=$?
+    exec 9>&-
+    return "$status"
+  fi
+  net_menu
+}
+
+net_menu() {
   if net_undo_pending; then
     printf '\nYou changed the network settings. They switch back by themselves in about 2 minutes unless you keep them.\n'
     printf 'Keep the new settings? [y/N] '
     IFS= read -r keep || keep=
-    case "$keep" in y|Y|yes|YES|Yes) net_keep yes ;; *) net_keep no ;; esac
+    if net_is_yes "$keep"; then net_keep yes; else net_keep no; fi
   fi
   net_details
   if [ -z "$net_ip" ]; then
@@ -1503,10 +1582,25 @@ boot_logo_turn_on() {
 boot_logo_explain() {
   printf 'The start-up logo shows the Ringmeow logo on a navy screen while this computer\n'
   printf 'starts, instead of lines of scrolling text. To do this it installs Plymouth (the\n'
-  printf 'usual Linux start-up screen) and adds "quiet splash" to the start-up settings\n'
-  printf '(GRUB on a PC, cmdline.txt on a Raspberry Pi), keeping a copy of how they were.\n'
-  printf 'Ringmeow works the same with or without it. Main menu option 12 turns it off\n'
-  printf 'again and puts the start-up screen from before back.\n'
+  printf 'usual Linux start-up screen) and adds "quiet splash" to the start-up settings:\n'
+  printf 'on a PC as a small extra GRUB settings file of its own, and on a Raspberry Pi\n'
+  printf 'in cmdline.txt, after keeping a copy of it. Ringmeow works the same with or\n'
+  printf 'without it. Main menu option 12 turns it off again and puts the start-up screen\n'
+  printf 'from before back.\n'
+}
+
+# Reads a yes or no answer into $answer: yes, no, or the default $1 for Enter.
+# Asks again for anything else. Express setup answers $1 by itself.
+ask_yes_no() {
+  while :; do
+    read_answer answer "$1" || { answer=; return 1; }
+    case "$(printf '%s' "$answer" | tr '[:upper:]' '[:lower:]')" in
+      '') answer=$1; return 0 ;;
+      y|yes) answer=yes; return 0 ;;
+      n|no) answer=no; return 0 ;;
+    esac
+    printf 'Please type y or n: '
+  done
 }
 
 # During setup: offer the start-up logo, unless it is on already or was turned
@@ -1525,16 +1619,14 @@ add_boot_logo() {
   printf '\n'
   boot_logo_explain
   printf 'Show the Ringmeow logo when this computer starts? (recommended) [Y/n] '
-  read_answer choice y || return 0
-  case "$choice" in
-    ''|y|Y|yes|YES) ;;
-    *)
-      run_as_root mkdir -p "$boot_logo_state" && run_as_root sh -c ': > "$1/off"' sh "$boot_logo_state" ||
-        printf 'Could not note your answer, so setup may ask again next time.\n' >&2
-      printf 'The start-up logo was not added. Main menu option 12 can add it later.\n'
-      return 0
-      ;;
-  esac
+  ask_yes_no yes || return 0
+  # Only a clear No is remembered, so setup does not ask again.
+  if [ "$answer" = no ]; then
+    run_as_root mkdir -p "$boot_logo_state" && run_as_root sh -c ': > "$1/off"' sh "$boot_logo_state" ||
+      printf 'Could not note your answer, so setup may ask again next time.\n' >&2
+    printf 'The start-up logo was not added. Main menu option 12 can add it later.\n'
+    return 0
+  fi
   printf 'Adding the Ringmeow start-up logo. This can take a minute...\n'
   boot_logo_turn_on
 }
@@ -1549,32 +1641,22 @@ boot_logo_menu() {
   if run_as_root test -e "$boot_logo_state/restore-failed"; then
     printf 'Turning the start-up logo off did not finish last time.\n'
     printf 'Try again to put back the start-up screen from before? [Y/n] '
-    IFS= read -r confirm || return 0
-    case "$confirm" in
-      ''|y|Y|yes|YES)
-        if boot_logo_run off remember; then
-          printf 'The start-up logo is off from the next start. Setup will leave it off.\n'
-        fi
-        ;;
-    esac
+    ask_yes_no yes || return 0
+    if [ "$answer" = yes ] && boot_logo_run off remember; then
+      printf 'The start-up logo is off from the next start. Setup will leave it off.\n'
+    fi
   elif run_as_root test -e "$boot_logo_state/on"; then
     printf 'The Ringmeow start-up logo is on.\n'
     printf 'Turn it off and put back the start-up screen from before? [y/N] '
-    IFS= read -r confirm || return 0
-    case "$confirm" in
-      y|Y|yes|YES)
-        if boot_logo_run off remember; then
-          printf 'The start-up logo is off from the next start. Setup will leave it off.\n'
-        fi
-        ;;
-    esac
+    ask_yes_no no || return 0
+    if [ "$answer" = yes ] && boot_logo_run off remember; then
+      printf 'The start-up logo is off from the next start. Setup will leave it off.\n'
+    fi
   else
     boot_logo_explain
     printf 'Show the Ringmeow logo when this computer starts? [Y/n] '
-    IFS= read -r confirm || return 0
-    case "$confirm" in
-      ''|y|Y|yes|YES) printf 'This can take a minute...\n'; boot_logo_turn_on ;;
-    esac
+    ask_yes_no yes || return 0
+    if [ "$answer" = yes ]; then printf 'This can take a minute...\n'; boot_logo_turn_on; fi
   fi
 }
 

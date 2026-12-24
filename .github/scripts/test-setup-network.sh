@@ -26,22 +26,33 @@ case "$*" in
   "-g ipv4.addresses connection show uuid-1") [ "$(cat "$STATE/method")" = manual ] && echo "192.168.1.50/24" || : ;;
   "-g ipv4.gateway connection show uuid-1") [ "$(cat "$STATE/method")" = manual ] && echo "192.168.1.1" || : ;;
   "-g ipv4.dns connection show uuid-1") : ;;
+  "connection modify"*|"connection up"*) [ ! -e "$STATE/nmcli-fails" ] ;;
 esac
 EOF
+# State files: undo = undo timer pending; change-waiting = change timer
+# pending; change-state = the change service's ActiveState (active when it
+# worked); undo-fails = starting the undo fails.
 cat > "$work/bin/systemctl" <<'EOF'
 #!/bin/sh
 echo "systemctl $*" >> "$LOG"
 case "$*" in
   "is-active --quiet NetworkManager") [ ! -e "$STATE/nonm" ] ;;
   "is-active --quiet ringmeow-network-undo.timer") [ -e "$STATE/undo" ] ;;
+  "is-active --quiet ringmeow-network-change.timer") [ -e "$STATE/change-waiting" ] ;;
+  "show -p ActiveState --value ringmeow-network-change.service") cat "$STATE/change-state" 2>/dev/null || echo active ;;
   "stop ringmeow-network-undo.timer") rm -f "$STATE/undo" ;;
+  "stop ringmeow-network-change.timer") rm -f "$STATE/change-waiting"; [ "$(cat "$STATE/change-state" 2>/dev/null)" != waiting ] || echo inactive > "$STATE/change-state" ;;
+  "start ringmeow-network-undo.service") [ ! -e "$STATE/undo-fails" ] ;;
   *) : ;;
 esac
 EOF
 cat > "$work/bin/systemd-run" <<'EOF'
 #!/bin/sh
 echo "systemd-run $*" >> "$LOG"
-case "$*" in *--unit=ringmeow-network-undo\ *) touch "$STATE/undo" ;; esac
+case "$*" in
+  *--unit=ringmeow-network-undo\ *) touch "$STATE/undo" ;;
+  *--unit=ringmeow-network-change\ *) [ ! -e "$STATE/change-fails" ] || echo failed > "$STATE/change-state" ;;
+esac
 EOF
 printf '#!/bin/sh\n[ -e "$STATE/container" ] && echo lxc || echo none\n' > "$work/bin/systemd-detect-virt"
 printf '#!/bin/sh\n[ -e "$STATE/ping" ]\n' > "$work/bin/ping"
@@ -49,15 +60,18 @@ printf '#!/bin/sh\n:\n' > "$work/bin/sleep"
 chmod +x "$work/bin/"*
 PATH="$work/bin:$PATH"
 
-# The section itself, with run_as_root running commands directly.
+# The section itself, with run_as_root running commands directly and the
+# lock file in the test folder.
 {
   echo 'run_as_root() { "$@"; }'
   sed -n '/^# --- network section (menu option 7) ---$/,/^# --- end of network section ---$/p' "$script"
+  echo "net_lock=$work/lock"
 } > "$work/section.sh"
 grep -q '^network_review() {' "$work/section.sh"
 
 run() { # $1 = method, $2 = answers; output in $work/out
   printf '%s\n' "$1" > "$STATE/method"
+  rm -f "$STATE/change-state"
   : > "$LOG"
   printf '%b' "$2" | script -qec "sh -c '. $work/section.sh; network_review'" /dev/null > "$work/out" 2>&1 || true
 }
@@ -135,5 +149,61 @@ touch "$STATE/container"; run auto ''; rm "$STATE/container"
 has 'For Proxmox LXC, Docker or WSL'
 touch "$STATE/nonet"; run auto ''; rm "$STATE/nonet"
 has 'no IPv4 address on a network right now'
+
+# The change runs through nmcli and its result is nmcli's: a failed modify
+# or up fails the service, and Ringmeow is still restarted.
+setter=$(sh -c ". $work/section.sh; printf '%s' \"\$net_set_ipv4\"")
+: > "$LOG"; sh -c "$setter" sh uuid-1 manual 192.168.1.50/24 192.168.1.1 '' || fail 'a working change reported failure'
+touch "$STATE/nmcli-fails"; : > "$LOG"
+if sh -c "$setter" sh uuid-1 manual 192.168.1.50/24 192.168.1.1 ''; then fail 'a failed nmcli change reported success'; fi
+rm "$STATE/nmcli-fails"
+logged 'systemctl try-restart ringmeow.service'
+
+# Yes in any capitals keeps it; both units are oneshot services.
+run auto '1\ny\nYes\n'
+has 'Kept. The new network settings stay.'
+logged '--property=Type=oneshot --property=RemainAfterExit=yes'
+
+# A change that failed can't be kept: it switches back instead.
+touch "$STATE/change-fails"; run auto '1\ny\nyes\n'; rm "$STATE/change-fails"
+has 'did not take effect, so they cannot be kept'
+logged 'systemctl start ringmeow-network-undo.service'
+! grep -qF 'Kept.' "$work/out" || fail 'kept a failed change'
+
+# Switching back while the change is still waiting to start (another session
+# choosing No in the five seconds): the change is cancelled before the undo.
+touch "$STATE/undo" "$STATE/change-waiting"; echo waiting > "$STATE/change-state"
+printf 'auto\n' > "$STATE/method"; : > "$LOG"
+printf 'n\n0\n' | script -qec "sh -c '. $work/section.sh; network_review'" /dev/null > "$work/out" 2>&1 || true
+logged 'systemctl stop ringmeow-network-change.timer'
+[ "$(grep -n 'stop ringmeow-network-change.timer' "$LOG" | head -n 1 | cut -d: -f1)" -lt "$(grep -n 'start ringmeow-network-undo.service' "$LOG" | cut -d: -f1)" ] ||
+  fail 'the pending change must be cancelled before the undo'
+has 'Switched back to the old network settings.'
+rm -f "$STATE/change-waiting" "$STATE/change-state"
+
+# A change still running is waited for, and never undone underneath it.
+touch "$STATE/undo"; : > "$LOG"
+sh -c ". $work/section.sh; net_change_state() { echo activating; }; net_keep no" > "$work/out" 2>&1 || true
+has 'The change is still being made'
+notlogged 'start ringmeow-network-undo.service'
+[ -e "$STATE/undo" ] || fail 'the undo timer must stay while the change runs'
+
+# A failed undo keeps its timer, so it tries again by itself, and says so.
+touch "$STATE/undo-fails"; run auto '1\ny\nno\n'; rm "$STATE/undo-fails"
+has 'Could not switch back just now'
+! grep -qF 'Switched back' "$work/out" || fail 'claimed to switch back after a failed undo'
+[ -e "$STATE/undo" ] || fail 'the undo timer was stopped after a failed undo'
+rm -f "$STATE/undo"
+
+# One session at a time.
+if command -v flock >/dev/null 2>&1; then
+  exec 8>>"$work/lock"; flock -n 8
+  run auto '1\ny\nyes\n'
+  has 'Another session is using this section right now.'
+  notlogged 'systemd-run'
+  exec 8>&-
+else
+  echo 'flock not found: the one-session test was skipped.' >&2
+fi
 
 echo 'Network section tests passed.'
