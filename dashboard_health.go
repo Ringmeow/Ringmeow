@@ -16,7 +16,7 @@ type healthItem struct {
 func healthItems(view dashboardView) []healthItem {
 	var items []healthItem
 	if view.MissingBind != "" {
-		items = append(items, healthItem{"Phones cannot connect: the saved network address " + view.MissingBind + " is unavailable.", "#sip-setup", true})
+		items = append(items, healthItem{"Phones cannot connect: the saved IP address " + view.MissingBind + " is unavailable.", "#sip-setup", true})
 	}
 	if view.AllowListWarning || view.BlockWarning {
 		items = append(items, healthItem{"Your caller list needs attention, so calls are not being forwarded.", "#callers", true})

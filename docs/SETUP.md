@@ -11,8 +11,8 @@ Ringmeow can currently be installed inside Debian on Windows Subsystem for Linux
 2. Create a Linux username and password when prompted. Inside Debian run `sudo apt update && sudo apt full-upgrade -y`.
 3. Check that `ps -p 1 -o comm=` prints `systemd`. If the prerequisites are missing, install them with `sudo apt install -y curl ca-certificates`.
 4. Run `bash <(curl -fsSL https://install.ringmeow.com)` **inside Debian** and select the install option. Follow the prompts for UFW, Fail2Ban and updates. Setup offers to turn UFW on, keeping SSH open; check the result with `sudo ufw status`. Do not rely on unattended Linux reboots until Windows-side automatic recovery is working.
-5. On the **same Windows computer**, open `https://localhost:8443` and follow the Dashboard setup. The private WSL address displayed by the installer may not be reachable directly from Windows or LAN devices; localhost working does not establish SIP connectivity.
-6. For troubleshooting, run `hostname -I`, `sudo ss -lntp | grep 8443` and `sudo ufw status` inside Debian. In **PowerShell**, run `Test-NetConnection <WSL-IP> -Port 8443` using the actual Debian address from `hostname -I`. To restart the distribution in Windows PowerShell, use `wsl --terminate Debian` followed by `wsl -d Debian`. A Linux `sudo reboot` required manually reopening Debian during testing.
+5. On the **same Windows computer**, open `https://localhost:8443` and follow the Dashboard setup. The private WSL IP address displayed by the installer may not be reachable directly from Windows or LAN devices; localhost working does not establish SIP connectivity.
+6. For troubleshooting, run `hostname -I`, `sudo ss -lntp | grep 8443` and `sudo ufw status` inside Debian. In **PowerShell**, run `Test-NetConnection <WSL-IP> -Port 8443` using the actual Debian IP address from `hostname -I`. To restart the distribution in Windows PowerShell, use `wsl --terminate Debian` followed by `wsl -d Debian`. A Linux `sudo reboot` required manually reopening Debian during testing.
 
 See the [Windows WSL overview and networking notes](../README.md#windows-and-windows-server-using-wsl-2-experimental--still-in-testing). **Do not assume that SIP devices can connect or that Ringmeow will continue running when Debian closes.**
 
@@ -50,7 +50,7 @@ Interactive setup also adds a **nightly check** (a small timer at about 05:15, a
 
 Use a computer just for Ringmeow: it becomes your home phone system (a PBX server) that runs all the time. A Raspberry Pi, a spare PC, or a virtual machine or container used only for Ringmeow is ideal. New installations ask you to confirm this first.
 
-UFW is a Linux firewall. Setup offers to install it and turn it on (Yes by default). Before turning it on, setup finds your SSH ports and allows them from any address, like the Dashboard, with repeated attempts slowed down; you can restrict SSH further yourself. Ringmeow configures access to the Dashboard and opens the SIP and audio ports for the SIP devices you approve. You can turn UFW on later from main menu option 8 (Check firewall). If the computer still has its factory name, such as `raspberrypi`, setup also offers to rename it to `ringmeow`. For full control, install `Ringmeow.deb` yourself instead: it installs Ringmeow only. If you manage the firewall yourself, ensure the configured Dashboard port, SIP port, and UDP ports 17000–17015 are reachable from the appropriate devices.
+UFW is a Linux firewall. Setup offers to install it and turn it on (Yes by default). Before turning it on, setup finds your SSH ports and allows them from any IP address, like the Dashboard, with repeated attempts slowed down; you can restrict SSH further yourself. Ringmeow configures access to the Dashboard and opens the SIP and audio ports for the SIP devices you approve. You can turn UFW on later from main menu option 8 (Check firewall). If the computer still has its factory name, such as `raspberrypi`, setup also offers to rename it to `ringmeow`. For full control, install `Ringmeow.deb` yourself instead: it installs Ringmeow only. If you manage the firewall yourself, ensure the configured Dashboard port, SIP port, and UDP ports 17000–17015 are reachable from the appropriate devices.
 
 ## 2. Open the Dashboard
 
@@ -62,7 +62,7 @@ https://192.168.50.10:8443/
 
 HTTP is also available on the default port 8443. Under **Connection and ports**, selecting 80 or 443 also enables the other standard web port if available. The selected port continues working if the other is busy. Custom ports share HTTP and HTTPS. **Allow HTTP access** is on by default on Debian; to disable it, sign in over HTTPS first. Use HTTPS on a trusted network and verify the server certificate if prompted.
 
-Keep the unconfigured Dashboard off the internet. The first visitor to finish setup controls the installation. Select **New installation** and create a unique admin password of 24 to 128 characters. No setup code is required. Sign in to start the guide. Set up two-step verification and save your recovery codes, review the network address and ports, choose which phones may connect and pair WhatsApp. Save each change before selecting **Next**. After sign-in, **Skip for now** advances without saving and **Go to Dashboard** leaves the guide. Leaving the pairing step cancels a pending scan started there. Choose **Finish** to see the Dashboard. To return later, including after a change of browser or server address, choose **Help → Open setup guide**. Finish or dismiss the reminder to hide it permanently. Use **Show SIP password** to record a new SIP login before saving. Existing SIP passwords cannot be recovered. Existing installations do not start the guide automatically. To migrate instead, choose **Restore from backup**, submit the encrypted file and passphrase and sign in after restart with the restored password and MFA. You will use this password for Dashboard sign-in and for administrator-only settings changes.
+Keep the unconfigured Dashboard off the internet. The first visitor to finish setup controls the installation. Select **New installation** and create a unique admin password of 24 to 128 characters. No setup code is required. Sign in to start the guide. Set up two-step verification and save your recovery codes, review the server IP address and ports, choose which phones may connect and pair WhatsApp. Save each change before selecting **Next**. After sign-in, **Skip for now** advances without saving and **Go to Dashboard** leaves the guide. Leaving the pairing step cancels a pending scan started there. Choose **Finish** to see the Dashboard. To return later, including after a change of browser or server IP address, choose **Help → Open setup guide**. Finish or dismiss the reminder to hide it permanently. Use **Show SIP password** to record a new SIP login before saving. Existing SIP passwords cannot be recovered. Existing installations do not start the guide automatically. To migrate instead, choose **Restore from backup**, submit the encrypted file and passphrase and sign in after restart with the restored password and MFA. You will use this password for Dashboard sign-in and for administrator-only settings changes.
 
 ## 3. Add a SIP device
 
@@ -72,22 +72,22 @@ Open **Set up a SIP device** in the Ringmeow Dashboard and choose which phones m
 
 1. Select **Any phone on my home network**. The Dashboard shows the network, for example `192.168.50.0/24`.
 2. Enter the current admin password, save, and allow Ringmeow to restart.
-3. Enter the server, port, username and SIP password on each phone (see section 6). Ringmeow learns each phone's address when it logs in, so you never need to find it, and a phone keeps working if your router gives it a new address.
+3. Enter the server, port, username and SIP password on each phone (see section 6). Ringmeow learns each phone's IP address when it logs in, so you never need to find it, and a phone keeps working if your router gives it a new IP address.
 
 Phones still need a valid SIP username and password, and devices outside your home network are refused. Give each phone its own SIP login under the linked account's **SIP settings**. Phones that share one login take turns as that line's phone.
 
-**Only these addresses** (stricter). Use this for a PBX or FRITZ!Box with a fixed address, a VPN, or a network shared with people you do not trust:
+**Only these IP addresses** (stricter). Use this for a PBX or FRITZ!Box with a fixed IP address, a VPN, or a network shared with people you do not trust:
 
 1. Find the IP address of your home phone, PBX, or softphone. On a Yealink phone, its IP address is shown in the phone's status screen. Reserve it in your router so it stays the same.
-2. Select **Only these addresses** and enter the IP address of your primary SIP device.
+2. Select **Only these IP addresses** and enter the IP address of your primary SIP device.
 3. If you have more devices, enter the other IP addresses under **Additional SIP device IPs**, separating them with commas. For example, `192.168.50.21, 192.168.50.22`.
 4. Enter the current admin password, save, and allow Ringmeow to restart.
 
 For a VPN connection, enter the source IP address Ringmeow sees for the SIP device. The local Wi-Fi IP may differ. If your browser and softphone run on the same device using the same route, the Dashboard shows the browser's connection address as a hint.
 
-**Add a phone without its IP address.** With **Only these addresses**, select **Add a phone**, then enter the details from **Phone settings** on the new phone within 10 minutes. Ringmeow accepts a login from anywhere on your home network during those 10 minutes, saves the first phone that logs in with a correct password, and closes again. The Dashboard shows the phone it found. Select **Stop waiting** to close early. With **Any phone on my home network** there is nothing to add, so the button is not shown.
+**Add a phone without its IP address.** With **Only these IP addresses**, select **Add a phone**, then enter the details from **Phone settings** on the new phone within 10 minutes. Ringmeow accepts a login from anywhere on your home network during those 10 minutes, saves the first phone that logs in with a correct password, and closes again. The Dashboard shows the phone it found. Select **Stop waiting** to close early. With **Any phone on my home network** there is nothing to add, so the button is not shown.
 
-Ringmeow displays its SIP server address and port in the registration card. This is the address your SIP phone connects to.
+Ringmeow displays its SIP server IP address and port in the registration card. This is the IP address your SIP phone connects to.
 
 To tell your devices apart, select **✎ Rename** under a phone in **Phones → Your phones**, enter a name such as `Kitchen phone`, and save. Names are private Dashboard labels, are saved in encrypted backups, and do not change which devices are approved.
 
@@ -105,8 +105,8 @@ A linked WhatsApp account can be given a friendly name with **✎ Rename** under
 
 Choose one of these options.
 
-- **Shared line** — disabled by default on fresh installations. Enable it under **Phones** before registering a shared phone. Then under **Passwords → SIP credentials**, set a SIP username and password. The shared line uses the primary SIP device address from step 3.
-- **Dedicated line** — under the linked WhatsApp account, open **SIP settings**. Choose the SIP device address, enter a unique SIP username and password, and save the dedicated credentials using your admin password.
+- **Shared line** — disabled by default on fresh installations. Enable it under **Phones** before registering a shared phone. Then under **Passwords → SIP credentials**, set a SIP username and password. The shared line uses the primary SIP device IP address from step 3.
+- **Dedicated line** — under the linked WhatsApp account, open **SIP settings**. Choose the SIP device IP address, enter a unique SIP username and password, and save the dedicated credentials using your admin password.
 
 Use the matching SIP credentials on your phone. Dedicated SIP credentials allow each linked WhatsApp account to have its own registration and route.
 
@@ -114,7 +114,7 @@ The **Phones** page also lets you disable the shared SIP extension. Dedicated SI
 
 ## 6. Configure a desk phone or softphone
 
-New Debian installations use standard SIP over UDP and RTP by default. For a first test, use the following settings. Replace the example values with the server address, port, and credentials shown in your own Dashboard.
+New Debian installations use standard SIP over UDP and RTP by default. For a first test, use the following settings. Replace the example values with the server IP address, port, and credentials shown in your own Dashboard.
 
 | SIP phone setting | Example or value |
 | --- | --- |
@@ -132,7 +132,7 @@ New Debian installations use standard SIP over UDP and RTP by default. For a fir
 
 ### FRITZ!Box (with DECT, analogue or IP handsets)
 
-Use the FRITZ!Box's own LAN IP as the SIP device address in Ringmeow. FRITZ!Box registers as the SIP client and routes calls to its assigned handsets.
+Use the FRITZ!Box's own LAN IP as the SIP device IP address in Ringmeow. FRITZ!Box registers as the SIP client and routes calls to its assigned handsets.
 
 1. Open the FRITZ!Box web interface, then **Telephony → Telephone Numbers** (sometimes called **Own Numbers**).
 2. Select **New Telephone Number**, then choose **Other provider**.
@@ -157,11 +157,11 @@ Use the same settings table for any manually configurable SIP endpoint. Menu nam
 | Snom desk phones | Configure an SIP identity with the account, registrar, authentication user and password. Enable PCMA or PCMU. [Snom user guide](https://service.snom.com/download/attachments/234332150/UM_D812_en_Rev-1.pdf?api=v2) |
 | Cisco / Poly / other SIP desk phones | Use a line or service-provider account with a matching registrar and authentication name. Use SIP-capable firmware that allows third-party registration. |
 | Asterisk / FreePBX and other SIP PBXs | Configure an authenticated SIP trunk with outbound registration to Ringmeow. Approve the PBX IP and route incoming calls to a test extension or ring group. Configure an explicit outgoing route to the Ringmeow trunk. [Asterisk SIP registration guide](https://docs.asterisk.org/Configuration/Channel-Drivers/SIP/Configuring-res_pjsip/Configuring-Outbound-Registrations/) |
-| Linphone / MicroSIP / other softphones | Add an existing SIP account with the registrar address, port, username and password. Match transport and G.711 codecs. |
+| Linphone / MicroSIP / other softphones | Add an existing SIP account with the registrar IP address, port, username and password. Match transport and G.711 codecs. |
 
 ### Zoiper and other softphones
 
-Add a SIP account with the same credentials. If automatic configuration fails, enter the server address with the configured port manually, select UDP transport, and enable PCMA and PCMU in the account's advanced audio settings. Check that the microphone and speaker are selected and working.
+Add a SIP account with the same credentials. If automatic configuration fails, enter the server IP address with the configured port manually, select UDP transport, and enable PCMA and PCMU in the account's advanced audio settings. Check that the microphone and speaker are selected and working.
 
 For TLS, first select TLS in the Ringmeow Dashboard under **Connection and ports**, configure the SIP device for TLS and SRTP, and configure trust for the SIP server certificate. TLS uses SHA-256 Digest, while Debian UDP uses MD5 Digest by default for legacy SIP device compatibility.
 
@@ -195,7 +195,7 @@ Under **Software updates**, select **Check for updates**, then **Install update*
 | Waiting for registration | Confirm the SIP credentials, server port, transport, and approved SIP device IP. |
 | VPN registration fails | Use the source IP Ringmeow receives through the VPN. |
 | SIP 484 | Use a complete number in the selected dialling country or a valid international number. |
-| SIP 488 | Confirm PCMA or PCMU, matching RTP/SRTP security settings, and the device's reachable media address. |
+| SIP 488 | Confirm PCMA or PCMU, matching RTP/SRTP security settings, and the device's reachable media IP address. |
 | Call rings but audio fails | Press **Ring my phones** and answer: if you hear the tone, sound from Ringmeow reaches the phone. Check the microphone, speaker, codec selection, VPN route and RTP firewall rules. |
 | A call did not ring | Look at **Recent calls** on the overview. It shows whether the call was blocked, silenced by Do Not Disturb, arrived while no phone was online, or found the line busy. |
 | Red disconnect warning | Open **WhatsApp accounts**. If the link was removed on the phone, pair the number again. Otherwise check the internet connection; Ringmeow keeps reconnecting. |
@@ -242,7 +242,7 @@ Use your encrypted backup and its passphrase. On another installation, Ringmeow 
 
 ### Recovery and updates
 
-If a saved address disappears after a DHCP change, SIP pauses. Open the Dashboard on the new address and save the SIP network settings again.
+If a saved IP address disappears after a DHCP change, SIP pauses. Open the Dashboard on the new IP address and save the SIP network settings again.
 
 The updater verifies the exact rollback release before fetching a newer package. Failed online attempts back off for 15, 30 and 60 minutes. After four failures, start a new check or wait for the next scheduled check. Review the service journal for details.
 

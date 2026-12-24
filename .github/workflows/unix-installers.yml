@@ -1029,9 +1029,10 @@ jobs:
           ### The setup assistant adds the login message, not the package
 
           - Installing the Ringmeow package by itself no longer adds the **Welcome to Ringmeow** login message. The package is just the software; the setup assistant now adds the message when you install, upgrade or repair with it.
-          - The setup assistant (`bash <(curl -fsSL https://install.ringmeow.com)`) was updated on 20 December 2026, to version `2026.12.20.1`, to do this. If you deleted `/etc/update-motd.d/60-ringmeow` to turn the message off (before or after this update), it stays off. Uninstalling with the setup assistant removes it.
+          - The setup assistant (`bash <(curl -fsSL https://install.ringmeow.com)`) was updated on 24 December 2026, to version `2026.12.24.1`, to do this. It also checks its folders more carefully before it writes or removes anything as root. If you deleted `/etc/update-motd.d/60-ringmeow` to turn the message off (before or after this update), it stays off. Uninstalling with the setup assistant removes it.
           - If you already have the message, it is left exactly as it is, including any changes you made to it.
           - **VirusTotal:** each release again tries to send the package to VirusTotal automatically. In 1.0.17 the large-file upload address VirusTotal gave was refused by a safety check, so the package was sent by hand. Sending is best effort: if VirusTotal is busy, the report may appear later.
+          - **IP address:** the Dashboard, the setup assistant, the README and the setup guide now say **IP address** wherever they mean a computer's or phone's network address, instead of just "address". For example, the phone access choice is now **Only these IP addresses**.
           - Nothing else in Ringmeow or the Dashboard changes.
 
           ### Earlier in 1.0.17: More testing before every release

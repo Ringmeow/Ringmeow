@@ -74,7 +74,7 @@ func TestDashboardHomeNetworkAndAddAPhone(t *testing.T) {
 	signin := do(http.MethodPost, "/login", url.Values{"token": {token(page.Body.String())}, "password": {password}}, page.Result().Cookies())
 	cookies := append(page.Result().Cookies(), signin.Result().Cookies()...)
 	body := do(http.MethodGet, "/", nil, cookies).Body.String()
-	for _, want := range []string{"Any phone on my home network (192.168.1.0/24)", `value="exact" checked`, "Add a phone", "from any address on your home network (192.168.1.0/24)"} {
+	for _, want := range []string{"Any phone on my home network (192.168.1.0/24)", `value="exact" checked`, "Add a phone", "from any IP address on your home network (192.168.1.0/24)"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("Dashboard lacks %q", want)
 		}

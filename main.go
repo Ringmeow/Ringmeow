@@ -48,7 +48,7 @@ func secret(dir, name string) (string, error) {
 func localIP(raw string) (netip.Addr, error) {
 	addr, err := netip.ParseAddr(raw)
 	if err != nil || !addr.Is4() || !(addr.IsPrivate() || addr.IsLoopback()) {
-		return netip.Addr{}, errors.New("IPv4 loopback or private address required")
+		return netip.Addr{}, errors.New("IPv4 loopback or private IP address required")
 	}
 	return addr, nil
 }

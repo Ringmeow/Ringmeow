@@ -25,7 +25,7 @@ func selectSIPListeningAddress(device string, port int) (netip.Addr, error) {
 	}
 	socket, err := net.DialUDP("udp4", nil, net.UDPAddrFromAddrPort(netip.AddrPortFrom(peer, uint16(port))))
 	if err != nil {
-		return netip.Addr{}, errors.New("This PC has no usable network route to the SIP device address.")
+		return netip.Addr{}, errors.New("This PC has no usable network route to the SIP device IP address.")
 	}
 	defer socket.Close()
 	bind := socket.LocalAddr().(*net.UDPAddr).AddrPort().Addr().Unmap()
@@ -56,7 +56,7 @@ func (v *sipDevices) bindAddress(current netip.Addr) (netip.Addr, error) {
 	}
 	bind, err := localIP(v.Bind)
 	if err != nil {
-		return netip.Addr{}, errors.New("Enter a local private IPv4 or loopback listening address.")
+		return netip.Addr{}, errors.New("Enter a local private IPv4 or loopback listening IP address.")
 	}
 	if _, err := sipSubnet(bind); err != nil {
 		return netip.Addr{}, errors.New("Choose an IPv4 address assigned to this PC.")
@@ -74,13 +74,13 @@ func (v *sipDevices) resolve(bind netip.Addr) (netip.Addr, []netip.Addr, error) 
 		}
 		peer, err := localIP(v.Default)
 		if err != nil || peer.IsLoopback() || peer == bind {
-			return netip.Addr{}, nil, errors.New("Choose a SIP device address compatible with the server's listening address.")
+			return netip.Addr{}, nil, errors.New("Choose a SIP device IP address compatible with the server's listening IP address.")
 		}
 		return peer, nil, nil
 	}
 	peer, err := localIP(v.Default)
 	if err != nil || peer.IsLoopback() != bind.IsLoopback() || peer == bind && !bind.IsLoopback() {
-		return netip.Addr{}, nil, errors.New("Choose a SIP device address compatible with the server's listening address.")
+		return netip.Addr{}, nil, errors.New("Choose a SIP device IP address compatible with the server's listening IP address.")
 	}
 	extra, err := parseApprovedPeers(v.Additional, peer, bind)
 	return peer, extra, err
@@ -93,7 +93,7 @@ func (v *sipDevices) homeNetwork(bind netip.Addr) (netip.Prefix, error) {
 		return netip.Prefix{}, nil
 	}
 	if bind.IsLoopback() {
-		return netip.Prefix{}, errors.New("Choose a network address for SIP before allowing phones on your home network.")
+		return netip.Prefix{}, errors.New("Choose an IP address for SIP before allowing phones on your home network.")
 	}
 	network, err := sipSubnet(bind)
 	if err != nil {
@@ -133,7 +133,7 @@ func (p *adminPasswords) saveSIPDevices(ctx context.Context, connection dashboar
 		}
 		addr, _ := netip.ParseAddr(route.PeerIP)
 		if !approved.permitsPeer(addr) {
-			return errors.New("Reassign accounts that use a device before removing its address.")
+			return errors.New("Reassign accounts that use a device before removing its IP address.")
 		}
 	}
 	if bind != connection.address {

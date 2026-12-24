@@ -45,7 +45,7 @@ trap 'exit 143' TERM
 
 # The setup script's own version: shown in the menu, saved when setup
 # installs or repairs, and reported by health diagnostics.
-setup_version=2026.12.20.1
+setup_version=2026.12.24.1
 setup_record=/var/lib/ringmeow-setup/version
 
 # Reads an answer into the variable named $1. Express setup answers by itself
@@ -458,10 +458,10 @@ network_review() {
     nmcli -f NAME,DEVICE,TYPE connection show --active || :
   fi
   if [ -n "${SSH_CONNECTION:-}" ] || [ -n "${SSH_TTY:-}" ]; then
-    printf 'SSH session detected. Changing the address may disconnect you.\n'
+    printf 'SSH session detected. Changing the IP address may disconnect you.\n'
   fi
-  printf 'Recommended: reserve the current address in your router DHCP settings.\n'
-  printf 'For Proxmox LXC, configure the address in Proxmox.\n'
+  printf 'Recommended: reserve the current IP address in your router DHCP settings.\n'
+  printf 'For Proxmox LXC, configure the IP address in Proxmox.\n'
   printf 'No network settings have been changed.\n'
 }
 
@@ -2652,7 +2652,7 @@ except HTTPError as error:
     if message:
         reason = unescape(message.group(1)).strip()
         if "No LAN SIP device is configured" in reason:
-            reason = "The backup has no LAN SIP device address. Choose Restore again and enter your phone or PBX IP, or type local to keep SIP on this computer."
+            reason = "The backup has no LAN SIP device IP address. Choose Restore again and enter your phone or PBX IP, or type local to keep SIP on this computer."
         sys.exit(reason)
     sys.exit(f"Dashboard request failed (HTTP {error.code}).")
 except (ValueError, OSError, URLError, EOFError) as error:

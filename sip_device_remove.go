@@ -53,7 +53,7 @@ func (p *adminPasswords) forgetHomePhone(ctx context.Context, shared *registrar,
 }
 
 // devicesWithout returns the saved SIP devices without addr, for strict
-// mode ("Only these addresses"). Removing the main phone makes the next
+// mode ("Only these IP addresses"). Removing the main phone makes the next
 // phone in the list the main phone; the only phone cannot be removed.
 func devicesWithout(shared *registrar, bind netip.Addr, addr netip.Addr) (sipDevices, error) {
 	primary, extra := shared.devices()
@@ -66,7 +66,7 @@ func devicesWithout(shared *registrar, bind netip.Addr, addr netip.Addr) (sipDev
 	devices := sipDevices{Bind: bind.String(), Default: primary.String()}
 	switch {
 	case addr == primary && len(rest) == 0:
-		return sipDevices{}, errors.New("This is the only phone Ringmeow accepts. To replace it, enter a different address under Set up a SIP device, or choose Any phone on my home network.")
+		return sipDevices{}, errors.New("This is the only phone Ringmeow accepts. To replace it, enter a different IP address under Set up a SIP device, or choose Any phone on my home network.")
 	case addr == primary:
 		devices.Default, rest = rest[0], rest[1:]
 	case len(rest) == len(extra):

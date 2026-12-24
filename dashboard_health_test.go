@@ -31,7 +31,7 @@ func TestHealthItems(t *testing.T) {
 		got = append(got, fmt.Sprintf("%s|%s|%t", item.Text, item.Link, item.Static))
 	}
 	want := []string{
-		"Phones cannot connect: the saved network address 192.168.50.5 is unavailable.|#sip-setup|true",
+		"Phones cannot connect: the saved IP address 192.168.50.5 is unavailable.|#sip-setup|true",
 		"Your caller list needs attention, so calls are not being forwarded.|#callers|true",
 		"Home is disconnected from WhatsApp.|#pairing|false",
 		"192.168.50.20 is offline. Check the phone's settings.|#sip-setup|false",

@@ -49,13 +49,13 @@ function showAddPhone(state) {
   addPhone.querySelector("[data-add-phone-stop]").hidden = !state.Active;
 }
 
-// The address fields matter only for "Only these addresses".
+// The address fields matter only for "Only these IP addresses".
 const sipAccessForm = document.querySelector(".sip-access-form");
 function showSIPAccess() {
   const home = sipAccessForm.querySelector('input[name="sip-access"][value="home"]').checked;
   for (const field of sipAccessForm.querySelectorAll("[data-sip-exact]")) field.hidden = home;
   for (const field of sipAccessForm.querySelectorAll("[data-sip-home]")) field.hidden = !home;
-  // Add a phone saves an address, so it belongs to "Only these addresses".
+  // Add a phone saves an address, so it belongs to "Only these IP addresses".
   if (addPhone) addPhone.hidden = home;
 }
 if (sipAccessForm) {
@@ -464,7 +464,7 @@ function showSIPGuide(active) {
 const guideKey = "Ringmeow.guide";
 const steps = [
   ["security", "Protect your sign-in", "Use an authenticator app for two-step verification (MFA). Save your recovery codes, then sign in again to continue."],
-  ["connection", "Check your network", "Reserve the server address in your router. Review the ports below and save any changes before continuing. If the address changes, reopen the guide from the Dashboard."],
+  ["connection", "Check your network", "Reserve the server IP address in your router. Review the ports below and save any changes before continuing. If the IP address changes, reopen the guide from the Dashboard."],
   ["outgoing", "Choose a dialling country", "Select your country and save below to dial national numbers, such as 07… for UK mobiles. If you skip this without selecting a country, use international numbers starting with + or 00. You can change this later in Outgoing calls."],
   ["sip-setup", "Connect a SIP device", "Follow the steps below to register a phone. Choose Skip for now to set it up later."],
   ["pairing", "Link WhatsApp", "Choose Pair WhatsApp, then scan the QR code from Linked devices on your phone. You can cancel pairing or leave this for later."],
