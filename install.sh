@@ -539,6 +539,11 @@ net_in_use() {
 # Applies ipv4.method $1, ipv4.addresses $2, ipv4.gateway $3 and ipv4.dns $4
 # to the connection $net_uuid, with the automatic undo set up first.
 net_apply() {
+  # Never replace an undo that is still waiting, running or not known.
+  case "$(net_undo_status)" in
+    none|restored) ;;
+    *) printf 'A network change from before is not finished, so nothing was changed.\n' >&2; return 1 ;;
+  esac
   old_addresses=$(nmcli -g ipv4.addresses connection show "$net_uuid" 2>/dev/null) || return 1
   old_gateway=$(nmcli -g ipv4.gateway connection show "$net_uuid" 2>/dev/null) || return 1
   old_dns=$(nmcli -g ipv4.dns connection show "$net_uuid" 2>/dev/null) || return 1
@@ -572,20 +577,27 @@ net_unit() {
 }
 
 # Where the automatic undo is: pending (its timer has not gone off and it has
-# not started), started (it has run or is running: the old settings are back
-# or coming back), none (nothing waiting), or unknown (can't be read). A timer
-# that has gone off can still read "active" (SubState running or elapsed), so
-# the timer's SubState and the service's own state are what tell.
+# not started), restored (it worked: the old settings are back), restoring
+# (running now), failed (it ran but could not put them back), none (nothing
+# waiting), or unknown (can't be read). A timer that has gone off can still
+# read "active" (SubState running or elapsed), so the timer's SubState and
+# the service's own state are what tell.
 net_undo_status() {
   if ! timer=$(net_unit "$net_undo_unit.timer" SubState) || ! service=$(net_unit "$net_undo_unit.service" ActiveState); then
     echo unknown
-  elif [ "$service" != inactive ]; then
-    echo started
-  elif [ "$timer" = waiting ]; then
-    echo pending
-  else
-    echo none
+    return
   fi
+  case "$service" in
+    active) echo restored ;;
+    failed) echo failed ;;
+    inactive) if [ "$timer" = waiting ]; then echo pending; else echo none; fi ;;
+    *) echo restoring ;;
+  esac
+}
+
+net_failed_undo_advice() {
+  printf 'The automatic undo could not put the old network settings back, so the network may be\n' >&2
+  printf 'part changed. If it does not work, restart the computer from its own screen and keyboard.\n' >&2
 }
 
 net_undo_pending() {
@@ -664,8 +676,16 @@ net_switch_back() {
 net_keep() {
   case "$(net_undo_status)" in
     pending) ;;
-    started)
+    restored)
       printf 'Too late: the old network settings have already come back.\n'
+      return 1
+      ;;
+    restoring)
+      printf 'The automatic undo is putting the old network settings back right now.\n'
+      return 1
+      ;;
+    failed)
+      net_failed_undo_advice
       return 1
       ;;
     unknown)
@@ -692,8 +712,16 @@ net_keep() {
   # its timer was stopped.
   case "$(net_undo_status)" in
     none) printf 'Kept. The new network settings stay.\n' ;;
-    started)
+    restored)
       printf 'Too late: the automatic undo has just put the old network settings back.\n'
+      return 1
+      ;;
+    restoring)
+      printf 'Too late: the automatic undo is putting the old network settings back right now.\n'
+      return 1
+      ;;
+    failed)
+      net_failed_undo_advice
       return 1
       ;;
     *)
@@ -747,12 +775,37 @@ network_review() {
 }
 
 net_menu() {
-  if net_undo_pending; then
-    printf '\nYou changed the network settings. They switch back by themselves in about 2 minutes unless you keep them.\n'
-    printf 'Keep the new settings? [y/N] '
-    IFS= read -r keep || keep=
-    if net_is_yes "$keep"; then net_keep yes; else net_keep no; fi
-  fi
+  case "$(net_undo_status)" in
+    pending)
+      printf '\nYou changed the network settings. They switch back by themselves in about 2 minutes unless you keep them.\n'
+      printf 'Keep the new settings? [y/N] '
+      IFS= read -r keep || keep=
+      if net_is_yes "$keep"; then net_keep yes; else net_keep no; fi
+      ;;
+    failed)
+      printf '\n'
+      net_failed_undo_advice
+      printf 'Try again now to put the old network settings back? [Y/n] '
+      IFS= read -r again || again=n
+      if [ -z "$again" ] || net_is_yes "$again"; then
+        net_switch_back || :
+      else
+        # Your choice: the settings stay as they are now, and changes can be
+        # made here again.
+        run_as_root systemctl stop "$net_undo_unit.timer" "$net_undo_unit.service" >/dev/null 2>&1 || :
+        run_as_root systemctl reset-failed "$net_undo_unit.service" >/dev/null 2>&1 || :
+        printf 'The network settings stay as they are now.\n'
+      fi
+      ;;
+  esac
+  # New changes only once nothing from before is waiting, running or unknown.
+  case "$(net_undo_status)" in
+    none|restored) net_blocked= ;;
+    pending) net_blocked='The change from before is still waiting to be kept or switched back.' ;;
+    restoring) net_blocked='The automatic undo is putting the old network settings back right now.' ;;
+    failed) net_blocked='The automatic undo could not put the old network settings back.' ;;
+    *) net_blocked='Could not check the network change from before.' ;;
+  esac
   net_details
   if [ -z "$net_ip" ]; then
     printf 'This computer has no IPv4 address on a network right now.\n'
@@ -769,6 +822,11 @@ net_menu() {
   printf 'Router:      %s\n' "${net_gateway:-not found}"
   [ -z "$net_dns" ] || printf 'DNS servers: %s\n' "$net_dns"
   if url=$(net_dashboard_url "$net_ip"); then printf 'Dashboard:   %s\n' "$url"; fi
+  if [ -n "$net_blocked" ]; then
+    printf '\n%s\nNo new change can be made until it has finished. Try again in a few minutes.\n' "$net_blocked"
+    printf 'No network settings have been changed.\n'
+    return 0
+  fi
   if [ -z "$net_uuid" ] || [ -z "$net_gateway" ] || { [ "$net_method" != auto ] && [ "$net_method" != manual ]; } || [ ! -t 0 ]; then
     printf '\nRecommended: reserve this IP address in your router (DHCP reservation), so it never changes.\n'
     printf 'This computer'"'"'s IP address can only be changed here on systems that use NetworkManager.\n'

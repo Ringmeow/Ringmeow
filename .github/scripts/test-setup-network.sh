@@ -36,6 +36,7 @@ EOF
 # undo fails; change-stop-fails = stopping the change timer fails;
 # undo-ran = the undo service has run (timer then shows running);
 # undo-fires-on-stop = the undo goes off just as its timer is stopped;
+# undo-service = the undo service's ActiveState, when set (e.g. failed);
 # show-fails-UNIT = reading UNIT's state fails.
 cat > "$work/bin/systemctl" <<'EOF'
 #!/bin/sh
@@ -47,7 +48,8 @@ case "$*" in
   "is-active --quiet NetworkManager") [ ! -e "$STATE/nonm" ] ;;
   "show -p SubState --value ringmeow-network-undo.timer")
     if [ -e "$STATE/undo-ran" ]; then echo running; elif [ -e "$STATE/undo" ]; then echo waiting; else echo dead; fi ;;
-  "show -p ActiveState --value ringmeow-network-undo.service") [ -e "$STATE/undo-ran" ] && echo active || echo inactive ;;
+  "show -p ActiveState --value ringmeow-network-undo.service")
+    if [ -e "$STATE/undo-service" ]; then cat "$STATE/undo-service"; elif [ -e "$STATE/undo-ran" ]; then echo active; else echo inactive; fi ;;
   "show -p SubState --value ringmeow-network-change.timer") [ -e "$STATE/change-waiting" ] && echo waiting || echo running ;;
   "show -p ActiveState --value ringmeow-network-change.service") cat "$STATE/change-state" 2>/dev/null || echo active ;;
   "stop ringmeow-network-undo.timer") [ ! -e "$STATE/undo-fires-on-stop" ] || touch "$STATE/undo-ran"; rm -f "$STATE/undo" ;;
@@ -268,6 +270,49 @@ if sh -c ". $work/section.sh; net_keep yes" > "$work/out" 2>&1; then fail 'kept 
 has 'Could not check the automatic undo'
 notlogged 'stop ringmeow-network-undo.timer'
 rm -f "$STATE/undo" "$STATE/show-fails-ringmeow-network-undo.timer" "$STATE/change-state"
+
+# An undo that is waiting but can't be read: the menu offers no change and
+# never stops or replaces it.
+touch "$STATE/undo" "$STATE/show-fails-ringmeow-network-undo.timer"
+run auto '1\ny\nyes\n'
+has 'Could not check the network change from before.'
+has 'No network settings have been changed.'
+notlogged 'stop ringmeow-network-undo.timer'
+notlogged 'systemd-run'
+! grep -qF '1) Make this IP address static' "$work/out" || fail 'offered a change with the undo unreadable'
+# net_apply itself refuses too, before stopping anything.
+: > "$LOG"
+if sh -c ". $work/section.sh; net_uuid=uuid-1 net_method=auto; net_apply manual 192.168.1.50/24 192.168.1.1 ''" > "$work/out" 2>&1; then fail 'net_apply replaced an unreadable undo'; fi
+has 'A network change from before is not finished'
+notlogged 'systemctl stop'
+rm -f "$STATE/show-fails-ringmeow-network-undo.timer"
+: > "$LOG"
+if sh -c ". $work/section.sh; net_uuid=uuid-1 net_method=auto; net_apply manual 192.168.1.50/24 192.168.1.1 ''" > "$work/out" 2>&1; then fail 'net_apply replaced a pending undo'; fi
+notlogged 'systemctl stop'
+rm -f "$STATE/undo"
+
+# A failed undo is never reported as having put the old settings back.
+echo failed > "$STATE/undo-service"; touch "$STATE/undo"; : > "$LOG"
+if sh -c ". $work/section.sh; net_keep yes" > "$work/out" 2>&1; then fail 'kept with a failed undo'; fi
+has 'could not put the old network settings back'
+! grep -qF 'have already come back' "$work/out" || fail 'said the old settings came back after a failed undo'
+# Undo still running: says so, and blocks new changes.
+echo activating > "$STATE/undo-service"; : > "$LOG"
+if sh -c ". $work/section.sh; net_keep yes" > "$work/out" 2>&1; then fail 'kept while the undo runs'; fi
+has 'putting the old network settings back right now'
+run auto '1\ny\nyes\n'
+has 'No new change can be made until it has finished.'
+notlogged 'systemd-run'
+# The menu offers to try a failed undo again, or to leave things as they are.
+echo failed > "$STATE/undo-service"
+run auto '\n'
+has 'Try again now to put the old network settings back?'
+logged 'systemctl start ringmeow-network-undo.service'
+run auto 'n\n'
+has 'The network settings stay as they are now.'
+logged 'systemctl reset-failed ringmeow-network-undo.service'
+notlogged 'start ringmeow-network-undo.service'
+rm -f "$STATE/undo-service" "$STATE/undo" "$STATE/undo-ran"
 
 # One session at a time.
 if command -v flock >/dev/null 2>&1; then
