@@ -547,7 +547,7 @@
         <input type="hidden" name="token" value="{{.FormToken}}"><input type="hidden" name="restart-confirmed" value="">
         <fieldset class="sip-access">
           <legend>Which phones may connect?</legend>
-          <label class="inline-choice"><input type="radio" name="sip-access" value="home"{{if or .SIPHomeMode .SIPLocalOnly}} checked{{end}}> <span><strong>Any phone on my home network{{if .SIPHomeNetwork}} ({{.SIPHomeNetwork}}){{end}}</strong> · recommended<br><span class="detail">Phones still need a SIP username and password. Keeps working when your router gives a phone a new address.</span></span></label>
+          <label class="inline-choice"><input type="radio" name="sip-access" value="home"{{if or .SIPHomeMode .SIPLocalOnly}} checked{{end}}> <span><strong>Any phone on my home network{{if .SIPHomeNetwork}} ({{.SIPHomeNetwork}}){{end}}</strong> · recommended<br><span class="detail">Phones still need a SIP username and password. Keeps working when your router gives a phone a new IP address.</span></span></label>
           <label class="inline-choice"><input type="radio" name="sip-access" value="exact"{{if not (or .SIPHomeMode .SIPLocalOnly)}} checked{{end}}> <span><strong>Only these IP addresses</strong> · stricter<br><span class="detail">For a PBX or phones with fixed IP addresses, or if people you do not trust share your network.</span></span></label>
         </fieldset>
         <div class="fields">

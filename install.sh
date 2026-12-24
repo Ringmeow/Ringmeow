@@ -1583,6 +1583,8 @@ remove_login_message() {
 # After a menu change (updates, firewall, security), note the new state.
 nightly_record() {
   run_as_root test -f "$nightly_lib/nightly-check" || return 0
+  # Only from, and into, folders that pass the safety check.
+  safe_root_dir "$nightly_lib" && safe_root_dir "$nightly_dir" || return 0
   run_as_root sh "$nightly_lib/nightly-check" record || :
 }
 
@@ -1595,8 +1597,9 @@ remove_nightly_check() {
     unit=$1
     if [ -f "/etc/systemd/system/$unit.timer" ] || [ -f "/etc/systemd/system/$unit.service" ]; then
       systemctl disable --now "$unit.timer" >/dev/null 2>&1 || :
-      rm -f "/etc/systemd/system/$unit.timer" "/etc/systemd/system/$unit.service"
+      rm -f "/etc/systemd/system/$unit.timer" "/etc/systemd/system/$unit.service" || failed=1
       systemctl daemon-reload 2>/dev/null || :
+      [ -z "${failed:-}" ] || { echo "Could not remove the nightly check timer." >&2; exit 1; }
     fi
   ' sh "$nightly_unit" || status=1
   for d in "$nightly_lib" "$nightly_dir"; do
@@ -2871,7 +2874,7 @@ case "${1:-}" in
         printf 'Could not fully remove the Ringmeow login message (%s).\n' "$login_hook" >&2
       fi
     fi
-    if run_as_root test -e "$nightly_dir" || run_as_root test -e "$nightly_lib" || run_as_root test -e "/etc/systemd/system/$nightly_unit.timer"; then
+    if run_as_root sh -c 'for f do [ -e "$f" ] || [ -L "$f" ] && exit 0; done; exit 1' sh "$nightly_dir" "$nightly_lib" "/etc/systemd/system/$nightly_unit.timer" "/etc/systemd/system/$nightly_unit.service"; then
       if remove_nightly_check; then
         printf 'The nightly check was removed.\n'
       else
