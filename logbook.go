@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"io"
 	"regexp"
 	"strings"
@@ -59,6 +60,9 @@ func newLogBook(out io.Writer) *logBook {
 // kept: user information, the path, the query and the fragment can all hold
 // a secret, such as a password or a webhook ID.
 var logURL = regexp.MustCompile(`(?i)\b(https?)://(?:[^/?#\s"'<>]*@)?([^/?#@\s"'<>]+)[^\s"'<>]*`)
+
+// errLogNotSaved means the log has no database to be saved in yet.
+var errLogNotSaved = errors.New("the log could not be saved")
 
 // logSecretNames are names whose value is likely a secret.
 const logSecretNames = `(token|password|passwd|secret|api[_-]?key|key|auth|code)`
@@ -197,8 +201,15 @@ func (b *logBook) flush(ctx context.Context) error {
 	entries := append([]logEntry(nil), b.entries...)
 	b.dirty = false
 	b.mu.Unlock()
-	if db == nil || !dirty {
+	if !dirty {
 		return nil
+	}
+	if db == nil {
+		// Kept dirty, so it is saved once the database is attached.
+		b.mu.Lock()
+		b.dirty = true
+		b.mu.Unlock()
+		return errLogNotSaved
 	}
 	blob, err := json.Marshal(entries)
 	if err == nil {
@@ -259,8 +270,12 @@ func logRows(entries []logEntry, zone *time.Location, now time.Time) []logRow {
 	return rows
 }
 
-// dropLogFromBackup removes the log from a backup copy of the database.
+// dropLogFromBackup removes the log from a backup copy of the database, then
+// compacts the copy so the log's old pages are not left in the file.
 func dropLogFromBackup(ctx context.Context, db *sql.DB) error {
-	_, err := db.ExecContext(ctx, `DROP TABLE IF EXISTS `+logTable)
+	if _, err := db.ExecContext(ctx, `DROP TABLE IF EXISTS `+logTable); err != nil {
+		return err
+	}
+	_, err := db.ExecContext(ctx, `VACUUM`)
 	return err
 }

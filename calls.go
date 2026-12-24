@@ -99,11 +99,14 @@ func (p *adminPasswords) noteCall(ctx context.Context, entry callLogEntry) error
 		// change saved afterwards cannot apply to this call.
 		saved = webhookSettings{URLs: append([]string(nil), p.values.Webhook.URLs...), Generation: p.webhookGeneration}
 	})
-	// The call happened even if it could not be saved: tell the webhook anyway.
+	// Only calls that are in Call history go to the webhook.
+	if err != nil {
+		return err
+	}
 	if p.onCall != nil {
 		p.onCall(entry, saved)
 	}
-	return err
+	return nil
 }
 
 func (p *adminPasswords) clearCalls(ctx context.Context) error {

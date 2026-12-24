@@ -365,6 +365,13 @@ func (s *webhookSender) deliver(ctx context.Context, raw string, job webhookJob)
 
 // saveWebhook stores new webhook addresses after checking the admin password.
 func (p *adminPasswords) saveWebhook(ctx context.Context, text, admin string) error {
+	// Check the password before looking up any address.
+	p.mu.RLock()
+	ok := p.values.matchesAdmin(admin)
+	p.mu.RUnlock()
+	if !ok {
+		return errors.New("The current admin password is incorrect.")
+	}
 	urls, err := parseWebhookURLs(ctx, text)
 	if err != nil {
 		return err

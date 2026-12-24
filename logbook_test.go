@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -108,8 +109,16 @@ func TestLogBookSurvivesRestartsButNotBackups(t *testing.T) {
 		t.Fatalf("cleared log came back: %v %v", third.list(), err)
 	}
 	third.detach()
+	// Give the log some pages, so dropping it frees them.
+	if _, err := db.ExecContext(t.Context(), `INSERT INTO `+logTable+` (id, value) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET value = excluded.value`, bytes.Repeat([]byte("old log "), 4096)); err != nil {
+		t.Fatal(err)
+	}
 	if err := dropLogFromBackup(t.Context(), db); err != nil {
 		t.Fatal(err)
+	}
+	var free int
+	if err := db.QueryRowContext(t.Context(), "PRAGMA freelist_count").Scan(&free); err != nil || free != 0 {
+		t.Fatalf("the backup copy kept %d free pages with old log content (%v)", free, err)
 	}
 	var tables int
 	if err := db.QueryRowContext(t.Context(), "SELECT count(*) FROM sqlite_master WHERE name = ?", logTable).Scan(&tables); err != nil || tables != 0 {
@@ -208,4 +217,15 @@ func TestLogSavesNeverOverwriteANewerCopy(t *testing.T) {
 	}
 	b.flushing.Unlock()
 	<-cleared
+}
+
+// Clearing a log that has no database yet must not report success.
+func TestLogClearWithoutDatabaseSaysNotSaved(t *testing.T) {
+	b := newLogBook(&bytes.Buffer{})
+	if _, err := b.Write([]byte("a message\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.clear(t.Context()); !errors.Is(err, errLogNotSaved) {
+		t.Fatalf("clear without a database = %v, want errLogNotSaved", err)
+	}
 }

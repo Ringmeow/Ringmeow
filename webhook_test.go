@@ -221,6 +221,11 @@ func TestSavedCallsGoToTheWebhookAndSettingsPersist(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The password is checked before any address, so a wrong password is
+	// reported even for an address that would be refused (or looked up).
+	if err := p.saveWebhook(t.Context(), "http://8.8.8.8/hook", "wrong admin password"); err == nil || !strings.Contains(err.Error(), "password") {
+		t.Fatalf("wrong password with a bad address = %v", err)
+	}
 	if p.saveWebhook(t.Context(), "http://192.168.1.20:8123/api/webhook/x", "wrong admin password") == nil {
 		t.Fatal("webhook saved without the admin password")
 	}
@@ -255,6 +260,18 @@ func TestSavedCallsGoToTheWebhookAndSettingsPersist(t *testing.T) {
 	}
 	if restored.webhookState().Generation == before {
 		t.Fatal("turning the webhook off must cancel waiting calls")
+	}
+	// A call that could not be saved to Call history is not sent either.
+	if err := restored.saveWebhook(t.Context(), "http://192.168.1.20:8123/api/webhook/x", admin); err != nil {
+		t.Fatal(err)
+	}
+	seen = nil
+	db.Close()
+	if restored.noteCall(t.Context(), callLogEntry{At: time.Now(), Account: "441", Caller: "Unsaved", Outcome: callAnswered}) == nil {
+		t.Fatal("saving the call should have failed with the database closed")
+	}
+	if len(seen) != 0 {
+		t.Fatalf("an unsaved call went to the webhook: %v", seen)
 	}
 }
 
