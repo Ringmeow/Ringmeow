@@ -565,31 +565,53 @@ net_apply() {
   fi
 }
 
+# The systemd property $2 of unit $1. Fails when it can't be read, so an
+# unknown state is never mistaken for a known one.
+net_unit() {
+  value=$(systemctl show -p "$2" --value "$1" 2>/dev/null) && [ -n "$value" ] && printf '%s\n' "$value"
+}
+
+# Where the automatic undo is: pending (its timer has not gone off and it has
+# not started), started (it has run or is running: the old settings are back
+# or coming back), none (nothing waiting), or unknown (can't be read). A timer
+# that has gone off can still read "active" (SubState running or elapsed), so
+# the timer's SubState and the service's own state are what tell.
+net_undo_status() {
+  if ! timer=$(net_unit "$net_undo_unit.timer" SubState) || ! service=$(net_unit "$net_undo_unit.service" ActiveState); then
+    echo unknown
+  elif [ "$service" != inactive ]; then
+    echo started
+  elif [ "$timer" = waiting ]; then
+    echo pending
+  else
+    echo none
+  fi
+}
+
 net_undo_pending() {
-  systemctl is-active --quiet "$net_undo_unit.timer" 2>/dev/null
+  [ "$(net_undo_status)" = pending ]
 }
 
 net_change_state() {
-  systemctl show -p ActiveState --value "$net_change_unit.service" 2>/dev/null || :
+  net_unit "$net_change_unit.service" ActiveState
 }
 
 # Whether the change is still waiting to start: its timer has not gone off.
-# (A timer that has gone off can still read "active", with SubState running
-# or elapsed, so its SubState is what tells.)
 net_change_waiting() {
-  [ "$(systemctl show -p SubState --value "$net_change_unit.timer" 2>/dev/null || :)" = waiting ]
+  [ "$(net_unit "$net_change_unit.timer" SubState)" = waiting ]
 }
 
-# How the change went: worked, failed, or waiting (not finished within about a
-# minute). The service's own state decides; waits while it is still to start
-# or still running.
+# How the change went: worked, failed, or waiting (not finished, or not
+# readable, within about a minute). The service's own state decides; waits
+# while it is still to start or still running.
 net_change_result() {
   tries=0
   while :; do
-    case "$(net_change_state)" in
+    state=$(net_change_state) || state=unknown
+    case "$state" in
       active) echo worked; return 0 ;;
       failed) echo failed; return 0 ;;
-      activating|reloading) ;;
+      activating|reloading|unknown) ;;
       *) net_change_waiting || { echo failed; return 0; } ;;
     esac
     [ "$tries" -lt 60 ] || { echo waiting; return 0; }
@@ -598,27 +620,36 @@ net_change_result() {
   done
 }
 
-# Switches back now: first cancels a change that has not started yet and
-# waits for one that is running, so it can't take effect after the undo.
-# If the undo fails, its timer is left to try again by itself.
+# Switches back now. It goes on only once it is certain the change can no
+# longer start and is not running, so the change can never take effect after
+# the undo; whenever that is uncertain, or the undo fails, the automatic undo
+# is left armed to put the old settings back by itself.
 net_switch_back() {
   run_as_root systemctl stop "$net_change_unit.timer" >/dev/null 2>&1 || :
-  # Only go on once the change can no longer start; otherwise leave the
-  # automatic undo armed, so it still puts the old settings back last.
-  if net_change_waiting; then
+  if ! timer=$(net_unit "$net_change_unit.timer" SubState) || [ "$timer" = waiting ]; then
     printf 'Could not cancel the change that is about to be made. The automatic undo stays on\n' >&2
     printf 'and puts the old network settings back by itself in about 2 minutes.\n' >&2
     return 1
   fi
   tries=0
-  while [ "$(net_change_state)" = activating ] && [ "$tries" -lt 60 ]; do
+  while :; do
+    state=$(net_change_state) || state=unknown
+    case "$state" in activating|reloading|unknown) ;; *) break ;; esac
+    [ "$tries" -lt 60 ] || break
     tries=$((tries + 1))
     sleep 1
   done
-  if [ "$(net_change_state)" = activating ]; then
-    printf 'The change is still being made. The old network settings come back by themselves in about 2 minutes.\n' >&2
-    return 1
-  fi
+  case "$state" in
+    activating|reloading)
+      printf 'The change is still being made. The old network settings come back by themselves in about 2 minutes.\n' >&2
+      return 1
+      ;;
+    unknown)
+      printf 'Could not check the change. The automatic undo stays on and puts the old network settings back\n' >&2
+      printf 'by itself in about 2 minutes.\n' >&2
+      return 1
+      ;;
+  esac
   if ! run_as_root systemctl start "$net_undo_unit.service"; then
     printf 'Could not switch back just now. The automatic undo tries again by itself in about 2 minutes.\n' >&2
     printf 'If the network still does not work after that, restart the computer from its own screen and keyboard.\n' >&2
@@ -628,13 +659,25 @@ net_switch_back() {
   printf 'Switched back to the old network settings.\n'
 }
 
-# Keeps the new settings ($1 = yes), only once the change has worked, or
-# switches back now.
+# Keeps the new settings ($1 = yes), only once the change has worked and
+# while the automatic undo has still not started, or switches back now.
 net_keep() {
-  if ! net_undo_pending; then
-    printf 'Too late: the old network settings have already come back.\n'
-    return 1
-  fi
+  case "$(net_undo_status)" in
+    pending) ;;
+    started)
+      printf 'Too late: the old network settings have already come back.\n'
+      return 1
+      ;;
+    unknown)
+      printf 'Could not check the automatic undo, so nothing was changed now.\n' >&2
+      printf 'If a change is waiting, it switches back by itself in about 2 minutes.\n' >&2
+      return 1
+      ;;
+    *)
+      printf 'There is no network change waiting to be kept or switched back.\n'
+      return 1
+      ;;
+  esac
   if [ "$1" != yes ]; then
     net_switch_back
     return
@@ -645,11 +688,19 @@ net_keep() {
     return 1
   fi
   run_as_root systemctl stop "$net_undo_unit.timer" >/dev/null 2>&1 || :
-  if net_undo_pending; then
-    printf 'Could not keep the new settings; they switch back by themselves shortly.\n' >&2
-    return 1
-  fi
-  printf 'Kept. The new network settings stay.\n'
+  # The undo may have gone off while waiting for the change or just before
+  # its timer was stopped.
+  case "$(net_undo_status)" in
+    none) printf 'Kept. The new network settings stay.\n' ;;
+    started)
+      printf 'Too late: the automatic undo has just put the old network settings back.\n'
+      return 1
+      ;;
+    *)
+      printf 'Could not keep the new settings; they switch back by themselves shortly.\n' >&2
+      return 1
+      ;;
+  esac
 }
 
 net_is_yes() {
