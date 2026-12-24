@@ -30,18 +30,23 @@ case "$*" in
 esac
 EOF
 # State files: undo = undo timer pending; change-waiting = change timer
-# pending; change-state = the change service's ActiveState (active when it
-# worked); undo-fails = starting the undo fails.
+# not gone off yet (SubState waiting; otherwise "running", as systemd shows a
+# fired timer whose service stays active); change-state = the change
+# service's ActiveState (active when it worked); undo-fails = starting the
+# undo fails; change-stop-fails = stopping the change timer fails.
 cat > "$work/bin/systemctl" <<'EOF'
 #!/bin/sh
 echo "systemctl $*" >> "$LOG"
 case "$*" in
   "is-active --quiet NetworkManager") [ ! -e "$STATE/nonm" ] ;;
   "is-active --quiet ringmeow-network-undo.timer") [ -e "$STATE/undo" ] ;;
-  "is-active --quiet ringmeow-network-change.timer") [ -e "$STATE/change-waiting" ] ;;
+  "is-active --quiet ringmeow-network-change.timer") : ;;
+  "show -p SubState --value ringmeow-network-change.timer") [ -e "$STATE/change-waiting" ] && echo waiting || echo running ;;
   "show -p ActiveState --value ringmeow-network-change.service") cat "$STATE/change-state" 2>/dev/null || echo active ;;
   "stop ringmeow-network-undo.timer") rm -f "$STATE/undo" ;;
-  "stop ringmeow-network-change.timer") rm -f "$STATE/change-waiting"; [ "$(cat "$STATE/change-state" 2>/dev/null)" != waiting ] || echo inactive > "$STATE/change-state" ;;
+  "stop ringmeow-network-change.timer")
+    [ ! -e "$STATE/change-stop-fails" ] || exit 1
+    rm -f "$STATE/change-waiting"; [ "$(cat "$STATE/change-state" 2>/dev/null)" != waiting ] || echo inactive > "$STATE/change-state" ;;
   "start ringmeow-network-undo.service") [ ! -e "$STATE/undo-fails" ] ;;
   *) : ;;
 esac
@@ -194,6 +199,25 @@ has 'Could not switch back just now'
 ! grep -qF 'Switched back' "$work/out" || fail 'claimed to switch back after a failed undo'
 [ -e "$STATE/undo" ] || fail 'the undo timer was stopped after a failed undo'
 rm -f "$STATE/undo"
+
+# Keeping a change that worked, while systemd still shows its fired timer as
+# active (running): kept at once, never undone.
+touch "$STATE/undo"; : > "$LOG"
+sh -c ". $work/section.sh; net_keep yes" > "$work/out" 2>&1 || true
+has 'Kept. The new network settings stay.'
+notlogged 'start ringmeow-network-undo.service'
+[ ! -e "$STATE/undo" ] || fail 'the undo timer is still set after keeping'
+
+# If the waiting change can't be cancelled, nothing claims success and the
+# automatic undo stays armed.
+touch "$STATE/undo" "$STATE/change-waiting" "$STATE/change-stop-fails"; echo waiting > "$STATE/change-state"; : > "$LOG"
+sh -c ". $work/section.sh; net_keep no" > "$work/out" 2>&1 || true
+has 'Could not cancel the change that is about to be made.'
+! grep -qF 'Switched back' "$work/out" || fail 'claimed to switch back with the change still waiting'
+notlogged 'start ringmeow-network-undo.service'
+notlogged 'stop ringmeow-network-undo.timer'
+[ -e "$STATE/undo" ] || fail 'the automatic undo was disarmed'
+rm -f "$STATE/undo" "$STATE/change-waiting" "$STATE/change-stop-fails" "$STATE/change-state"
 
 # One session at a time.
 if command -v flock >/dev/null 2>&1; then

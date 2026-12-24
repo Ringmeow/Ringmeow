@@ -573,16 +573,24 @@ net_change_state() {
   systemctl show -p ActiveState --value "$net_change_unit.service" 2>/dev/null || :
 }
 
+# Whether the change is still waiting to start: its timer has not gone off.
+# (A timer that has gone off can still read "active", with SubState running
+# or elapsed, so its SubState is what tells.)
+net_change_waiting() {
+  [ "$(systemctl show -p SubState --value "$net_change_unit.timer" 2>/dev/null || :)" = waiting ]
+}
+
 # How the change went: worked, failed, or waiting (not finished within about a
-# minute). Waits while it is still to start or still running.
+# minute). The service's own state decides; waits while it is still to start
+# or still running.
 net_change_result() {
   tries=0
   while :; do
-    if systemctl is-active --quiet "$net_change_unit.timer" 2>/dev/null; then state=waiting; else state=$(net_change_state); fi
-    case "$state" in
+    case "$(net_change_state)" in
       active) echo worked; return 0 ;;
-      waiting|activating|reloading) ;;
-      *) echo failed; return 0 ;;
+      failed) echo failed; return 0 ;;
+      activating|reloading) ;;
+      *) net_change_waiting || { echo failed; return 0; } ;;
     esac
     [ "$tries" -lt 60 ] || { echo waiting; return 0; }
     tries=$((tries + 1))
@@ -595,6 +603,13 @@ net_change_result() {
 # If the undo fails, its timer is left to try again by itself.
 net_switch_back() {
   run_as_root systemctl stop "$net_change_unit.timer" >/dev/null 2>&1 || :
+  # Only go on once the change can no longer start; otherwise leave the
+  # automatic undo armed, so it still puts the old settings back last.
+  if net_change_waiting; then
+    printf 'Could not cancel the change that is about to be made. The automatic undo stays on\n' >&2
+    printf 'and puts the old network settings back by itself in about 2 minutes.\n' >&2
+    return 1
+  fi
   tries=0
   while [ "$(net_change_state)" = activating ] && [ "$tries" -lt 60 ]; do
     tries=$((tries + 1))
