@@ -56,6 +56,7 @@ case "$*" in
   "stop ringmeow-network-change.timer")
     [ ! -e "$STATE/change-stop-fails" ] || exit 1
     rm -f "$STATE/change-waiting"; [ "$(cat "$STATE/change-state" 2>/dev/null)" != waiting ] || echo inactive > "$STATE/change-state" ;;
+  "stop ringmeow-network-undo.timer ringmeow-network-undo.service") rm -f "$STATE/undo" "$STATE/undo-service" "$STATE/undo-ran" ;;
   "start ringmeow-network-undo.service") [ ! -e "$STATE/undo-fails" ] && touch "$STATE/undo-ran" ;;
   *) : ;;
 esac
@@ -308,10 +309,35 @@ echo failed > "$STATE/undo-service"
 run auto '\n'
 has 'Try again now to put the old network settings back?'
 logged 'systemctl start ringmeow-network-undo.service'
-run auto 'n\n'
+run auto 'n\ny\n'
+has 'Are you sure?'
 has 'The network settings stay as they are now.'
 logged 'systemctl reset-failed ringmeow-network-undo.service'
 notlogged 'start ringmeow-network-undo.service'
+rm -f "$STATE/undo-service" "$STATE/undo" "$STATE/undo-ran"
+
+# After a failed manual switch back, with the automatic undo still waiting,
+# re-entering the menu never gives up recovery without a clear, confirmed No.
+retry_state() { touch "$STATE/undo"; echo failed > "$STATE/undo-service"; }
+retry_state; run auto ''
+has 'Nothing was changed. The automatic undo is left as it is.'
+notlogged 'systemctl stop ringmeow-network-undo'; notlogged 'reset-failed'
+retry_state; run auto 'yess\n'
+has 'Please type y or n'
+has 'Nothing was changed. The automatic undo is left as it is.'
+notlogged 'systemctl stop ringmeow-network-undo'; notlogged 'reset-failed'
+[ -e "$STATE/undo" ] || fail 'a typo disarmed the automatic undo'
+retry_state; run auto 'yess\nYes\n'
+logged 'systemctl start ringmeow-network-undo.service'
+retry_state; touch "$STATE/undo-fails"; run auto '\n'; rm "$STATE/undo-fails"
+logged 'systemctl start ringmeow-network-undo.service'
+has 'Could not switch back just now'
+[ -e "$STATE/undo" ] || fail 'a failed retry disarmed the automatic undo'
+retry_state; run auto 'no\n\n'
+has 'Nothing was changed. The automatic undo is left as it is.'
+notlogged 'systemctl stop ringmeow-network-undo'
+retry_state; run auto 'No\nyes\n'
+logged 'systemctl stop ringmeow-network-undo.timer ringmeow-network-undo.service'
 rm -f "$STATE/undo-service" "$STATE/undo" "$STATE/undo-ran"
 
 # One session at a time.

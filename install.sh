@@ -786,16 +786,35 @@ net_menu() {
       printf '\n'
       net_failed_undo_advice
       printf 'Try again now to put the old network settings back? [Y/n] '
-      IFS= read -r again || again=n
-      if [ -z "$again" ] || net_is_yes "$again"; then
-        net_switch_back || :
-      else
-        # Your choice: the settings stay as they are now, and changes can be
-        # made here again.
-        run_as_root systemctl stop "$net_undo_unit.timer" "$net_undo_unit.service" >/dev/null 2>&1 || :
-        run_as_root systemctl reset-failed "$net_undo_unit.service" >/dev/null 2>&1 || :
-        printf 'The network settings stay as they are now.\n'
-      fi
+      # Only a clear No gives up the undo; no answer leaves it as it is, and
+      # anything else asks again.
+      while :; do
+        if ! IFS= read -r again; then again=eof; break; fi
+        case "$(printf '%s' "$again" | tr '[:upper:]' '[:lower:]')" in
+          ''|y|yes) again=yes; break ;;
+          n|no) again=no; break ;;
+        esac
+        printf 'Please type y or n: '
+      done
+      case "$again" in
+        yes) net_switch_back || : ;;
+        no)
+          printf 'Are you sure? The network settings then stay as they are now, with no automatic undo. [y/N] '
+          IFS= read -r sure || sure=
+          if net_is_yes "$sure"; then
+            run_as_root systemctl stop "$net_undo_unit.timer" "$net_undo_unit.service" >/dev/null 2>&1 || :
+            run_as_root systemctl reset-failed "$net_undo_unit.service" >/dev/null 2>&1 || :
+            if [ "$(net_undo_status)" = none ]; then
+              printf 'The network settings stay as they are now.\n'
+            else
+              printf 'Could not turn off the automatic undo; nothing else was changed.\n' >&2
+            fi
+          else
+            printf 'Nothing was changed. The automatic undo is left as it is.\n'
+          fi
+          ;;
+        *) printf '\nNothing was changed. The automatic undo is left as it is.\n' ;;
+      esac
       ;;
   esac
   # New changes only once nothing from before is waiting, running or unknown.
