@@ -777,6 +777,8 @@ jobs:
                       break
                   time.sleep(0.25)
               else:
+                  # Show what holds the Dashboard ports, to tell a busy test computer from a Ringmeow fault.
+                  subprocess.run(["ss", "-Hltnp"], check=False)
                   raise AssertionError(f"SIP transport {protocol} or Dashboard port {web_port} did not take effect")
               subprocess.run(["systemctl", "is-active", "--quiet", "ringmeow.service"], check=True)
               sockets = subprocess.check_output(["ss", "-Hlt" if protocol == "tls" else "-Hlu"], text=True)
@@ -890,6 +892,7 @@ jobs:
               -exact "Enable automatic OS security updates and APT cleanup?" { send -- "n\r"; exp_continue }
               -exact "Rename this computer to" { send -- "n\r"; exp_continue }
               -exact "Turn on the firewall now?" { send -- "n\r"; exp_continue }
+              -exact "Show the Ringmeow logo when this computer starts?" { send -- "n\r"; exp_continue }
               eof { exit [lindex [wait] 3] }
               timeout { exit 1 }
           }
