@@ -20,7 +20,8 @@ type callLogEntry struct {
 	Outgoing bool `json:",omitempty"`
 }
 
-const maxRecentCalls = 30
+// maxRecentCalls is how many calls Call history keeps.
+const maxRecentCalls = 200
 
 // Call outcomes, worded for the Dashboard.
 const (
@@ -107,7 +108,8 @@ func recentCallRows(calls []callLogEntry, rows []accountStatus, zone *time.Locat
 	return out
 }
 
-// shownRecentCalls is how many calls the overview lists before "Show more".
+// shownRecentCalls is how many calls the overview lists; the Call history
+// page lists them all.
 const shownRecentCalls = 5
 
 // backupReminderAge is how old the last backup may be before the overview
@@ -118,7 +120,7 @@ const backupReminderAge = 90 * 24 * time.Hour
 // an entry get a plain "updated" note with a link to the release notes.
 func whatsNew(version string) string {
 	notes := map[string]string{
-		"1.0.19": "The setup assistant can now show your computer's IP address and make it static, change it, or set it back to automatic, with an automatic undo if you lose the connection. The Dashboard now says Additional SIP device IP addresses. Recent calls now shows whether each call was incoming or outgoing and which line it used, and lists calls made from your home phones.",
+		"1.0.19": "The setup assistant can now show your computer's IP address and make it static, change it, or set it back to automatic, with an automatic undo if you lose the connection. The Dashboard now says Additional SIP device IP addresses. Recent calls is now Call history: it shows whether each call was incoming or outgoing and which line it used, lists calls made from your home phones, and has its own page in the menu with the last 200 calls.",
 		"1.0.18": "Installing the Ringmeow package by itself no longer changes your computer's login message. The setup assistant adds the Welcome to Ringmeow message instead. If you already have it, nothing changes. The Dashboard now says IP address wherever it means a network address.",
 		"1.0.17": "Ringmeow is now tested even more thoroughly before every release, and checked by about 70 antivirus programs. A few rare problems were fixed along the way, and the Phones page now says home phone instead of desk phone.",
 		"1.0.16": "Ben and Jerry, Misty's guinea pig big brothers, now sit in the garden on the sign-in pictures, in the snow in December. A library used by the phone side of Ringmeow was also updated for a security fix.",

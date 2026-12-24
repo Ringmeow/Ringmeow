@@ -15,7 +15,7 @@ func TestDashboardSectionForFormResult(t *testing.T) {
 		{"/dnd", "all", "dnd-all"}, {"/dnd", "account1", "pairing"}, {"/outgoing", "", "outgoing"},
 		{"/sip-devices", "", "sip-setup"}, {"/password", "", "passwords"}, {"/ports", "", "connection"},
 		{"/restore", "", "backup"}, {"/backup", "", "backup"}, {"/updates/check", "", "updates"},
-		{"/updates/install", "", "updates"}, {"/updates/settings", "", "updates"},
+		{"/updates/install", "", "updates"}, {"/updates/settings", "", "updates"}, {"/calls/clear", "", "call-history"},
 	} {
 		if got := dashboardSection(tc.path, tc.dnd); got != tc.want {
 			t.Errorf("%s: got %s, want %s", tc.path, got, tc.want)

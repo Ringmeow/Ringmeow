@@ -161,8 +161,10 @@ type dashboardView struct {
 	AutomaticUpdateTime   string
 	UpdatesOpen           bool
 	AvailableUpdate       string
-	RecentCalls           []recentCallRow
-	MoreCalls             []recentCallRow
+	RecentCalls           []recentCallRow // the overview's latest calls
+	MoreCalls             []recentCallRow // the rest, only on the Call history page
+	AllCalls              []recentCallRow // the Call history page
+	MaxCalls              int
 	BackupDue             bool
 	LastBackup            string
 	WhatsNew              string
@@ -193,6 +195,8 @@ func dashboardSection(path, dndID string) string {
 		return "connection"
 	case "/backup", "/restore":
 		return "backup"
+	case "/calls/clear":
+		return "call-history"
 	}
 	if strings.HasPrefix(path, "/updates/") {
 		return "updates"
@@ -338,6 +342,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		view.InitialView = dashboardSection(r.URL.Path, r.PostForm.Get("id"))
 		saved := passwords.snapshot()
 		view.RecentCalls = recentCallRows(saved.RecentCalls, rows, time.Local)
+		view.AllCalls, view.MaxCalls = view.RecentCalls, maxRecentCalls
 		if len(view.RecentCalls) > shownRecentCalls {
 			view.RecentCalls, view.MoreCalls = view.RecentCalls[:shownRecentCalls], view.RecentCalls[shownRecentCalls:]
 		}
@@ -919,7 +924,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			render(w, r, 500, "Could not clear the call list. Try again.", false)
 			return
 		}
-		render(w, r, 200, "The recent calls list was cleared.", false)
+		render(w, r, 200, "The call history was cleared.", false)
 	})
 	mux.HandleFunc("POST /whats-new", func(w http.ResponseWriter, r *http.Request) {
 		if err := passwords.update(r.Context(), func(v *passwordValues) { v.SeenVersion = appVersion }); err != nil {

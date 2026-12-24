@@ -18,6 +18,7 @@
     <div class="nav-label">Overview</div>
     <a href="#overview" aria-current="location"><span aria-hidden="true">⌂</span> Dashboard</a>
     <div class="nav-label">Calls &amp; accounts</div>
+    <a href="#call-history"><span aria-hidden="true">☰</span> Call history</a>
     <a href="#callers"><span aria-hidden="true">☎</span> Call forwarding</a>
     <a href="#pairing"><span aria-hidden="true">◉</span> WhatsApp accounts</a>
     <a href="#outgoing"><span aria-hidden="true">↗</span> Outgoing calls</a>
@@ -142,9 +143,9 @@
         </section>
       </div>
       <section class="panel overview-panel recent-calls" id="recent-calls" aria-labelledby="recent-calls-title">
-        <div class="section-head"><div><h2 id="recent-calls-title">Recent calls</h2><p class="detail">WhatsApp calls to and from your accounts, which line they used and what happened to them.</p></div>{{if .RecentCalls}}<form action="/calls/clear" method="post" id="clear-calls"><input type="hidden" name="token" value="{{.FormToken}}"><button class="logout">Clear</button></form>{{end}}</div>
+        <div class="section-head"><div><h2 id="recent-calls-title">Call history</h2><p class="detail">The latest WhatsApp calls to and from your accounts, which line they used and what happened to them.</p></div>{{if .RecentCalls}}<a class="setup-guide-link" href="#call-history">Full call history ›</a>{{end}}</div>
         {{if .RecentCalls}}<ul class="call-list">{{range .RecentCalls}}{{template "call-row" .}}{{end}}</ul>
-        {{if .MoreCalls}}<details class="more-calls"><summary>Show {{len .MoreCalls}} more</summary><ul class="call-list">{{range .MoreCalls}}{{template "call-row" .}}{{end}}</ul></details>{{end}}
+        {{if .MoreCalls}}<p class="more-calls"><a href="#call-history">See all {{len .AllCalls}} calls in Call history ›</a></p>{{end}}
         {{else}}<p class="detail">No calls yet. WhatsApp calls will appear here.</p>{{end}}
       </section>
       <section class="panel overview-panel overview-quick"><div class="section-head"><div><h2>What would you like to do?</h2><p class="detail">Go straight to the settings you need.</p></div><a class="setup-guide-link" href="https://github.com/Ringmeow/Ringmeow/blob/main/docs/SETUP.md#6-configure-a-desk-phone-or-softphone" target="_blank" rel="noopener noreferrer">SIP device setup guide ↗</a></div><div class="overview-quick-grid">
@@ -156,6 +157,11 @@
         <a href="#backup"><span aria-hidden="true" class="quick-icon">▤</span><span><strong>Backup &amp; restore</strong><small>Keep your settings safe</small></span><b aria-hidden="true">›</b></a>{{end}}
       </div></section>
     </div>
+    <section class="panel settings-view" id="call-history" data-dashboard-view="call-history" data-title="Call history" data-description="Every WhatsApp call to and from your accounts, newest first.">
+      <div class="section-head"><div><h2>Call history</h2><p class="detail">The last {{.MaxCalls}} calls are kept, incoming and outgoing, with the line (WhatsApp account) each one used and what happened to it. The list is stored encrypted on this computer and included in backups.</p></div>{{if .AllCalls}}<form action="/calls/clear" method="post" id="clear-calls"><input type="hidden" name="token" value="{{.FormToken}}"><button class="logout">Clear</button></form>{{end}}</div>
+      {{if .AllCalls}}<ul class="call-list">{{range .AllCalls}}{{template "call-row" .}}{{end}}</ul>
+      {{else}}<p class="detail">No calls yet. WhatsApp calls will appear here.</p>{{end}}
+    </section>
     {{if .CanScheduleUpdates}}
     <section class="panel settings-view" id="help" data-dashboard-view="help" data-title="Help" data-description="Return to setup or read device instructions.">
       <button type="button" id="guide-reopen">Open setup guide</button>

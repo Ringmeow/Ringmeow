@@ -158,7 +158,7 @@ func TestOverviewShowsCallsBackupAndWhatsNew(t *testing.T) {
 		calls[i] = recentCallRow{Time: "Mon 14 Dec 18:05", Caller: fmt.Sprint("Caller <", i, ">"), Account: "Home", Outcome: callNotAnswered}
 	}
 	view := dashboardView{Version: "0.1.84-1", DNDOverview: "Off", FormToken: "tok", CanBackup: true, BackupDue: true, WhatsNew: whatsNew("0.1.84-1"),
-		RecentCalls: calls[:shownRecentCalls], MoreCalls: calls[shownRecentCalls:],
+		RecentCalls: calls[:shownRecentCalls], MoreCalls: calls[shownRecentCalls:], AllCalls: calls, MaxCalls: maxRecentCalls,
 		Accounts: []accountStatus{{Number: 1, liveStatus: liveStatus{Name: "+447700900100", WhatsApp: "Connected"}}}}
 	var buf bytes.Buffer
 	if err := dashboardTemplate.Execute(&buf, view); err != nil {
@@ -173,7 +173,12 @@ func TestOverviewShowsCallsBackupAndWhatsNew(t *testing.T) {
 		`<a href="#backup">Back up now`,
 		`<form action="/calls/clear" method="post" id="clear-calls"><input type="hidden" name="token" value="tok">`,
 		`<strong>Caller &lt;0&gt;</strong>`,
-		`<summary>Show 2 more</summary>`,
+		`<a href="#call-history">See all 7 calls in Call history ›</a>`,
+		`<h2 id="recent-calls-title">Call history</h2>`,
+		`<section class="panel settings-view" id="call-history" data-dashboard-view="call-history" data-title="Call history"`,
+		`<a href="#call-history"><span aria-hidden="true">☰</span> Call history</a>`,
+		`The last 200 calls are kept`,
+		`<strong>Caller &lt;6&gt;</strong>`,
 		`<span class="call-outcome" data-outcome="Not answered">Not answered</span>`,
 		`No backup has been downloaded from this Dashboard yet.`,
 	} {
@@ -186,7 +191,7 @@ func TestOverviewShowsCallsBackupAndWhatsNew(t *testing.T) {
 	}
 
 	// A recent backup, a seen version and no calls hide the extras.
-	view.BackupDue, view.LastBackup, view.WhatsNew, view.RecentCalls, view.MoreCalls = false, "1 December 2026", "", nil, nil
+	view.BackupDue, view.LastBackup, view.WhatsNew, view.RecentCalls, view.MoreCalls, view.AllCalls = false, "1 December 2026", "", nil, nil, nil
 	buf.Reset()
 	if err := dashboardTemplate.Execute(&buf, view); err != nil {
 		t.Fatal(err)

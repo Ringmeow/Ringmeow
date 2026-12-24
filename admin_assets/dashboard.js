@@ -253,7 +253,7 @@ document.addEventListener("submit", (event) => {
       : "Remove this WhatsApp connection from this installation?";
     if (!window.confirm(message)) event.preventDefault();
   }
-  if (event.target.id === "clear-calls" && !window.confirm("Clear the recent calls list?")) {
+  if (event.target.id === "clear-calls" && !window.confirm("Clear the call history?")) {
     event.preventDefault();
     return;
   }
