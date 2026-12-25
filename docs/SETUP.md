@@ -139,6 +139,7 @@ Use the FRITZ!Box's own LAN IP as the SIP device IP address in Ringmeow. FRITZ!B
 1. Open the FRITZ!Box web interface, then **Telephony → Telephone Numbers** (sometimes called **Own Numbers**).
 2. Select **New Telephone Number**, then choose **Other provider**.
 3. In the telephone number and user name fields, enter the Ringmeow SIP username. If an authentication name is offered, use the same username. Enter the matching SIP password.
+   Choose a SIP username with at least one letter in it, such as `ringmeow-home`, so it can never be the same as the number of someone who calls you. If a SIP username on the FRITZ!Box (this one, or an IP phone's under **Telephony → Telephony Devices**) matches a caller's number, the box can turn that caller's incoming calls away with **401 Unauthorized** while other callers get through (seen with FRITZ!OS 8.51).
 4. Enter the Ringmeow server IP as the registrar. Use the configured SIP port in the port field if offered. On firmware that does not accept a custom registrar port, configure Ringmeow to use UDP port 5060 if that port is available.
 5. Leave external proxy and STUN settings empty for a direct LAN route. Use ordinary unencrypted telephony (UDP/RTP) for the first test.
 6. Save and confirm successful registration. Under **Telephony → Telephony Devices**, assign the new number to one handset for incoming calls. Select it for outgoing calls when testing the Ringmeow route. Keep your usual outgoing telephone number available for regular and emergency calls.
@@ -196,6 +197,7 @@ Under **Software updates**, select **Check for updates**, then **Install update*
 | Dashboard cannot open | Confirm the server IP, Dashboard port, network route and firewall. |
 | Waiting for registration | Confirm the SIP credentials, server port, transport, and approved SIP device IP. |
 | VPN registration fails | Use the source IP Ringmeow receives through the VPN. |
+| One caller never gets through (FRITZ!Box) | If the box answers only that caller with 401 Unauthorized, or their calls go to your mobile or voicemail instead, check whether a SIP username on the FRITZ!Box, for Ringmeow or for an IP phone, is the same as that caller's number. Change it to one with a letter in it, use the same username in Ringmeow's SIP credentials, register again and test both callers. Leave your provider's details and the firewall unchanged. |
 | SIP 484 | Use a complete number in the selected dialling country or a valid international number. |
 | SIP 488 | Confirm PCMA or PCMU, matching RTP/SRTP security settings, and the device's reachable media IP address. |
 | Call rings but audio fails | Press **Ring my phones** and answer: if you hear the tone, sound from Ringmeow reaches the phone. Check the microphone, speaker, codec selection, VPN route and RTP firewall rules. |
