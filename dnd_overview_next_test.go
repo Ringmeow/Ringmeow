@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -214,9 +216,31 @@ func TestFailedActivityReportIsRetried(t *testing.T) {
 		"else if (response.status >= 500) retry();",
 		"      retry();\n    }",
 		"const retry = () => {",
+		"} else if (!later || retrying) {",
+		"if (Date.now() - input < 1800000) send();",
 	} {
 		if !strings.Contains(string(js), part) {
 			t.Errorf("dashboard.js lacks %q", part)
 		}
+	}
+}
+
+// CodeRabbit, PR #21: run the Dashboard's activity reporting itself, with a
+// controlled clock, timers and network (testdata/activity_sim.js), rather than
+// only checking that its code is present.
+func TestActivityReportingBehaviour(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		// The release build installs Debian's nodejs so this always runs there.
+		if os.Getenv("GITHUB_ACTIONS") == "true" {
+			t.Fatal("node is not installed in the release build")
+		}
+		t.Skip("node is not installed")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, node, "testdata/activity_sim.js", "admin_assets/dashboard.js").CombinedOutput() // #nosec G204 -- fixed test paths
+	if err != nil || strings.Contains(string(out), "FAIL") || strings.Count(string(out), "PASS") != 8 {
+		t.Fatalf("activity simulation: %v\n%s", err, out)
 	}
 }

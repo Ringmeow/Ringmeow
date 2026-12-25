@@ -93,9 +93,11 @@ function signedOut() {
   let sent = Date.now(); // loading the page counted as use
   let input = sent;
   let later = 0;
+  let retrying = false; // the waiting timer is a retry, not the minute's wait
   const send = async (leaving = false) => {
     clearTimeout(later); // a throttled timer may still be waiting
     later = 0;
+    retrying = false;
     const ago = Math.max(0, Date.now() - input);
     // The next minute runs from the input just reported, not from when this
     // was sent, so a report held up while the tab slept cannot hold back
@@ -115,16 +117,27 @@ function signedOut() {
   // A report that did not reach Ringmeow keeps its input waiting and is tried
   // again a minute later, so switching tabs as the network drops cannot lose
   // it (CodeRabbit, PR #20). Only real input is ever retried, and input over
-  // 30 minutes old cannot keep a session, so the retries stop then.
+  // 30 minutes old cannot keep a session, so the retries stop then, even if
+  // the tab slept past the 30 minutes while the retry waited.
   const retry = () => {
-    if (!later && Date.now() + 60000 - input < 1800000) later = setTimeout(send, 60000);
+    if (later || Date.now() + 60000 - input >= 1800000) return;
+    retrying = true;
+    later = setTimeout(() => {
+      later = 0;
+      retrying = false;
+      if (Date.now() - input < 1800000) send();
+    }, 60000);
   };
   const stillHere = () => {
     input = Date.now();
     const wait = sent + 60000 - input;
     if (wait <= 0) {
       send();
-    } else if (!later) {
+    } else if (!later || retrying) {
+      // Fresh input is reported when its minute is up, never held back to a
+      // retry's later time; that report carries the retried input too.
+      clearTimeout(later);
+      retrying = false;
       later = setTimeout(send, wait);
     }
   };
