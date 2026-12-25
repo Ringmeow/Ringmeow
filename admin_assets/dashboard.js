@@ -317,6 +317,11 @@ function watchUpdate(panel) {
   const detail = document.getElementById("update-progress-detail");
   const started = Date.now();
   const waiting = text.textContent;
+  // Watching an update you started counts as using the Dashboard, so the
+  // 30-minute sign-out is not mistaken for Ringmeow restarting while an
+  // update waits for a call to end. (8 hours after signing in still ends it.)
+  const token = document.querySelector('input[name="token"]');
+  let stillHere = Date.now();
   const step = (name) => {
     let reached = false;
     for (const item of panel.querySelectorAll("[data-update-step]")) {
@@ -342,6 +347,10 @@ function watchUpdate(panel) {
       }
       if (!response.ok) throw new Error("Status unavailable");
       const status = await response.json();
+      if (token && Date.now() - stillHere > 300000) {
+        stillHere = Date.now();
+        fetch("/activity", { method: "POST", credentials: "same-origin", body: new URLSearchParams({ token: token.value }) }).catch(() => {});
+      }
       if (status.Version && status.Version !== panel.dataset.version) {
         finish("Ringmeow is now on version " + status.Version + ". Reloading…", "/");
         return;

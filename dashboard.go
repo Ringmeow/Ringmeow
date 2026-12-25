@@ -114,6 +114,7 @@ type dashboardView struct {
 	LogRows                []logRow
 	ShowWebhook            bool
 	NextAddress            string
+	ReturnView             string // section to open after signing in, already checked
 
 	FormToken             string
 	MFAEnabled            bool
@@ -543,6 +544,10 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		view := dashboardView{Version: appVersion, FormToken: formToken, Message: message, Failed: status >= 400, MFAEnabled: len(passwords.snapshot().MFA.Secret) != 0, SetupPending: passwords.setupPending(), LinuxSetup: connection.localAdmin, RestoreSetupAuthorized: connection.localAdmin && setupAllowed(r), CanBackup: connection.backup != nil && p.restart != nil, ManagedSIPDevices: connection.backup != nil && connection.backup.activeDevices != nil}
 		if len(nextAddress) != 0 {
 			view.NextAddress = nextAddress[0]
+		}
+		// A wrong password or code keeps the section to go back to.
+		if destination := signInDestination(r.PostFormValue("view")); destination != "/" {
+			view.ReturnView = strings.TrimPrefix(destination, "/#")
 		}
 		_ = signInTemplate.Execute(w, view)
 	}

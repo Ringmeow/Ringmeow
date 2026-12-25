@@ -74,7 +74,7 @@
       {{if .Message}}<p class="notice {{if .Failed}}error{{end}}" role="status">{{.Message}}</p>{{end}}
       <form action="/login" method="post">
         <input type="hidden" name="token" value="{{.FormToken}}">
-        <input id="login-view" name="view" type="hidden">
+        <input id="login-view" name="view" type="hidden" value="{{.ReturnView}}">
         <label>Admin password<input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>
         {{if .MFAEnabled}}
         <label>Authenticator or recovery code<input name="code" type="text" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" maxlength="35" required></label>

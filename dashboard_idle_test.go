@@ -113,15 +113,18 @@ func TestDashboardSignsOutAfter30MinutesWithoutUse(t *testing.T) {
 		t.Fatal("a refused activity signal kept the session")
 	}
 
-	// However busy, a session ends 8 hours after signing in.
+	// However busy, a session lasts until 8 hours after signing in, and
+	// ends then.
 	cookie, _ = signIn("")
-	for range 8 * 4 {
+	signedInAt := now
+	for now.Add(15 * time.Minute).Before(signedInAt.Add(8 * time.Hour)) {
 		wait(15 * time.Minute)
-		if request("POST", "/activity", url.Values{"token": {token}}, cookie).Code != http.StatusNoContent {
-			break
+		if code := request("POST", "/activity", url.Values{"token": {token}}, cookie).Code; code != http.StatusNoContent {
+			t.Fatalf("a busy session ended %v after signing in: %d", now.Sub(signedInAt), code)
 		}
 	}
-	if signedIn(cookie) || now.Before(time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)) {
+	wait(signedInAt.Add(8 * time.Hour).Sub(now))
+	if request("POST", "/activity", url.Values{"token": {token}}, cookie).Code == http.StatusNoContent || signedIn(cookie) {
 		t.Fatal("a busy session outlived 8 hours")
 	}
 
@@ -134,6 +137,34 @@ func TestDashboardSignsOutAfter30MinutesWithoutUse(t *testing.T) {
 	}
 	if body := request("GET", "/login?signedout=expired&view=webhook", nil, nil).Body.String(); !strings.Contains(body, "You were signed out to keep your Dashboard safe") {
 		t.Fatal("no message after being signed out")
+	}
+	// A wrong password keeps the section to go back to (CodeRabbit, PR #18),
+	// and only a checked section name.
+	for view, want := range map[string]string{"webhook": `name="view" type="hidden" value="webhook"`, `"><script>`: `name="view" type="hidden" value=""`, "": `name="view" type="hidden" value=""`} {
+		now = now.Add(15 * time.Second)
+		w := request("POST", "/login", url.Values{"token": {token}, "password": {"not the password"}, "view": {view}}, nil)
+		if w.Code != http.StatusUnauthorized || !strings.Contains(w.Body.String(), want) {
+			t.Fatalf("wrong password with view %q: %d, want %s", view, w.Code, want)
+		}
+	}
+	now = now.Add(15 * time.Second)
+	if _, got := signIn("webhook"); got != "/#webhook" {
+		t.Fatalf("signing in after a wrong password led to %q", got)
+	}
+}
+
+// Watching an update you started counts as use, so the 30-minute sign-out
+// is never mistaken for Ringmeow restarting while an update waits for a
+// call to end (CodeRabbit, PR #18).
+func TestUpdateProgressKeepsTheSessionWhileWaiting(t *testing.T) {
+	js, err := os.ReadFile("admin_assets/dashboard.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	watch := string(js)[strings.Index(string(js), "function watchUpdate("):]
+	watch = watch[:strings.Index(watch, "\n}\n")]
+	if !strings.Contains(watch, `fetch("/activity", { method: "POST"`) || !strings.Contains(watch, "Date.now() - stillHere > 300000") {
+		t.Fatal("dashboard.js: the update progress page must tell Ringmeow the admin is still here, well within 30 minutes")
 	}
 }
 
