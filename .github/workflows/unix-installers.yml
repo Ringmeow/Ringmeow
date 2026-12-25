@@ -1068,7 +1068,17 @@ jobs:
           (cd dist && printf '%s  Ringmeow.deb\n' "$(cat Ringmeow.deb.sha256)" | sha256sum -c -)
           tag="v$(dpkg-deb -f dist/Ringmeow.deb Version)"
           cat > release-notes.md <<'NOTES'
-          ### Real-time call events for your home automation
+          ### Dashboard sign-out after 30 minutes without use, and safer webhook events
+
+          - **Dashboard sign-out:** the Dashboard now signs you out after 30 minutes without use, as well as 8 hours after you signed in. Clicking, typing and scrolling count as use; the Dashboard refreshing itself does not. After signing back in you return to the same section.
+          - **Webhook for calls:**
+            - When a WhatsApp group call rings on more than one line, a **Ringing** event is never sent for a line after another line has answered.
+            - The line name in **Ringing** and **Answered** events is the one at the time of the call, even if the WhatsApp account is renamed straight afterwards.
+            - Restoring a backup into Ringmeow 1.0.22 or earlier never sends events you unticked: if **Ended** is unticked, the webhook is off in those versions until you set it up there.
+          - Messages on settings pages, such as **Webhook saved**, are now as wide as the card below them.
+          - Nothing else changes.
+
+          ### Earlier in 1.0.22: Real-time call events for your home automation
 
           - **Webhook for calls** can now send each call as it happens, not only after it ends. Tick the events to send under **Webhook for calls**:
             - **Ringing:** as soon as an incoming WhatsApp call starts ringing your home phones.
