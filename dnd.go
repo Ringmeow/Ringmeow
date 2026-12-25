@@ -155,26 +155,67 @@ func (s dndSchedule) validate() error {
 }
 
 func (s dndSchedule) reason(now time.Time) string {
-	if s.Manual {
-		return "Manual Do Not Disturb"
-	}
-	if now.Before(s.Until) {
-		return "Temporary Do Not Disturb"
-	}
-	if s.Calendar == "" && s.Weekly == "" {
-		return ""
+	return s.plan().reason(now)
+}
+
+// dndPlan is a schedule read once, so the badge's search can check many
+// moments without reading the time zone and every line again for each
+// (CodeRabbit, PR #20). reason() above is plan().reason(), one rule for both.
+type dndPlan struct {
+	manual, empty bool
+	until         time.Time
+	loc           *time.Location
+	calendar      []dndPeriod
+	weekly        []dndWeekly
+}
+
+type dndPeriod struct {
+	kind       string
+	start, end time.Time
+}
+
+type dndWeekly struct {
+	days       []string
+	start, end string
+}
+
+func (s dndSchedule) plan() dndPlan {
+	p := dndPlan{manual: s.Manual, until: s.Until, empty: s.Calendar == "" && s.Weekly == ""}
+	if p.manual || p.empty {
+		return p
 	}
 	loc, err := s.location()
 	if err != nil {
+		p.empty = true
+		return p
+	}
+	p.loc = loc
+	for _, fields := range dndLines(s.Calendar) {
+		start, _ := dndTimeInLocation(fields[1], loc)
+		end, _ := dndTimeInLocation(fields[2], loc)
+		p.calendar = append(p.calendar, dndPeriod{fields[0], start, end})
+	}
+	for _, fields := range dndLines(s.Weekly) {
+		p.weekly = append(p.weekly, dndWeekly{strings.Split(fields[0], ","), fields[1], fields[2]})
+	}
+	return p
+}
+
+func (p dndPlan) reason(now time.Time) string {
+	if p.manual {
+		return "Manual Do Not Disturb"
+	}
+	if now.Before(p.until) {
+		return "Temporary Do Not Disturb"
+	}
+	if p.empty {
 		return ""
 	}
 	// The last matching calendar entry wins and overrides the weekly schedule.
 	calendar := ""
-	for _, fields := range dndLines(s.Calendar) {
-		start, _ := dndTimeInLocation(fields[1], loc)
-		end, _ := dndTimeInLocation(fields[2], loc)
-		if !now.Before(start) && now.Before(end) {
-			calendar = fields[0]
+	for _, period := range p.calendar {
+		if !now.Before(period.start) && now.Before(period.end) {
+			calendar = period.kind
 		}
 	}
 	switch calendar {
@@ -183,17 +224,16 @@ func (s dndSchedule) reason(now time.Time) string {
 	case "quiet":
 		return "Calendar Do Not Disturb"
 	}
-	local := now.In(loc)
+	local := now.In(p.loc)
 	today := int(local.Weekday())
 	yesterday := (today + 6) % 7
 	clock := local.Format("15:04")
-	for _, fields := range dndLines(s.Weekly) {
-		days, start, end := strings.Split(fields[0], ","), fields[1], fields[2]
-		active := slices.Contains(days, dndDays[today]) && clock >= start
-		if start < end {
-			active = active && clock < end
+	for _, w := range p.weekly {
+		active := slices.Contains(w.days, dndDays[today]) && clock >= w.start
+		if w.start < w.end {
+			active = active && clock < w.end
 		} else {
-			active = active || (slices.Contains(days, dndDays[yesterday]) && clock < end)
+			active = active || (slices.Contains(w.days, dndDays[yesterday]) && clock < w.end)
 		}
 		if active {
 			return "Scheduled Do Not Disturb"
@@ -205,8 +245,8 @@ func (s dndSchedule) reason(now time.Time) string {
 // nextQuiet is when this schedule next starts silencing calls, in its own
 // time zone, or zero if it never will by itself. Quiet hours can only begin
 // when a weekly period starts, a calendar period starts or ends, or the
-// clocks change, so only those moments are checked, each with reason(), which
-// stays the single judge. A weekly start is looked for in the two weeks after
+// clocks change, so only those moments are checked, each with the same rule
+// as reason(), which stays the single judge. A weekly start is looked for in the two weeks after
 // now and after each calendar period ends, so a long ring exception
 // cannot hide the start that follows it (Codex, 1.0.25 review).
 func (s dndSchedule) nextQuiet(now time.Time) time.Time {
@@ -255,8 +295,13 @@ func (s dndSchedule) nextQuiet(now time.Time) time.Time {
 		}
 	}
 	slices.SortFunc(moments, func(a, b time.Time) int { return a.Compare(b) })
+	// The same moment can come from several lines or searches; check each
+	// once, with the schedule read once (CodeRabbit, PR #20). Both moments of
+	// a time the clocks show twice are different instants, so both stay.
+	moments = slices.CompactFunc(moments, time.Time.Equal)
+	plan := s.plan()
 	for _, at := range moments {
-		if at.After(now) && s.reason(at) != "" {
+		if at.After(now) && plan.reason(at) != "" {
 			return at.In(loc)
 		}
 	}
