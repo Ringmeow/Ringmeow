@@ -22,6 +22,17 @@ func validAccountName(name string) bool {
 }
 
 func (p *adminPasswords) setAccountName(ctx context.Context, identity, name string) error {
+	if err := p.saveAccountName(ctx, identity, name); err != nil {
+		return err
+	}
+	// Publish the new name for call events, now that p.mu is released.
+	if p.namesChanged != nil {
+		p.namesChanged()
+	}
+	return nil
+}
+
+func (p *adminPasswords) saveAccountName(ctx context.Context, identity, name string) error {
 	if !validCallerPolicyIdentity(identity) {
 		return errors.New("Pair this WhatsApp account first.")
 	}

@@ -353,8 +353,10 @@ func TestWebhookCallEventsNeverWaitForTheSettingsLock(t *testing.T) {
 		t.Fatalf("webhookStateNow = %+v after saving", got)
 	}
 	s := newWebhookSender(p.webhookState)
-	line := func() string { return callLineTitle(nil, p.snapshot(), "") }
-	event := s.callStart(p.webhookStateNow, line)
+	pair := &pairing{identity: "123456@s.whatsapp.net"}
+	titles := &lineTitles{accounts: &whatsappAccounts{entries: []*pairing{pair}}, settings: p.snapshot}
+	titles.refresh()
+	event := s.callStart(p.webhookStateNow, func() string { return titles.now(pair) }) // as main.go does
 
 	p.mu.Lock() // a slow save in progress
 	done := make(chan struct{})
@@ -372,8 +374,8 @@ func TestWebhookCallEventsNeverWaitForTheSettingsLock(t *testing.T) {
 	p.mu.Unlock()
 	for _, want := range []string{webhookRinging, webhookAnswered} {
 		job := <-s.queue
-		if job.event.Event != want || job.event.CallID != "lock-call" || job.line == nil || job.event.Line != "" {
-			t.Fatalf("queued %+v, want %s with the line left to the worker", job.event, want)
+		if job.event.Event != want || job.event.CallID != "lock-call" || job.line == nil || job.line() != "WhatsApp account 1" {
+			t.Fatalf("queued %+v, want %s on WhatsApp account 1", job.event, want)
 		}
 	}
 
@@ -389,43 +391,65 @@ func TestWebhookCallEventsNeverWaitForTheSettingsLock(t *testing.T) {
 	}
 }
 
-// A ringing or answered event carries the line's name from when it happened,
-// even if the account is renamed while the event waits to be sent, and
-// looking the name up never holds up the call.
+// A ringing or answered event carries the line's name from when it happened.
+// Codex's case: the event is queued under "Home" while a rename to "Work" is
+// saving (holding the settings lock); the rename then finishes. The event
+// must still say "Home", the call must never wait for the lock, and the next
+// event says "Work". Removing an account is published too.
 func TestWebhookLineNameIsTheOneWhenTheEventHappened(t *testing.T) {
+	db, err := openSessionDB(filepath.Join(t.TempDir(), "state.db"), strings.Repeat("a1", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	p, err := loadAdminPasswords(t.Context(), db, "", "6001", "admin password for line name test", "shared SIP password for line name test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	home, other := "123456@s.whatsapp.net", "987654@s.whatsapp.net"
+	if err := p.setAccountName(t.Context(), home, "Home"); err != nil {
+		t.Fatal(err)
+	}
+	pair, second := &pairing{identity: home}, &pairing{identity: other}
+	accounts := &whatsappAccounts{entries: []*pairing{pair, second}}
+	titles := &lineTitles{accounts: accounts, settings: p.snapshot}
+	titles.refresh()
+	p.namesChanged, accounts.changed = titles.refresh, titles.refresh
+
 	settings := webhookSettings{URLs: []string{"http://192.168.50.20:8123/api/webhook/x"}, Events: []string{webhookRinging, webhookAnswered, webhookEnded}}
 	s := newWebhookSender(func() webhookSettings { return settings })
-	var mu sync.Mutex
-	name := "Home"
-	looked := make(chan struct{}, 4)
-	release := make(chan struct{})
-	line := func() string {
-		<-release // the settings lock is held by a save, say
-		mu.Lock()
-		defer mu.Unlock()
-		looked <- struct{}{}
-		return name
-	}
-	start := s.callStart(func() webhookSettings { return settings }, line)
-	done := make(chan struct{})
-	go func() { start(webhookRinging, "rename-call", caller{Phone: "447700900123"}); close(done) }()
+	start := s.callStart(func() webhookSettings { return settings }, func() string { return titles.now(pair) })
+
+	p.mu.Lock() // a save is in progress
+	renamed := make(chan error, 1)
+	go func() { renamed <- p.setAccountName(context.Background(), home, "Work") }()
+	queued := make(chan struct{})
+	go func() { start(webhookRinging, "rename-call", caller{Phone: "447700900123"}); close(queued) }()
 	select {
-	case <-done:
+	case <-queued:
 	case <-time.After(2 * time.Second):
-		t.Fatal("the call waited for the line name")
+		p.mu.Unlock()
+		t.Fatal("the call waited for the settings lock")
 	}
-	job := <-s.queue
-	close(release)
-	select { // looked up straight away, while the event waits
-	case <-looked:
-	case <-time.After(2 * time.Second):
-		t.Fatal("the line name was not looked up when the event happened")
+	p.mu.Unlock()
+	if err := <-renamed; err != nil {
+		t.Fatal(err)
 	}
-	mu.Lock()
-	name = "Work" // renamed before the event is sent
-	mu.Unlock()
-	if got := job.line(); got != "Home" {
+	if got := (<-s.queue).line(); got != "Home" {
 		t.Fatalf("line %q, want the name when the event happened", got)
+	}
+	start(webhookAnswered, "rename-call", caller{Phone: "447700900123"})
+	if got := (<-s.queue).line(); got != "Work" {
+		t.Fatalf("line %q after the rename, want Work", got)
+	}
+
+	// Removing an account publishes the change: the other line moves up.
+	accounts.remove(pair)
+	if got := titles.now(pair); got != "Removed account" {
+		t.Fatalf("removed line %q", got)
+	}
+	if got := titles.now(second); got != "WhatsApp account 1" {
+		t.Fatalf("remaining line %q, want WhatsApp account 1", got)
 	}
 }
 

@@ -390,6 +390,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		}
 	}
 	accounts := &whatsappAccounts{}
+	titles := &lineTitles{accounts: accounts, settings: passwords.snapshot}
 	callSlot, err := newCallGate(setting("CALL_LOCK"))
 	if err != nil {
 		return err
@@ -493,6 +494,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 				pair.pendingIdentity = ""
 				pair.unlinked = ""
 				pair.mu.Unlock()
+				titles.refresh()
 			case *events.Connected:
 				log.Printf("%s is connected to WhatsApp.", callLineTitle(accounts, passwords.snapshot(), pair.sipIdentity()))
 			case *events.Disconnected:
@@ -535,7 +537,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 			settings := passwords.snapshot()
 			return settings.AccountCallerPolicies[pair.sipIdentity()], settings.AllowAllCalls
 		}, wa: client, callEvent: webhooks.callStart(passwords.webhookStateNow, func() string {
-			return callLineTitle(accounts, passwords.snapshot(), pair.sipIdentity())
+			return titles.now(pair)
 		}), logCall: func(id string, who caller, outcome string, seconds int) {
 			saveCtx, cancel := context.WithTimeout(accountCtx, 2*time.Second)
 			defer cancel()
@@ -555,6 +557,10 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 	if len(accounts.entries) == 0 {
 		accounts.entries = append(accounts.entries, accounts.create())
 	}
+	// Publish the line names for call events, and again on every change.
+	titles.refresh()
+	accounts.changed = titles.refresh
+	passwords.namesChanged = titles.refresh
 	defer func() {
 		for _, account := range accounts.list() {
 			account.client.Disconnect()

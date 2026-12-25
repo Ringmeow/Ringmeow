@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -366,9 +367,8 @@ type webhookJob struct {
 	urls           []string
 	generation     uint64
 	kindGeneration uint64 // KindGenerations[kind] when the event happened
-	// line, if set, gives the event's line name, looked up in the background
-	// when the event happened; the worker waits for it, so finding the name
-	// never holds up a call.
+	// line, if set, gives the event's line name. The worker calls it, so for
+	// "ended" events finding the name never holds up a call.
 	line func() string
 }
 
@@ -420,20 +420,17 @@ func (s *webhookSender) addJob(event webhookEvent, saved webhookSettings, line f
 
 // callStart returns the bridge's callEvent for one line: it queues a
 // "ringing" or "answered" event when that event is chosen, with the webhook
-// settings of that moment. It runs while the call is waiting, so it never
-// waits for anything: state must not take a lock (webhookStateNow does not).
-// line, which does, starts at once in the background, so the event carries
-// the line's name from when it happened, even if the account is renamed
-// while the event waits to be sent; the worker waits for it instead.
+// settings and the line's name of that moment. It runs while the call is
+// waiting, so it never waits for anything: neither state nor line may take
+// a lock (webhookStateNow and lineTitles.now do not).
 func (s *webhookSender) callStart(state func() webhookSettings, line func() string) func(kind, id string, who caller) {
 	return func(kind, id string, who caller) {
 		saved := state()
 		if !saved.sends(kind) || len(saved.URLs) == 0 {
 			return
 		}
-		title := make(chan string, 1) // never blocks the lookup, even if the event is dropped
-		go func() { title <- line() }()
-		s.addJob(newCallStartEvent(kind, id, who, "", time.Now(), time.Local), saved, func() string { return <-title })
+		title := line()
+		s.addJob(newCallStartEvent(kind, id, who, "", time.Now(), time.Local), saved, func() string { return title })
 	}
 }
 
@@ -640,6 +637,39 @@ func testWebhooks(ctx context.Context, client *http.Client, urls []string, now t
 		}
 	}
 	return strings.Join(results, " "), ok
+}
+
+// lineTitles holds each WhatsApp account's name, as callLineTitle gives it,
+// ready to read without waiting for anything, so a call event can carry the
+// name of its line at that moment. refresh publishes the names again; it is
+// called at start-up (a restored backup always starts Ringmeow again) and
+// whenever an account is added, replaced, removed, paired or renamed.
+type lineTitles struct {
+	accounts *whatsappAccounts
+	settings func() passwordValues
+	mu       sync.Mutex // one refresh at a time, so an older one never wins
+	titles   atomic.Pointer[map[*pairing]string]
+}
+
+func (l *lineTitles) refresh() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	settings := l.settings()
+	titles := make(map[*pairing]string)
+	for i, pair := range l.accounts.list() {
+		titles[pair] = accountTitle(accountStatus{Number: i + 1, FriendlyName: settings.AccountNames[pair.sipIdentity()]})
+	}
+	l.titles.Store(&titles)
+}
+
+// now is the name of pair's line as last published. It never waits.
+func (l *lineTitles) now(pair *pairing) string {
+	if titles := l.titles.Load(); titles != nil {
+		if title, ok := (*titles)[pair]; ok {
+			return title
+		}
+	}
+	return "Removed account"
 }
 
 // callLineTitle is the name of a call's WhatsApp account as the Dashboard

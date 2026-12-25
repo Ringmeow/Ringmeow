@@ -73,6 +73,9 @@ type adminPasswords struct {
 	// webhookGeneration goes up whenever a saved webhook address is removed;
 	// see webhookSettings.Generation. Guarded by mu.
 	webhookGeneration uint64
+	// namesChanged, if set, runs after an account is renamed, without p.mu
+	// held. It publishes the line names (lineTitles.refresh).
+	namesChanged func()
 	// webhookKindGenerations go up, per kind of event, whenever that event is
 	// unticked; see webhookSettings.KindGenerations. Guarded by mu.
 	webhookKindGenerations map[string]uint64

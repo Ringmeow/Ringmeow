@@ -19,11 +19,20 @@ type whatsappAccounts struct {
 	// rung now: Do Not Disturb (errAlertSilenced), no SIP line or no
 	// registered phone. nil means ringAlert would ring.
 	ringReady func(*pairing) error
+	// changed, if set, runs after an account is added, replaced or removed,
+	// without a.mu held. It publishes the line names (lineTitles.refresh).
+	changed func()
 	// lineRoute returns the SIP line an account's calls ring, or why it
 	// cannot ring now; ringLine rings that line for the Dashboard's phone
 	// test. Both are set at start-up.
 	lineRoute func(*pairing) (*registrar, error)
 	ringLine  func(context.Context, *registrar) error
+}
+
+func (a *whatsappAccounts) notifyChanged() {
+	if a.changed != nil {
+		a.changed()
+	}
 }
 
 func (a *whatsappAccounts) list() []*pairing {
@@ -44,6 +53,7 @@ func (a *whatsappAccounts) find(id string) *pairing {
 }
 
 func (a *whatsappAccounts) add() *pairing {
+	defer a.notifyChanged()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for _, account := range a.entries {
@@ -64,6 +74,7 @@ func (a *whatsappAccounts) add() *pairing {
 }
 
 func (a *whatsappAccounts) replace(previous *pairing) *pairing {
+	defer a.notifyChanged()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	slot := slices.Index(a.entries, previous)
@@ -84,6 +95,7 @@ func (a *whatsappAccounts) replace(previous *pairing) *pairing {
 }
 
 func (a *whatsappAccounts) remove(previous *pairing) {
+	defer a.notifyChanged()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if slot := slices.Index(a.entries, previous); slot >= 0 {
