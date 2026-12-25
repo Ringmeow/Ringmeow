@@ -49,8 +49,10 @@ async function scenario(network, steps) {
     wait: async ms => until(now + ms),
     click: async () => { listeners.pointerdown.forEach(f => f()); await settle(); },
     hide: async () => { document.visibilityState = "hidden"; docListeners.visibilitychange(); await settle(); },
+    close: async () => { listeners.pagehide.forEach(f => f()); await settle(); },
     sleep: ms => { now += ms; }, // the tab is suspended: no timers run
-    release: async result => { held.shift()(result); await settle(); await settle(); },
+    // Releases the oldest held response, or the newest with newest: true.
+    release: async (result, newest = false) => { (newest ? held.pop() : held.shift())(result); await settle(); await settle(); },
     reports, timers: () => timers.filter(x => x.f).length, signedOut: () => signedOut,
   };
   await steps(api);
@@ -162,6 +164,48 @@ const check = (name, ok, detail) => { console.log(`${ok ? "PASS" : "FAIL"} ${nam
     check("an older report failing after a newer one is not retried",
       s.reports.length === 2 && s.timers() === 0, s.reports);
   }
+
+  // 5d. Two reports on their way at once; the newer finishes first and
+  //     succeeds, then the older fails: nothing more is sent.
+  s = await scenario(() => "hold", async t => {
+    await t.wait(70_000); await t.click();          // report A on its way
+    await t.wait(20_000); await t.click();          // report B at its minute
+    await t.wait(45_000); await t.release(200, true);    // B succeeds first
+    await t.release("drop");                              // then A fails
+    await t.wait(10 * MIN);
+  });
+  check("newer report finishing first, then the older failing, sends nothing more",
+    s.reports.length === 2 && s.timers() === 0, s.reports);
+
+  // 5e. Two clicks in the same millisecond: the older report failing after
+  //     the newer one succeeded is not retried (CodeRabbit, PR #21).
+  {
+    let n = 0;
+    s = await scenario(() => (n++ === 0 ? "hold" : 200), async t => {
+      await t.wait(70_000); await t.click(); await t.click(); // same instant
+      await t.wait(70_000); await t.release("drop");
+      await t.wait(10 * MIN);
+    });
+    check("clicks in the same millisecond: the older failure is not retried",
+      s.reports.length === 2 && s.timers() === 0, s.reports);
+  }
+
+  // 5f. During an outage, hiding the tab again does not send a waiting retry
+  //     early; closing the tab sends it once (CodeRabbit, PR #21).
+  s = await scenario(() => "drop", async t => {
+    await t.wait(70_000); await t.click();          // fails, retry in 60 s
+    await t.wait(10_000); await t.hide();
+    await t.wait(10_000); await t.hide();
+    await t.wait(10_000);
+  });
+  check("hiding the tab does not send a waiting retry early",
+    s.reports.length === 1, s.reports);
+  s = await scenario(() => "drop", async t => {
+    await t.wait(70_000); await t.click();
+    await t.wait(10_000); await t.close();
+  });
+  check("closing the tab sends a waiting retry once",
+    s.reports.length === 2 && s.reports[1].keepalive === true, s.reports);
 
   // 6. Without input nothing is ever sent.
   s = await scenario(() => 200, async t => { await t.wait(120 * MIN); await t.hide(); });

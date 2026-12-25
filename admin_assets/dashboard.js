@@ -94,6 +94,7 @@ function signedOut() {
   let input = sent;
   let later = 0;
   let retrying = false; // the waiting timer is a retry, not the minute's wait
+  let inputs = 0; // counts input events, so two in the same millisecond differ
   const send = async (leaving = false) => {
     clearTimeout(later); // a throttled timer may still be waiting
     later = 0;
@@ -107,7 +108,7 @@ function signedOut() {
     // was sent, so a report held up while the tab slept cannot hold back
     // fresh input past the 30 minutes (CodeRabbit, PR #19).
     sent = input;
-    const reported = input;
+    const reported = inputs;
     try {
       // keepalive lets the report finish after the tab has closed.
       const response = await fetch("/activity", { method: "POST", credentials: "same-origin", keepalive: leaving, body: new URLSearchParams({ token: token.value, ago: String(ago) }) });
@@ -128,7 +129,7 @@ function signedOut() {
   // the older input, so only a failure of the latest input is retried
   // (CodeRabbit, PR #21).
   const retry = reported => {
-    if (reported !== input || later || Date.now() + 60000 - input >= 1800000) return;
+    if (reported !== inputs || later || Date.now() + 60000 - input >= 1800000) return;
     retrying = true;
     later = setTimeout(() => {
       later = 0;
@@ -138,6 +139,7 @@ function signedOut() {
   };
   const stillHere = () => {
     input = Date.now();
+    inputs++;
     const wait = sent + 60000 - input;
     if (wait <= 0) {
       send();
@@ -154,13 +156,16 @@ function signedOut() {
   }
   // Input still waiting for its minute is sent at once when the tab is hidden
   // or closed, so it is not lost (CodeRabbit, PR #19).
-  const leaving = () => {
-    if (later) send(true);
+  // A waiting retry keeps its minute when the tab is only hidden, so switching
+  // tabs during an outage does not send more often; closing the tab sends it
+  // once, as its last chance (CodeRabbit, PR #21).
+  const leaving = closing => {
+    if (later && (closing || !retrying)) send(true);
   };
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") leaving();
+    if (document.visibilityState === "hidden") leaving(false);
   });
-  window.addEventListener("pagehide", leaving);
+  window.addEventListener("pagehide", () => leaving(true));
 })();
 
 async function refreshStatus() {
