@@ -548,7 +548,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 	}
 	mux.HandleFunc("GET /login", func(w http.ResponseWriter, r *http.Request) {
 		if sessions.authorized(r, passwords.snapshot().sessionCredential(), false) {
-			http.Redirect(w, r, signInDestination(r.URL.Query().Get("view")), http.StatusSeeOther)
+			http.Redirect(w, r, signInDestination(r.URL.Query().Get("view")), http.StatusSeeOther) // #nosec G710 -- signInDestination returns "/" or "/#" plus a checked section name, so it never leaves the Dashboard
 			return
 		}
 		message := ""
@@ -651,7 +651,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			renderLogin(w, r, http.StatusTooManyRequests, "Too many active sessions. Sign out on another device.")
 			return
 		}
-		http.Redirect(w, r, signInDestination(r.PostForm.Get("view")), http.StatusSeeOther)
+		http.Redirect(w, r, signInDestination(r.PostForm.Get("view")), http.StatusSeeOther) // #nosec G710 -- signInDestination returns "/" or "/#" plus a checked section name, so it never leaves the Dashboard
 	})
 	// The Dashboard sends this when the admin clicks, types or scrolls, at
 	// most once a minute, as moving between its sections does not otherwise
