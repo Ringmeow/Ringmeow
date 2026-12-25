@@ -249,7 +249,8 @@ func (b *bridge) install(ctx context.Context, slot *callGate) *meowcaller.Client
 		route := b.route()
 		if ring, answer, done, ok := slot.ring(ctx, groupID, route); ok {
 			id := newCallID()
-			go func() { defer done(); b.forward(ring, call, id, accepted.caller, route, answer) }()
+			stillRinging := func(fn func()) bool { return slot.whileRinging(ring, fn) }
+			go func() { defer done(); b.forward(ring, call, id, accepted.caller, route, answer, stillRinging) }()
 		} else {
 			b.record(accepted.caller, callBusy)
 		}
@@ -258,8 +259,10 @@ func (b *bridge) install(ctx context.Context, slot *callGate) *meowcaller.Client
 }
 
 // forward rings the home phones for an incoming call and, once one answers,
-// bridges the audio. id is the call's ID in webhook events.
-func (b *bridge) forward(parent context.Context, call *meowcaller.Call, id string, identity caller, route *registrar, answer func() bool) {
+// bridges the audio. id is the call's ID in webhook events. stillRinging
+// runs a function only while no other line has answered (see
+// callGate.whileRinging).
+func (b *bridge) forward(parent context.Context, call *meowcaller.Call, id string, identity caller, route *registrar, answer func() bool, stillRinging func(func()) bool) {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	call.OnEnd(func(string) { cancel() })
@@ -286,9 +289,9 @@ func (b *bridge) forward(parent context.Context, call *meowcaller.Call, id strin
 	}
 	from := &sip.FromHeader{DisplayName: identity.Username, Address: sip.Uri{User: number, Host: "ringmeow.local"}}
 	ring, stopRing := context.WithTimeout(ctx, 25*time.Second)
-	if ctx.Err() == nil { // not when another line has just answered this call
-		b.event(webhookRinging, id, identity)
-	}
+	// Never after another line has answered this call: the check and the
+	// queueing happen together under the call gate's lock.
+	stillRinging(func() { b.event(webhookRinging, id, identity) })
 	b.note("Sending SIP INVITE to the SIP device")
 	callID := sip.CallIDHeader(rand.Text() + "@ringmeow.local")
 	if b.dialogs != nil {

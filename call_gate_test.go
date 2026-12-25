@@ -3,6 +3,8 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 )
@@ -118,5 +120,62 @@ func TestConcurrentGroupAnswer(t *testing.T) {
 	first, second := <-won, <-won
 	if first == second {
 		t.Fatal("expected one winner")
+	}
+}
+
+// A "ringing" webhook for one line is never queued after another line has
+// answered the same call: the check and the queueing happen under the gate's
+// lock, which answering also takes. Raced many times, under -race in CI.
+func TestRingingIsNeverQueuedAfterAnotherLineAnswers(t *testing.T) {
+	for range 500 {
+		gate := &callGate{slot: make(chan struct{}, 1)}
+		first, second := &registrar{}, &registrar{}
+		ringFirst, _, doneFirst, ok := gate.ring(t.Context(), "group-call", first)
+		if !ok {
+			t.Fatal("first line did not ring")
+		}
+		_, answerSecond, doneSecond, ok := gate.ring(t.Context(), "group-call", second)
+		if !ok {
+			t.Fatal("second line did not ring")
+		}
+		var queuedAfterAnswer, queued atomic.Bool
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			<-start
+			answerSecond()
+		}()
+		go func() {
+			defer wg.Done()
+			<-start
+			gate.whileRinging(ringFirst, func() {
+				queued.Store(true)
+				if gate.answered || ringFirst.Err() != nil { // gate.mu is held here
+					queuedAfterAnswer.Store(true)
+				}
+			})
+		}()
+		close(start)
+		wg.Wait()
+		if queuedAfterAnswer.Load() {
+			t.Fatal("ringing was queued after another line answered")
+		}
+		// After the answer, the first line never queues ringing.
+		if gate.whileRinging(ringFirst, func() { t.Fatal("queued ringing for a line that stopped") }) {
+			t.Fatal("whileRinging reported ringing after another line answered")
+		}
+		_ = queued.Load()
+		doneFirst()
+		doneSecond()
+	}
+	// A line that is still ringing, with nobody answered, queues ringing.
+	gate := &callGate{slot: make(chan struct{}, 1)}
+	ring, _, done, _ := gate.ring(t.Context(), "", &registrar{})
+	defer done()
+	ran := false
+	if !gate.whileRinging(ring, func() { ran = true }) || !ran {
+		t.Fatal("a ringing line did not queue ringing")
 	}
 }

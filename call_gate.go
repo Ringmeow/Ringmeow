@@ -64,6 +64,21 @@ func (g *callGate) close() {
 	}
 }
 
+// whileRinging runs fn, which must not wait for anything, only if the leg
+// whose context is ctx still rings: no line has answered the call and the
+// leg has not been stopped. It holds g.mu, which answering also holds, so
+// nothing fn does (such as queueing a "ringing" webhook) can come after
+// another line has answered.
+func (g *callGate) whileRinging(ctx context.Context, fn func()) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.answered || ctx.Err() != nil {
+		return false
+	}
+	fn()
+	return true
+}
+
 // Multiple linked accounts may receive the same group offer. Ring each eligible
 // line once while retaining one update lock and one two-way audio bridge.
 func (g *callGate) ring(parent context.Context, group string, route *registrar) (context.Context, func() bool, func(), bool) {
