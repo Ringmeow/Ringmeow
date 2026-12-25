@@ -313,10 +313,10 @@ func TestActivityInBetweenIsSentWithItsTime(t *testing.T) {
 	for _, want := range []string{
 		"ago: String(ago)", // says how long ago the input was
 		"const ago = Math.max(0, Date.now() - input);",
-		"sent = input;",                   // the next minute runs from the input reported (PR #19)
-		"input = Date.now();",             // every input is remembered
-		"later = setTimeout(send, wait);", // and sent when the minute is up
-		"} else if (!later || retrying) {",            // with at most one waiting
+		"sent = input;",                    // the next minute runs from the input reported (PR #19)
+		"input = Date.now();",              // every input is remembered
+		"later = setTimeout(send, wait);",  // and sent when the minute is up
+		"} else if (!later || retrying) {", // with at most one waiting
 		"clearTimeout(later);",
 	} {
 		if !strings.Contains(activity, want) {
