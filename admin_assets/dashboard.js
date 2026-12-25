@@ -83,20 +83,35 @@ function signedOut() {
 
 // The Dashboard signs out after 30 minutes without use. Moving between its
 // sections does not reach Ringmeow, so clicking, typing or scrolling tells
-// it the admin is still here, at most once a minute. Refreshing the status
-// by itself does not count.
+// it the admin is still here, at most once a minute. Input in between is
+// sent when the minute is up, saying how long ago it happened, so the 30
+// minutes run from the admin's last input (CodeRabbit, PR #18). Refreshing
+// the status by itself does not count.
 (() => {
   const token = document.querySelector('input[name="token"]');
   if (!token || !document.querySelector("[data-dashboard-view]")) return;
-  let last = Date.now();
-  const stillHere = async () => {
-    if (Date.now() - last < 60000) return;
-    last = Date.now();
+  let sent = Date.now(); // loading the page counted as use
+  let input = sent;
+  let later = 0;
+  const send = async () => {
+    clearTimeout(later); // a throttled timer may still be waiting
+    later = 0;
+    sent = Date.now();
+    const ago = Math.max(0, sent - input);
     try {
-      const response = await fetch("/activity", { method: "POST", credentials: "same-origin", body: new URLSearchParams({ token: token.value }) });
+      const response = await fetch("/activity", { method: "POST", credentials: "same-origin", body: new URLSearchParams({ token: token.value, ago: String(ago) }) });
       if (response.status === 401) signedOut();
     } catch {
       // Ringmeow may be restarting; the status refresh notices.
+    }
+  };
+  const stillHere = () => {
+    input = Date.now();
+    const wait = sent + 60000 - input;
+    if (wait <= 0) {
+      send();
+    } else if (!later) {
+      later = setTimeout(send, wait);
     }
   };
   for (const kind of ["pointerdown", "keydown", "wheel", "touchstart"]) {

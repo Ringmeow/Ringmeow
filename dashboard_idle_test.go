@@ -195,6 +195,53 @@ func TestDashboardSignsOutAfter30MinutesWithoutUse(t *testing.T) {
 		t.Fatal("activity at the expiry instant revived the session")
 	}
 
+	// Input made within a minute of the last activity signal is sent when
+	// the minute is up, with how long ago it happened, and the 30 minutes
+	// run from that input, not from when it arrived (CodeRabbit, PR #18).
+	activity := func(ago string) int {
+		t.Helper()
+		body := url.Values{"token": {token}}
+		if ago != "-" {
+			body.Set("ago", ago)
+		}
+		return request("POST", "/activity", body, cookie).Code
+	}
+	cookie, _ = signIn("")
+	wait(10 * time.Minute)
+	if code := activity("45000"); code != http.StatusNoContent {
+		t.Fatalf("activity sent 45 seconds after the input: %d", code)
+	}
+	wait(30*time.Minute - 45*time.Second - time.Second)
+	if !signedIn(cookie) {
+		t.Fatal("signed out before 30 minutes after the last input")
+	}
+	wait(time.Second)
+	if signedIn(cookie) {
+		t.Fatal("still signed in 30 minutes after the last input")
+	}
+	// A missing, malformed or negative "ago" counts as now; one longer than
+	// the idle limit can never move the last use back past what Ringmeow
+	// already knows, so it neither stretches nor shortens the session.
+	for _, ago := range []string{"-", "", "soon", "-5000", "0", "1e3", "9223372036854775807", "99999999999999999999"} {
+		cookie, _ = signIn("")
+		wait(10 * time.Minute)
+		if code := activity(ago); code != http.StatusNoContent {
+			t.Fatalf("activity with ago %q: %d", ago, code)
+		}
+		want := 30 * time.Minute
+		if ago == "9223372036854775807" {
+			want = 20 * time.Minute // capped at the idle limit: back to the sign-in, no earlier
+		}
+		wait(want - time.Second)
+		if !signedIn(cookie) {
+			t.Fatalf("ago %q: signed out %s early", ago, time.Second)
+		}
+		wait(time.Second)
+		if signedIn(cookie) {
+			t.Fatalf("ago %q: still signed in after %s", ago, want)
+		}
+	}
+
 	// A wrong password keeps the section to go back to (CodeRabbit, PR #18),
 	// and only a checked section name.
 	for view, want := range map[string]string{"webhook": `name="view" type="hidden" value="webhook"`, `"><script>`: `name="view" type="hidden" value=""`, "": `name="view" type="hidden" value=""`} {
@@ -232,11 +279,58 @@ func TestUpdateProgressNeverKeepsTheSessionByItself(t *testing.T) {
 		t.Fatal("dashboard.js: a signed-out answer must send the admin to sign in and see Software updates")
 	}
 	// Every other request that finds the admin signed out (such as the
-	// activity signal) takes the same way while an update is watched.
+	// activity signal) takes the same way while an update is watched: the
+	// update branch comes first and returns, so the general sign-in below
+	// cannot replace it (CodeRabbit, PR #18).
 	general := string(js)[strings.Index(string(js), "function signedOut() {"):]
-	general = general[:strings.Index(general, "const valid")]
-	if !strings.Contains(general, `document.getElementById("update-progress")`) || !strings.Contains(general, `"/login?signedout=update&view=updates"`) {
-		t.Fatal("dashboard.js: signedOut must send the admin to the update sign-in while an update is watched")
+	general = general[:strings.Index(general, "\n}\n")]
+	update := regexp.MustCompile(`(?s)^function signedOut\(\) \{\s*(?://[^\n]*\s*)*if \(document\.getElementById\("update-progress"\)\) \{\s*window\.location\.replace\("/login\?signedout=update&view=updates"\);\s*return;\s*\}`)
+	if !update.MatchString(general) {
+		t.Fatal("dashboard.js: signedOut must first send the admin to the update sign-in, and return, while an update is watched")
+	}
+	if strings.Count(general, "window.location.replace(") != 2 || strings.Index(general, "signedout=expired") < strings.Index(general, "return;") {
+		t.Fatal("dashboard.js: signedOut's general sign-in must come after the update branch")
+	}
+	// The activity signal answering signed out goes through signedOut, so
+	// it takes the update branch too.
+	activity := string(js)[strings.Index(string(js), "// The Dashboard signs out after 30 minutes without use."):]
+	activity = activity[:strings.Index(activity, "\n})();\n")]
+	if !strings.Contains(activity, `fetch("/activity"`) || !regexp.MustCompile(`if \(response\.status === 401\) signedOut\(\);`).MatchString(activity) || strings.Contains(activity, "window.location") {
+		t.Fatal("dashboard.js: a signed-out answer to the activity signal must call signedOut")
+	}
+}
+
+// Input within a minute of the last activity signal is not dropped: it is
+// sent when the minute is up, with how long ago it happened, and only from
+// real input, never from a timer by itself (CodeRabbit, PR #18).
+func TestActivityInBetweenIsSentWithItsTime(t *testing.T) {
+	js, err := os.ReadFile("admin_assets/dashboard.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	activity := string(js)[strings.Index(string(js), "// The Dashboard signs out after 30 minutes without use."):]
+	activity = activity[:strings.Index(activity, "\n})();\n")]
+	for _, want := range []string{
+		"ago: String(ago)", // says how long ago the input was
+		"const ago = Math.max(0, sent - input);",
+		"input = Date.now();",             // every input is remembered
+		"later = setTimeout(send, wait);", // and sent when the minute is up
+		"} else if (!later) {",            // with at most one waiting
+		"clearTimeout(later);",
+	} {
+		if !strings.Contains(activity, want) {
+			t.Fatalf("dashboard.js activity signal: missing %q", want)
+		}
+	}
+	if strings.Contains(activity, "setInterval") || strings.Count(activity, "setTimeout(") != 1 {
+		t.Fatal("dashboard.js: the activity signal must only follow real input, never a repeating timer")
+	}
+	// Only input schedules a signal: the one setTimeout is inside stillHere,
+	// which only the input events call.
+	still := activity[strings.Index(activity, "const stillHere = () => {"):]
+	still = still[:strings.Index(still, "\n  };\n")]
+	if !strings.Contains(still, "setTimeout(send") || !strings.Contains(activity, `for (const kind of ["pointerdown", "keydown", "wheel", "touchstart"])`) {
+		t.Fatal("dashboard.js: only clicking, typing or scrolling may schedule the activity signal")
 	}
 }
 

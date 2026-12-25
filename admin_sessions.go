@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -132,9 +133,33 @@ func (s *adminSessions) touch(r *http.Request) bool {
 	if !ok || !session.live(now) {
 		return false
 	}
-	session.lastActive = now
-	s.active[cookie.Value] = session
+	if at := activityTime(r, now); at.After(session.lastActive) {
+		session.lastActive = at
+		s.active[cookie.Value] = session
+	}
 	return true
+}
+
+// activityTime is when the admin last used the Dashboard, as r tells it.
+// The activity signal goes at most once a minute, so the Dashboard sends
+// input made since the last one a little later, with "ago": how many
+// milliseconds before sending it happened. The 30 minutes then run from
+// that input, not from when the signal arrived (CodeRabbit, PR #18). It can
+// only be earlier than now, by at most the idle limit, and touch never moves
+// the time back, so it cannot keep a session longer than real use would.
+// Any other request, or a missing or malformed "ago", counts as now.
+func activityTime(r *http.Request, now time.Time) time.Time {
+	if r.Method != http.MethodPost || r.URL.Path != "/activity" {
+		return now
+	}
+	ago, err := strconv.ParseInt(r.PostForm.Get("ago"), 10, 64)
+	if err != nil || ago <= 0 {
+		return now
+	}
+	if ago > adminSessionIdle.Milliseconds() {
+		ago = adminSessionIdle.Milliseconds()
+	}
+	return now.Add(-time.Duration(ago) * time.Millisecond)
 }
 
 func (s *adminSessions) logout(w http.ResponseWriter, r *http.Request) {
