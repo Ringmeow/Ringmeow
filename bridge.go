@@ -290,8 +290,13 @@ func (b *bridge) forward(parent context.Context, call *meowcaller.Call, id strin
 	from := &sip.FromHeader{DisplayName: identity.Username, Address: sip.Uri{User: number, Host: "ringmeow.local"}}
 	ring, stopRing := context.WithTimeout(ctx, 25*time.Second)
 	// Never after another line has answered this call: the check and the
-	// queueing happen together under the call gate's lock.
-	stillRinging(func() { b.event(webhookRinging, id, identity) })
+	// queueing happen together under the call gate's lock. Nor after the
+	// caller hung up, which cancels this line's own context.
+	stillRinging(func() {
+		if ctx.Err() == nil {
+			b.event(webhookRinging, id, identity)
+		}
+	})
 	b.note("Sending SIP INVITE to the SIP device")
 	callID := sip.CallIDHeader(rand.Text() + "@ringmeow.local")
 	if b.dialogs != nil {

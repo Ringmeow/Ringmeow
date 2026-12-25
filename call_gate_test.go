@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -177,5 +178,18 @@ func TestRingingIsNeverQueuedAfterAnotherLineAnswers(t *testing.T) {
 	ran := false
 	if !gate.whileRinging(ring, func() { ran = true }) || !ran {
 		t.Fatal("a ringing line did not queue ringing")
+	}
+}
+
+// The caller hanging up cancels the line's own context, not the gate's, so
+// the Ringing callback must check it too (CodeRabbit, PR #18). forward needs
+// a real WhatsApp call, so this checks the source.
+func TestRingingIsNeverQueuedAfterTheCallerHangsUp(t *testing.T) {
+	source, err := os.ReadFile("bridge.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !regexp.MustCompile(`stillRinging\(func\(\) \{\s+if ctx\.Err\(\) == nil \{\s+b\.event\(webhookRinging, id, identity\)`).Match(source) {
+		t.Fatal("bridge.go: Ringing must only be queued while the line's own context is live, inside the call gate's check")
 	}
 }
