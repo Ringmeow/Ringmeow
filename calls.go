@@ -158,6 +158,7 @@ const backupReminderAge = 90 * 24 * time.Hour
 // an entry get a plain "updated" note with a link to the release notes.
 func whatsNew(version string) string {
 	notes := map[string]string{
+		"1.0.24": "The Dashboard's 30 minutes without use now run from your last click, keypress or scroll, so it never signs you out early. The FRITZ!Box steps say to use a SIP username with a letter in it. The top bar no longer lets the page show through when you scroll, and Ben and Jerry's medals have a navy star.",
 		"1.0.23": "The Dashboard now signs you out after 30 minutes without use, and you sign back in to the same section. Webhook for calls is more careful: a Ringing event is no longer queued once another line has answered, the line name is the one at the time of the call, and a backup restored into an older version never sends events you unticked.",
 		"1.0.22": "Webhook for calls can now send each call as it happens: when it starts ringing your home phones, when it is answered, and when it ends, with one call ID across all three. Choose the events under Webhook for calls. Webhooks you already set up keep working as before.",
 		"1.0.21": "On a tall screen, short Dashboard pages such as Connection & ports no longer start with a big empty space under the top bar, and the Ringmeow logo in the top bar is now the same size as on the website. Nothing else changes.",
@@ -216,7 +217,7 @@ func whatsNewSince(seen, version string) string {
 }
 
 // noteVersions lists the versions with a note, newest first.
-var noteVersions = []string{"1.0.23", "1.0.22", "1.0.21", "1.0.20", "1.0.19", "1.0.18", "1.0.17", "1.0.16", "1.0.15", "1.0.14", "1.0.13", "1.0.12", "1.0.11", "1.0.10", "1.0.9", "1.0.8", "1.0.7", "1.0.6", "1.0.5", "1.0.4", "1.0.3", "1.0.2", "1.0.1", "1.0.0"}
+var noteVersions = []string{"1.0.24", "1.0.23", "1.0.22", "1.0.21", "1.0.20", "1.0.19", "1.0.18", "1.0.17", "1.0.16", "1.0.15", "1.0.14", "1.0.13", "1.0.12", "1.0.11", "1.0.10", "1.0.9", "1.0.8", "1.0.7", "1.0.6", "1.0.5", "1.0.4", "1.0.3", "1.0.2", "1.0.1", "1.0.0"}
 
 func compareVersions(a, b string) int {
 	as, bs := strings.Split(a, "."), strings.Split(b, ".")
