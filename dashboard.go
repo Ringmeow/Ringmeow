@@ -561,6 +561,8 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			message = "Admin password created. Sign in to Ringmeow."
 		} else if r.URL.Query().Get("signedout") == "1" {
 			message = "You are signed out."
+		} else if r.URL.Query().Get("signedout") == "update" {
+			message = "Sign in to see how the update went."
 		} else if r.URL.Query().Get("signedout") == "expired" {
 			message = "You were signed out to keep your Dashboard safe. Sign in to carry on where you were."
 		} else if r.URL.Query().Get("mfa") == "disabled" {

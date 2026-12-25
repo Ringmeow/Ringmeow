@@ -138,6 +138,40 @@ func TestDashboardSignsOutAfter30MinutesWithoutUse(t *testing.T) {
 	if body := request("GET", "/login?signedout=expired&view=webhook", nil, nil).Body.String(); !strings.Contains(body, "You were signed out to keep your Dashboard safe") {
 		t.Fatal("no message after being signed out")
 	}
+	// An update page left open polls /status every few seconds. Without the
+	// admin's own input it is signed out 30 minutes after their last use;
+	// with it, it stays signed in until the 8-hour limit.
+	cookie, _ = signIn("")
+	lastUse := now
+	for now.Add(30 * time.Second).Before(lastUse.Add(30 * time.Minute)) {
+		wait(30 * time.Second)
+		if !signedIn(cookie) {
+			t.Fatalf("update page signed out %v after the last use", now.Sub(lastUse))
+		}
+	}
+	wait(lastUse.Add(30 * time.Minute).Sub(now))
+	if signedIn(cookie) {
+		t.Fatal("polling from an update page kept the session past 30 minutes without use")
+	}
+	cookie, _ = signIn("")
+	signedInAt = now
+	for now.Add(10 * time.Minute).Before(signedInAt.Add(8 * time.Hour)) {
+		wait(10 * time.Minute)
+		if !signedIn(cookie) {
+			t.Fatalf("update page with the admin's input signed out after %v", now.Sub(signedInAt))
+		}
+		if code := request("POST", "/activity", url.Values{"token": {token}}, cookie).Code; code != http.StatusNoContent {
+			t.Fatalf("the admin's input refused after %v: %d", now.Sub(signedInAt), code)
+		}
+	}
+	wait(signedInAt.Add(8 * time.Hour).Sub(now))
+	if signedIn(cookie) {
+		t.Fatal("an update page with the admin's input outlived 8 hours")
+	}
+	if body := request("GET", "/login?signedout=update&view=updates", nil, nil).Body.String(); !strings.Contains(body, "Sign in to see how the update went.") || strings.Contains(body, "has restarted") {
+		t.Fatal("signing in after an update page was signed out: wrong message")
+	}
+
 	// A wrong password keeps the section to go back to (CodeRabbit, PR #18),
 	// and only a checked section name.
 	for view, want := range map[string]string{"webhook": `name="view" type="hidden" value="webhook"`, `"><script>`: `name="view" type="hidden" value=""`, "": `name="view" type="hidden" value=""`} {
@@ -153,18 +187,26 @@ func TestDashboardSignsOutAfter30MinutesWithoutUse(t *testing.T) {
 	}
 }
 
-// Watching an update you started counts as use, so the 30-minute sign-out
-// is never mistaken for Ringmeow restarting while an update waits for a
-// call to end (CodeRabbit, PR #18).
-func TestUpdateProgressKeepsTheSessionWhileWaiting(t *testing.T) {
+// The update progress page only polls /status, which never counts as use
+// (Codex HOLD at a6bc8c0): no automatic activity, and a signed-out answer
+// sends the admin to sign in and check Software updates without claiming
+// Ringmeow restarted or the update finished.
+func TestUpdateProgressNeverKeepsTheSessionByItself(t *testing.T) {
 	js, err := os.ReadFile("admin_assets/dashboard.js")
 	if err != nil {
 		t.Fatal(err)
 	}
 	watch := string(js)[strings.Index(string(js), "function watchUpdate("):]
 	watch = watch[:strings.Index(watch, "\n}\n")]
-	if !strings.Contains(watch, `fetch("/activity", { method: "POST"`) || !strings.Contains(watch, "Date.now() - stillHere > 300000") {
-		t.Fatal("dashboard.js: the update progress page must tell Ringmeow the admin is still here, well within 30 minutes")
+	signedOut := watch[strings.Index(watch, "response.status === 401"):]
+	signedOut = signedOut[:strings.Index(signedOut, "return;")]
+	switch {
+	case strings.Contains(watch, "/activity"):
+		t.Fatal("dashboard.js: the update progress page must not tell Ringmeow the admin is here by itself")
+	case strings.Contains(signedOut, "finish(") || strings.Contains(signedOut, "has restarted"):
+		t.Fatal("dashboard.js: a signed-out answer must not claim Ringmeow restarted or the update finished")
+	case !strings.Contains(signedOut, `"/login?signedout=update&view=updates"`):
+		t.Fatal("dashboard.js: a signed-out answer must send the admin to sign in and see Software updates")
 	}
 }
 

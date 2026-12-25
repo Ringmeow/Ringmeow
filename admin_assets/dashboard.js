@@ -308,20 +308,16 @@ if (updateProgress) {
 }
 
 // watchUpdate follows an update the user just started. The service stops
-// while it installs, so failed requests mean "restarting", a signed-out
-// answer means it came back (sessions do not survive a restart, so the
-// What's new note after signing in confirms the new version), and a new
-// version number means it finished without signing out.
+// while it installs, so failed requests mean "restarting", and a new
+// version number means it finished without signing out. A signed-out
+// answer can mean it came back (sessions do not survive a restart) or the
+// 30-minute sign-out, so it sends the admin to sign in and see Software
+// updates. Polling never counts as use: only the admin's own input does.
 function watchUpdate(panel) {
   const text = document.getElementById("update-progress-text");
   const detail = document.getElementById("update-progress-detail");
   const started = Date.now();
   const waiting = text.textContent;
-  // Watching an update you started counts as using the Dashboard, so the
-  // 30-minute sign-out is not mistaken for Ringmeow restarting while an
-  // update waits for a call to end. (8 hours after signing in still ends it.)
-  const token = document.querySelector('input[name="token"]');
-  let stillHere = Date.now();
   const step = (name) => {
     let reached = false;
     for (const item of panel.querySelectorAll("[data-update-step]")) {
@@ -342,15 +338,16 @@ function watchUpdate(panel) {
     try {
       const response = await fetch("/status", { cache: "no-store", credentials: "same-origin", signal: controller.signal });
       if (response.status === 401 || response.status === 403) {
-        finish("Ringmeow has restarted. Sign in again to see the result.", "/login");
+        // Signed out: Ringmeow restarted to install the update, or 30
+        // minutes passed without use while it waited. Only signing in can
+        // tell which, so stop here without saying it restarted or finished.
+        text.textContent = "Sign in again to see how the update went.";
+        detail.textContent = "Ringmeow may have restarted to install it, or signed you out after 30 minutes without use. The update carries on either way.";
+        window.setTimeout(() => window.location.replace("/login?signedout=update&view=updates"), 2500);
         return;
       }
       if (!response.ok) throw new Error("Status unavailable");
       const status = await response.json();
-      if (token && Date.now() - stillHere > 300000) {
-        stillHere = Date.now();
-        fetch("/activity", { method: "POST", credentials: "same-origin", body: new URLSearchParams({ token: token.value }) }).catch(() => {});
-      }
       if (status.Version && status.Version !== panel.dataset.version) {
         finish("Ringmeow is now on version " + status.Version + ". Reloading…", "/");
         return;
