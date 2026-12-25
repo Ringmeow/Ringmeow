@@ -534,7 +534,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		}, accountPolicy: func() (accountCallerPolicy, bool) {
 			settings := passwords.snapshot()
 			return settings.AccountCallerPolicies[pair.sipIdentity()], settings.AllowAllCalls
-		}, wa: client, callEvent: webhooks.callStart(passwords.webhookState, func() string {
+		}, wa: client, callEvent: webhooks.callStart(passwords.webhookStateNow, func() string {
 			return callLineTitle(accounts, passwords.snapshot(), pair.sipIdentity())
 		}), logCall: func(id string, who caller, outcome string, seconds int) {
 			saveCtx, cancel := context.WithTimeout(accountCtx, 2*time.Second)

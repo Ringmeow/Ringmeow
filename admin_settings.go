@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -75,6 +76,9 @@ type adminPasswords struct {
 	// webhookKindGenerations go up, per kind of event, whenever that event is
 	// unticked; see webhookSettings.KindGenerations. Guarded by mu.
 	webhookKindGenerations map[string]uint64
+	// webhookNow is a copy of webhookState, replaced whenever the webhook
+	// settings change, so a call can read them without waiting for mu.
+	webhookNow atomic.Pointer[webhookSettings]
 }
 
 func (p *adminPasswords) snapshot() passwordValues {
@@ -341,6 +345,7 @@ func loadAdminPasswordsForSetup(ctx context.Context, db *sql.DB, legacyPath, use
 		users[route.User] = true
 	}
 	p := &adminPasswords{db: db, values: values}
+	p.publishWebhookState()
 	if migrate {
 		if err = p.persist(ctx, values); err != nil {
 			return nil, err

@@ -161,8 +161,7 @@ func TestWebhookRingingAnsweredAndEndedShareTheCallID(t *testing.T) {
 	s.sleep = func(context.Context, time.Duration) bool { t.Error("a webhook was retried"); return false }
 	sent := func() []webhookEvent { mu.Lock(); defer mu.Unlock(); return slices.Clone(got) }
 	for range 3 {
-		job := <-s.queue
-		s.deliver(t.Context(), hook, job)
+		s.send(t.Context(), <-s.queue)
 	}
 	events := sent()
 	if len(events) != 3 || events[0].Event != webhookRinging || events[1].Event != webhookAnswered || events[2].Event != webhookEnded {
@@ -328,5 +327,64 @@ func TestWebhookUntickedEventsStayCancelledWhenTickedAgain(t *testing.T) {
 	want := []string{"ringing fresh", "ringing other", " legacy"}
 	if got := sent(); !slices.Equal(got, want) {
 		t.Fatalf("sent %q, want %q", got, want)
+	}
+}
+
+// A save can hold the settings lock for seconds (the firewall helper, the
+// database). Ringing and answered events are queued while the call waits, so
+// they must not wait for it: neither the settings nor the line's name.
+func TestWebhookCallEventsNeverWaitForTheSettingsLock(t *testing.T) {
+	allowLoopbackWebhooks(t)
+	db, err := openSessionDB(filepath.Join(t.TempDir(), "state.db"), strings.Repeat("d7", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	admin := "admin password for lock test"
+	p, err := loadAdminPasswords(t.Context(), db, "", "6001", admin, "shared SIP password for lock test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hook := "http://127.0.0.1:9/api/webhook/lock"
+	if err := p.saveWebhookSettings(t.Context(), hook, []string{"ringing", "answered", "ended"}, false, admin); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.webhookStateNow(); !slices.Equal(got.URLs, []string{hook}) || !got.sends(webhookRinging) {
+		t.Fatalf("webhookStateNow = %+v after saving", got)
+	}
+	s := newWebhookSender(p.webhookState)
+	line := func() string { return callLineTitle(nil, p.snapshot(), "") }
+	event := s.callStart(p.webhookStateNow, line)
+
+	p.mu.Lock() // a slow save in progress
+	done := make(chan struct{})
+	go func() {
+		event(webhookRinging, "lock-call", caller{Phone: "447700900123", Username: "Misty"})
+		event(webhookAnswered, "lock-call", caller{Phone: "447700900123", Username: "Misty"})
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		p.mu.Unlock()
+		t.Fatal("a call event waited for the settings lock")
+	}
+	p.mu.Unlock()
+	for _, want := range []string{webhookRinging, webhookAnswered} {
+		job := <-s.queue
+		if job.event.Event != want || job.event.CallID != "lock-call" || job.line == nil || job.event.Line != "" {
+			t.Fatalf("queued %+v, want %s with the line left to the worker", job.event, want)
+		}
+	}
+
+	// Saving publishes the new settings for calls: unticking Ringing stops it.
+	if err := p.saveWebhookSettings(t.Context(), hook, []string{"answered", "ended"}, false, admin); err != nil {
+		t.Fatal(err)
+	}
+	event(webhookRinging, "after-save", caller{Phone: "447700900123"})
+	select {
+	case job := <-s.queue:
+		t.Fatalf("queued %+v after Ringing was unticked", job.event)
+	default:
 	}
 }

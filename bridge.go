@@ -286,7 +286,9 @@ func (b *bridge) forward(parent context.Context, call *meowcaller.Call, id strin
 	}
 	from := &sip.FromHeader{DisplayName: identity.Username, Address: sip.Uri{User: number, Host: "ringmeow.local"}}
 	ring, stopRing := context.WithTimeout(ctx, 25*time.Second)
-	b.event(webhookRinging, id, identity)
+	if ctx.Err() == nil { // not when another line has just answered this call
+		b.event(webhookRinging, id, identity)
+	}
 	b.note("Sending SIP INVITE to the SIP device")
 	callID := sip.CallIDHeader(rand.Text() + "@ringmeow.local")
 	if b.dialogs != nil {

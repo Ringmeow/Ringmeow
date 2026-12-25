@@ -336,6 +336,9 @@ type webhookJob struct {
 	urls           []string
 	generation     uint64
 	kindGeneration uint64 // KindGenerations[kind] when the event happened
+	// line, if set, names the event's line; the worker calls it, so finding
+	// the name never holds up a call.
+	line func() string
 }
 
 // eventKind is the kind of an event; events made before 1.0.22 are "ended".
@@ -369,11 +372,16 @@ func newWebhookSender(settings func() webhookSettings) *webhookSender {
 // not answered for a long time, the event is counted as skipped and the
 // worker logs that.
 func (s *webhookSender) add(event webhookEvent, saved webhookSettings) {
+	s.addJob(event, saved, nil)
+}
+
+// addJob is add with the line's name found later by the worker, if line is set.
+func (s *webhookSender) addJob(event webhookEvent, saved webhookSettings, line func() string) {
 	if s == nil || len(saved.URLs) == 0 {
 		return
 	}
 	select {
-	case s.queue <- webhookJob{event: event, urls: append([]string(nil), saved.URLs...), generation: saved.Generation, kindGeneration: saved.KindGenerations[eventKind(event)]}:
+	case s.queue <- webhookJob{event: event, urls: append([]string(nil), saved.URLs...), generation: saved.Generation, kindGeneration: saved.KindGenerations[eventKind(event)], line: line}:
 	default:
 		s.skipped.Add(1)
 	}
@@ -381,14 +389,16 @@ func (s *webhookSender) add(event webhookEvent, saved webhookSettings) {
 
 // callStart returns the bridge's callEvent for one line: it queues a
 // "ringing" or "answered" event when that event is chosen, with the webhook
-// settings of that moment, and never waits for the network.
+// settings of that moment. It runs while the call is waiting, so it never
+// waits for anything: state must not take a lock (webhookStateNow does not),
+// and line, which does, is left to the worker.
 func (s *webhookSender) callStart(state func() webhookSettings, line func() string) func(kind, id string, who caller) {
 	return func(kind, id string, who caller) {
 		saved := state()
 		if !saved.sends(kind) || len(saved.URLs) == 0 {
 			return
 		}
-		s.add(newCallStartEvent(kind, id, who, line(), time.Now(), time.Local), saved)
+		s.addJob(newCallStartEvent(kind, id, who, "", time.Now(), time.Local), saved, line)
 	}
 }
 
@@ -409,11 +419,20 @@ func (s *webhookSender) run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case job := <-s.queue:
-			for _, raw := range job.urls {
-				s.deliver(ctx, raw, job)
-			}
+			s.send(ctx, job)
 			s.reportSkipped()
 		}
+	}
+}
+
+// send names the job's line if that was left to the worker, then sends it
+// to each of its addresses in turn.
+func (s *webhookSender) send(ctx context.Context, job webhookJob) {
+	if job.line != nil {
+		job.event.Line = job.line()
+	}
+	for _, raw := range job.urls {
+		s.deliver(ctx, raw, job)
 	}
 }
 
@@ -500,6 +519,7 @@ func (p *adminPasswords) saveWebhookSettings(ctx context.Context, text string, c
 	}
 	p.noteWebhookChange(next.Webhook)
 	p.values = next
+	p.publishWebhookState()
 	return nil
 }
 
@@ -530,7 +550,25 @@ func (p *adminPasswords) noteWebhookURLs(urls []string) {
 	}
 }
 
-// webhookState is the saved webhook settings with the current generation.
+// publishWebhookState is called with p.mu held (or before p is shared)
+// whenever the webhook settings or generations change: it replaces the copy
+// webhookStateNow reads.
+func (p *adminPasswords) publishWebhookState() {
+	now := p.webhookStateLocked()
+	p.webhookNow.Store(&now)
+}
+
+// webhookStateNow is webhookState without waiting for p.mu, which a save
+// can hold for seconds, for a call that must never wait. Until p has been
+// loaded, there is no webhook.
+func (p *adminPasswords) webhookStateNow() webhookSettings {
+	if now := p.webhookNow.Load(); now != nil {
+		return *now
+	}
+	return webhookSettings{}
+}
+
+// webhookState is the saved webhook settings with the current generations.
 func (p *adminPasswords) webhookState() webhookSettings {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
