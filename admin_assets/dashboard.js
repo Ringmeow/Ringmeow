@@ -98,6 +98,10 @@ function signedOut() {
     clearTimeout(later); // a throttled timer may still be waiting
     later = 0;
     retrying = false;
+    // Input over 30 minutes old cannot keep a session, so it is never sent,
+    // even when a tab that slept past them is hidden before its overdue
+    // timer runs (Codex, PR #21).
+    if (Date.now() - input >= 1800000) return;
     const ago = Math.max(0, Date.now() - input);
     // The next minute runs from the input just reported, not from when this
     // was sent, so a report held up while the tab slept cannot hold back

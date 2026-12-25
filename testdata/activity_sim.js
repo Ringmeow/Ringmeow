@@ -109,6 +109,18 @@ const check = (name, ok, detail) => { console.log(`${ok ? "PASS" : "FAIL"} ${nam
   check("a retry after the tab slept past 30 minutes sends nothing",
     s.reports.length === 2 && s.timers() === 0, s.reports);
 
+  // 4b. The same, but the tab is hidden before the overdue retry runs.
+  fail = 0;
+  s = await scenario(now => (now === fail ? "drop" : 200), async t => {
+    await t.wait(70_000); await t.click();
+    await t.wait(10_000); await t.click();
+    await t.wait(5_000); fail = t.now; await t.hide();
+    t.sleep(40 * MIN); await t.hide();
+    await t.wait(60 * MIN);
+  });
+  check("a slept tab hidden before its overdue retry sends nothing",
+    s.reports.length === 2 && s.timers() === 0, s.reports);
+
   // 5. With Ringmeow never reachable the retries stop before the input is 30
   //    minutes old, and no timer is left.
   s = await scenario(() => "drop", async t => {
