@@ -329,6 +329,36 @@ type webhookSender struct {
 	skipped  atomic.Uint64 // calls skipped because the queue was full
 }
 
+// savedWebhook is how webhook settings are saved, in the settings and in
+// backups. Ringmeow 1.0.22 and earlier read only URLs and send every call's
+// end to them, so when Ended is unticked the addresses are saved as
+// EventURLs, which those versions ignore: a backup restored into one of
+// them then has the webhook turned off, never sending what was unticked.
+type savedWebhook struct {
+	URLs      []string `json:",omitempty"`
+	EventURLs []string `json:",omitempty"` // when Ended is not sent; since 1.0.23
+	Events    []string `json:",omitempty"`
+}
+
+func (w webhookSettings) MarshalJSON() ([]byte, error) {
+	saved := savedWebhook{Events: w.Events}
+	if w.sends(webhookEnded) {
+		saved.URLs = w.URLs
+	} else {
+		saved.EventURLs = w.URLs
+	}
+	return json.Marshal(saved)
+}
+
+func (w *webhookSettings) UnmarshalJSON(data []byte) error {
+	var saved savedWebhook
+	if err := json.Unmarshal(data, &saved); err != nil {
+		return err
+	}
+	*w = webhookSettings{URLs: append(saved.URLs, saved.EventURLs...), Events: saved.Events}
+	return nil
+}
+
 // webhookJob is one call event to send. urls are the addresses saved when
 // the event happened: it is never sent to an address added afterwards.
 type webhookJob struct {

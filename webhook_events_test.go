@@ -428,3 +428,50 @@ func TestWebhookLineNameIsTheOneWhenTheEventHappened(t *testing.T) {
 		t.Fatalf("line %q, want the name when the event happened", got)
 	}
 }
+
+// Restoring a backup into Ringmeow 1.0.22 or earlier, which read only "URLs"
+// and send every call's end there, must never send what the admin unticked:
+// with Ended unticked the addresses are saved where those versions do not
+// look, so for them the webhook is off. Ended-only settings are saved exactly
+// as before 1.0.22.
+func TestWebhookBackupIsSafeInOlderVersions(t *testing.T) {
+	hook := "http://192.168.50.20:8123/api/webhook/x"
+	type olderVersion struct { // what 1.0.22 and earlier read
+		Webhook struct {
+			URLs []string
+		}
+	}
+	for _, tc := range []struct {
+		events    []string
+		older     []string // addresses an older version would send ended calls to
+		savedJSON string
+	}{
+		{nil, []string{hook}, `{"URLs":["` + hook + `"]}`},
+		{[]string{webhookRinging, webhookEnded}, []string{hook}, `{"URLs":["` + hook + `"],"Events":["ringing","ended"]}`},
+		{[]string{webhookRinging}, nil, `{"EventURLs":["` + hook + `"],"Events":["ringing"]}`},
+		{[]string{webhookRinging, webhookAnswered}, nil, `{"EventURLs":["` + hook + `"],"Events":["ringing","answered"]}`},
+	} {
+		values := passwordValues{Webhook: webhookSettings{URLs: []string{hook}, Events: tc.events}}
+		encoded, err := json.Marshal(values)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := mustJSON(t, values.Webhook); got != tc.savedJSON {
+			t.Fatalf("events %v saved as %s, want %s", tc.events, got, tc.savedJSON)
+		}
+		var older olderVersion
+		if err := json.Unmarshal(encoded, &older); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(older.Webhook.URLs, tc.older) {
+			t.Fatalf("events %v: an older version would send ended calls to %v", tc.events, older.Webhook.URLs)
+		}
+		var back passwordValues
+		if err := json.Unmarshal(encoded, &back); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(back.Webhook.URLs, []string{hook}) || !slices.Equal(back.Webhook.Events, tc.events) {
+			t.Fatalf("events %v read back as %+v", tc.events, back.Webhook)
+		}
+	}
+}
