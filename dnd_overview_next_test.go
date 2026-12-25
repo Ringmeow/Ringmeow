@@ -202,3 +202,21 @@ func TestNextQuietAfterDistantExceptionAgreesWithReason(t *testing.T) {
 		}
 	}
 }
+
+// CodeRabbit, PR #20: a report that fails as the tab is hidden is tried
+// again, so the waiting input is not lost.
+func TestFailedActivityReportIsRetried(t *testing.T) {
+	js, err := os.ReadFile("admin_assets/dashboard.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{
+		"else if (response.status >= 500) retry();",
+		"      retry();\n    }",
+		"const retry = () => {",
+	} {
+		if !strings.Contains(string(js), part) {
+			t.Errorf("dashboard.js lacks %q", part)
+		}
+	}
+}

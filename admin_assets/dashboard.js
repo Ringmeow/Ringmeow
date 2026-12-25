@@ -105,9 +105,19 @@ function signedOut() {
       // keepalive lets the report finish after the tab has closed.
       const response = await fetch("/activity", { method: "POST", credentials: "same-origin", keepalive: leaving, body: new URLSearchParams({ token: token.value, ago: String(ago) }) });
       if (response.status === 401) signedOut();
+      else if (response.status >= 500) retry();
     } catch {
-      // Ringmeow may be restarting; the status refresh notices.
+      // Ringmeow may be restarting, or the network dropped as the tab was
+      // hidden; the status refresh notices a restart.
+      retry();
     }
+  };
+  // A report that did not reach Ringmeow keeps its input waiting and is tried
+  // again a minute later, so switching tabs as the network drops cannot lose
+  // it (CodeRabbit, PR #20). Only real input is ever retried, and input over
+  // 30 minutes old cannot keep a session, so the retries stop then.
+  const retry = () => {
+    if (!later && Date.now() + 60000 - input < 1800000) later = setTimeout(send, 60000);
   };
   const stillHere = () => {
     input = Date.now();
