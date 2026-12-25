@@ -71,10 +71,11 @@ func TestWhatsNewSinceKeepsSkippedNotes(t *testing.T) {
 	if strings.Contains(note, whatsNew("1.0.20-1")) {
 		t.Fatal("note from 1.0.20 repeats the 1.0.20 note")
 	}
-	note = whatsNewSince("1.0.0-1", "1.0.24-1")
+	// From 1.0.0 to the newest version, every later note shows.
+	note = whatsNewSince("1.0.0-1", noteVersions[0]+"-1")
 	for _, v := range noteVersions[:len(noteVersions)-1] {
 		if !strings.Contains(note, whatsNew(v+"-1")) {
-			t.Fatalf("note from 1.0.0 to 1.0.24 lacks the %s note", v)
+			t.Fatalf("note from 1.0.0 to the newest lacks the %s note", v)
 		}
 	}
 	if compareVersions("1.0.10", "1.0.9") <= 0 || compareVersions("1.0.5", "1.0.5") != 0 {
