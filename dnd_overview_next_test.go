@@ -97,6 +97,8 @@ func TestDNDOverviewEdgeCasesFromReview(t *testing.T) {
 		{"clocks go forward past the start", dndSchedule{Zone: "Europe/London", Weekly: "Sun 01:30 04:00"}, nil, time.Date(2027, 3, 28, 0, 0, 0, 0, london), "From 02:00"},
 		// 31 October 2027: London shows 01:30 twice; the first (00:30 UTC)
 		// starts quiet hours, before another schedule's 00:45 UTC.
+		{"whole period skipped by the clocks", dndSchedule{Zone: "Europe/London", Weekly: "Sun 01:10 01:40"}, nil, time.Date(2027, 3, 27, 23, 0, 0, 0, london), "From 4 Apr 01:10"},
+		{"period ending as the clocks skip", dndSchedule{Zone: "Europe/London", Weekly: "Sun 01:30 02:00"}, nil, time.Date(2027, 3, 27, 23, 0, 0, 0, london), "From 4 Apr 01:30"},
 		{"clocks go back: first 01:30", dndSchedule{Zone: "Europe/London", Weekly: "Sun 01:30 04:00"}, []accountStatus{{DND: dndSchedule{Zone: "UTC", Weekly: "Sun 00:45 02:00"}}}, time.Date(2027, 10, 31, 0, 0, 0, 0, time.UTC), "From 01:30"},
 	} {
 		if got := dndOverview(tc.global, tc.rows, tc.now); got != tc.want {
@@ -119,6 +121,9 @@ func TestNextQuietAgreesWithReasonMinuteByMinute(t *testing.T) {
 		{Zone: "Europe/London", Weekly: "Sun 01:30 04:00"},
 		{Zone: "Europe/London", Weekly: "Sun 00:30 01:15"},
 		{Zone: "Europe/London", Weekly: "Sat 23:30 01:30"},
+		// Skipped whole when the clocks go forward on 28 March 2027 (Codex).
+		{Zone: "Europe/London", Weekly: "Sun 01:10 01:40"},
+		{Zone: "Europe/London", Weekly: "Sun 01:30 02:00"},
 		{Zone: "Europe/London", Weekly: "Mon 22:00 07:00", Calendar: "ring 2027-03-29T21:00 2027-03-30T08:00"},
 		{Zone: "Europe/London", Weekly: "Mon,Wed 09:00 10:00", Calendar: "ring 2027-03-20T00:00 2027-04-10T09:30\\nquiet 2027-04-02T12:00 2027-04-02T13:00"},
 		{Zone: "America/New_York", Weekly: "Sun 02:30 03:30"},

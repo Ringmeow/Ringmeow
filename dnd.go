@@ -206,8 +206,8 @@ func (s dndSchedule) reason(now time.Time) string {
 // time zone, or zero if it never will by itself. Quiet hours can only begin
 // when a weekly period starts, a calendar period starts or ends, or the
 // clocks change, so only those moments are checked, each with reason(), which
-// stays the single judge. A weekly start is looked for in the week after now
-// and in the week after each calendar period ends, so a long ring exception
+// stays the single judge. A weekly start is looked for in the two weeks after
+// now and after each calendar period ends, so a long ring exception
 // cannot hide the start that follows it (Codex, 1.0.25 review).
 func (s dndSchedule) nextQuiet(now time.Time) time.Time {
 	if s.Calendar == "" && s.Weekly == "" {
@@ -234,7 +234,9 @@ func (s dndSchedule) nextQuiet(now time.Time) time.Time {
 		}
 		for _, anchor := range anchors {
 			local := anchor.In(loc)
-			for day := 0; day <= 7; day++ {
+			// Two weeks, not one: when the clocks go forward over a whole
+			// period, its next start is eight days away (Codex, 1.0.25).
+			for day := 0; day <= 14; day++ {
 				moments = append(moments, dndWallTimes(local.Year(), local.Month(), local.Day()+day, clock.Hour(), clock.Minute(), loc)...)
 			}
 		}
