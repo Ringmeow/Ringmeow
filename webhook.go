@@ -336,8 +336,9 @@ type webhookJob struct {
 	urls           []string
 	generation     uint64
 	kindGeneration uint64 // KindGenerations[kind] when the event happened
-	// line, if set, names the event's line; the worker calls it, so finding
-	// the name never holds up a call.
+	// line, if set, gives the event's line name, looked up in the background
+	// when the event happened; the worker waits for it, so finding the name
+	// never holds up a call.
 	line func() string
 }
 
@@ -390,15 +391,19 @@ func (s *webhookSender) addJob(event webhookEvent, saved webhookSettings, line f
 // callStart returns the bridge's callEvent for one line: it queues a
 // "ringing" or "answered" event when that event is chosen, with the webhook
 // settings of that moment. It runs while the call is waiting, so it never
-// waits for anything: state must not take a lock (webhookStateNow does not),
-// and line, which does, is left to the worker.
+// waits for anything: state must not take a lock (webhookStateNow does not).
+// line, which does, starts at once in the background, so the event carries
+// the line's name from when it happened, even if the account is renamed
+// while the event waits to be sent; the worker waits for it instead.
 func (s *webhookSender) callStart(state func() webhookSettings, line func() string) func(kind, id string, who caller) {
 	return func(kind, id string, who caller) {
 		saved := state()
 		if !saved.sends(kind) || len(saved.URLs) == 0 {
 			return
 		}
-		s.addJob(newCallStartEvent(kind, id, who, "", time.Now(), time.Local), saved, line)
+		title := make(chan string, 1) // never blocks the lookup, even if the event is dropped
+		go func() { title <- line() }()
+		s.addJob(newCallStartEvent(kind, id, who, "", time.Now(), time.Local), saved, func() string { return <-title })
 	}
 }
 

@@ -388,3 +388,43 @@ func TestWebhookCallEventsNeverWaitForTheSettingsLock(t *testing.T) {
 	default:
 	}
 }
+
+// A ringing or answered event carries the line's name from when it happened,
+// even if the account is renamed while the event waits to be sent, and
+// looking the name up never holds up the call.
+func TestWebhookLineNameIsTheOneWhenTheEventHappened(t *testing.T) {
+	settings := webhookSettings{URLs: []string{"http://192.168.50.20:8123/api/webhook/x"}, Events: []string{webhookRinging, webhookAnswered, webhookEnded}}
+	s := newWebhookSender(func() webhookSettings { return settings })
+	var mu sync.Mutex
+	name := "Home"
+	looked := make(chan struct{}, 4)
+	release := make(chan struct{})
+	line := func() string {
+		<-release // the settings lock is held by a save, say
+		mu.Lock()
+		defer mu.Unlock()
+		looked <- struct{}{}
+		return name
+	}
+	start := s.callStart(func() webhookSettings { return settings }, line)
+	done := make(chan struct{})
+	go func() { start(webhookRinging, "rename-call", caller{Phone: "447700900123"}); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the call waited for the line name")
+	}
+	job := <-s.queue
+	close(release)
+	select { // looked up straight away, while the event waits
+	case <-looked:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the line name was not looked up when the event happened")
+	}
+	mu.Lock()
+	name = "Work" // renamed before the event is sent
+	mu.Unlock()
+	if got := job.line(); got != "Home" {
+		t.Fatalf("line %q, want the name when the event happened", got)
+	}
+}
