@@ -93,7 +93,7 @@ function signedOut() {
   let sent = Date.now(); // loading the page counted as use
   let input = sent;
   let later = 0;
-  const send = async () => {
+  const send = async (leaving = false) => {
     clearTimeout(later); // a throttled timer may still be waiting
     later = 0;
     const ago = Math.max(0, Date.now() - input);
@@ -102,7 +102,8 @@ function signedOut() {
     // fresh input past the 30 minutes (CodeRabbit, PR #19).
     sent = input;
     try {
-      const response = await fetch("/activity", { method: "POST", credentials: "same-origin", body: new URLSearchParams({ token: token.value, ago: String(ago) }) });
+      // keepalive lets the report finish after the tab has closed.
+      const response = await fetch("/activity", { method: "POST", credentials: "same-origin", keepalive: leaving, body: new URLSearchParams({ token: token.value, ago: String(ago) }) });
       if (response.status === 401) signedOut();
     } catch {
       // Ringmeow may be restarting; the status refresh notices.
@@ -120,6 +121,15 @@ function signedOut() {
   for (const kind of ["pointerdown", "keydown", "wheel", "touchstart"]) {
     window.addEventListener(kind, stillHere, { passive: true, capture: true });
   }
+  // Input still waiting for its minute is sent at once when the tab is hidden
+  // or closed, so it is not lost (CodeRabbit, PR #19).
+  const leaving = () => {
+    if (later) send(true);
+  };
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") leaving();
+  });
+  window.addEventListener("pagehide", leaving);
 })();
 
 async function refreshStatus() {

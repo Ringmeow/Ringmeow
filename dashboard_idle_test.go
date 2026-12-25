@@ -328,7 +328,7 @@ func TestActivityInBetweenIsSentWithItsTime(t *testing.T) {
 	}
 	// A report held up while the tab slept must not restart the minute from
 	// when it was sent, or fresh input could wait past the 30 minutes.
-	sendFn := activity[strings.Index(activity, "const send = async () => {"):]
+	sendFn := activity[strings.Index(activity, "const send = async (leaving = false) => {"):]
 	sendFn = sendFn[:strings.Index(sendFn, "\n  };\n")]
 	if strings.Contains(sendFn, "sent = Date.now()") {
 		t.Fatal("dashboard.js: send must time the next minute from the input it reports, not from when it ran")

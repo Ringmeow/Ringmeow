@@ -234,7 +234,35 @@ func dndOverview(global dndSchedule, rows []accountStatus, now time.Time) string
 			return "On for some"
 		}
 	}
+	// Quiet hours that are set up but not silencing calls yet say when they
+	// next start, so a schedule is not mistaken for being switched off.
+	next := global.nextQuiet(now)
+	for _, row := range rows {
+		if row.Hidden {
+			continue
+		}
+		if at := row.DND.nextQuiet(now); !at.IsZero() && (next.IsZero() || at.Before(next)) {
+			next = at
+		}
+	}
+	if !next.IsZero() {
+		return dndFrom(next, now)
+	}
 	return "Off"
+}
+
+// dndFrom words the next start briefly for the overview badge, in the time
+// zone of the schedule it came from: "From 22:00" today, "From Mon 22:00"
+// within the week, else "From 2 Jan 22:00".
+func dndFrom(at, now time.Time) string {
+	today := now.In(at.Location())
+	switch {
+	case at.Year() == today.Year() && at.YearDay() == today.YearDay():
+		return "From " + at.Format("15:04")
+	case at.Before(today.AddDate(0, 0, 6)):
+		return "From " + at.Format("Mon 15:04")
+	}
+	return "From " + at.Format("2 Jan 15:04")
 }
 
 // linkWarningDelay keeps short reconnects, such as after a restart, from

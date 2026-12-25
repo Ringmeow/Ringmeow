@@ -202,6 +202,43 @@ func (s dndSchedule) reason(now time.Time) string {
 	return ""
 }
 
+// nextQuiet is when this schedule next starts silencing calls, in its own
+// time zone, or zero if it never will by itself. Quiet hours can only begin
+// when a weekly period starts, a quiet calendar period starts or a ring
+// calendar period ends, so those moments are the only ones checked.
+func (s dndSchedule) nextQuiet(now time.Time) time.Time {
+	if s.Calendar == "" && s.Weekly == "" {
+		return time.Time{}
+	}
+	loc, err := s.location()
+	if err != nil {
+		return time.Time{}
+	}
+	var moments []time.Time
+	for _, fields := range dndLines(s.Calendar) {
+		start, _ := dndTimeInLocation(fields[1], loc)
+		end, _ := dndTimeInLocation(fields[2], loc)
+		moments = append(moments, start, end)
+	}
+	local := now.In(loc)
+	for _, fields := range dndLines(s.Weekly) {
+		clock, err := time.Parse("15:04", fields[1])
+		if err != nil {
+			continue
+		}
+		for day := 0; day <= 7; day++ {
+			moments = append(moments, time.Date(local.Year(), local.Month(), local.Day()+day, clock.Hour(), clock.Minute(), 0, 0, loc))
+		}
+	}
+	slices.SortFunc(moments, func(a, b time.Time) int { return a.Compare(b) })
+	for _, at := range moments {
+		if at.After(now) && s.reason(at) != "" {
+			return at.In(loc)
+		}
+	}
+	return time.Time{}
+}
+
 func (p *adminPasswords) saveDND(ctx context.Context, account string, schedule dndSchedule) error {
 	if account == "" {
 		return errors.New("Pair this WhatsApp account first.")

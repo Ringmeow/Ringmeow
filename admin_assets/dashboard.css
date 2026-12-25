@@ -327,6 +327,7 @@ html.christmas { background: #f5f7f2; --accent: #176044; --muted: #53685d; }
 .overview-avatar.sip-avatar { background: #e6f2fa; }
 .overview-badge { margin-left: auto; white-space: normal; text-align: center; border-radius: 999px; background: #edf0ed; padding: 6px 10px; color: #546257; font-weight: 700; font-size: .78rem; max-width: 145px; }
 .overview-badge[data-state="Connected"], .overview-badge[data-state="Registered"] { background: #def2e4; color: #23633e; }
+.overview-badge[data-state^="From "] { background: #dff3f1; color: #145f5a; }
 .overview-badge.gold, .overview-badge[data-state="On for all"], .overview-badge[data-state="On for some"], .overview-badge[data-state="Waiting for registration"], .overview-badge[data-state="Reconnecting"] { color: #795619; background: #fff0d6; }
 .overview-dnd:hover strong { color: var(--accent); }
 .overview-quick-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; margin-top: 16px; }
