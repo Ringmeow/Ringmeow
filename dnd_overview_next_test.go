@@ -99,6 +99,10 @@ func TestDNDOverviewEdgeCasesFromReview(t *testing.T) {
 		// starts quiet hours, before another schedule's 00:45 UTC.
 		{"whole period skipped by the clocks", dndSchedule{Zone: "Europe/London", Weekly: "Sun 01:10 01:40"}, nil, time.Date(2027, 3, 27, 23, 0, 0, 0, london), "From 4 Apr 01:10"},
 		{"period ending as the clocks skip", dndSchedule{Zone: "Europe/London", Weekly: "Sun 01:30 02:00"}, nil, time.Date(2027, 3, 27, 23, 0, 0, 0, london), "From 4 Apr 01:30"},
+		// CodeRabbit, PR #20: a clock change long after now, at the end of a
+		// distant ring exception, is still found.
+		{"clock change after a distant exception", dndSchedule{Zone: "Europe/London", Weekly: "Sun 01:30 04:00", Calendar: "ring 2026-12-25T00:00 2300-03-24T00:00"}, nil, noon, "From 25 Mar 2300 02:00"},
+		{"over a year away shows the year", dndSchedule{Zone: "Europe/London", Calendar: "quiet 2028-01-02T18:00 2028-01-02T20:00"}, nil, noon, "From 2 Jan 2028 18:00"},
 		{"clocks go back: first 01:30", dndSchedule{Zone: "Europe/London", Weekly: "Sun 01:30 04:00"}, []accountStatus{{DND: dndSchedule{Zone: "UTC", Weekly: "Sun 00:45 02:00"}}}, time.Date(2027, 10, 31, 0, 0, 0, 0, time.UTC), "From 01:30"},
 	} {
 		if got := dndOverview(tc.global, tc.rows, tc.now); got != tc.want {
@@ -165,6 +169,36 @@ func TestNextQuietAgreesWithReasonMinuteByMinute(t *testing.T) {
 			if !got.Equal(want) {
 				t.Errorf("%+v from %v: predicted %v, reason() starts at %v", s, now, got.UTC(), want.UTC())
 			}
+		}
+	}
+}
+
+// The badge's prediction after a distant exception matches reason() itself,
+// minute by minute, around the exception's end (CodeRabbit, PR #20).
+func TestNextQuietAfterDistantExceptionAgreesWithReason(t *testing.T) {
+	london, _ := time.LoadLocation("Europe/London")
+	for _, s := range []dndSchedule{
+		{Zone: "Europe/London", Weekly: "Sun 01:30 04:00", Calendar: "ring 2026-12-25T00:00 2300-03-24T00:00"},
+		{Zone: "Europe/London", Weekly: "Sun 01:10 01:40", Calendar: "ring 2026-12-25T00:00 2300-03-20T00:00"},
+		{Zone: "America/New_York", Weekly: "Sun 02:15 02:45", Calendar: "ring 2026-12-25T00:00 2290-03-05T00:00"},
+	} {
+		if err := s.validate(); err != nil {
+			t.Fatal(err)
+		}
+		now := time.Date(2026, 12, 25, 12, 0, 0, 0, london)
+		got := s.nextQuiet(now)
+		loc, _ := s.location()
+		lines := dndLines(s.Calendar)
+		end, _ := dndTimeInLocation(lines[0][2], loc)
+		want := time.Time{}
+		for m := end; m.Before(end.AddDate(0, 0, 30)); m = m.Add(time.Minute) {
+			if s.reason(m) != "" {
+				want = m
+				break
+			}
+		}
+		if want.IsZero() || !got.Equal(want) {
+			t.Errorf("%+v: predicted %v, reason() starts at %v", s, got, want)
 		}
 	}
 }

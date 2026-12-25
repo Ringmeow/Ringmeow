@@ -282,16 +282,19 @@ func (s dndSchedule) nextQuiet(now time.Time) time.Time {
 		}
 	}
 	// When the clocks go forward past a start time, quiet hours begin at the
-	// change itself.
-	if len(moments) != 0 {
-		last := slices.MaxFunc(moments, func(a, b time.Time) int { return a.Compare(b) })
-		for at, i := now, 0; i < 400; i++ {
-			_, end := at.In(loc).ZoneBounds()
-			if end.IsZero() || end.After(last) {
-				break
+	// change itself. Clock changes are looked for in each search window, so
+	// one after a distant exception is not missed (CodeRabbit, PR #20).
+	if len(dndLines(s.Weekly)) != 0 {
+		for _, anchor := range anchors {
+			limit := anchor.AddDate(0, 0, 16)
+			for at, i := anchor, 0; i < 8; i++ {
+				_, end := at.In(loc).ZoneBounds()
+				if end.IsZero() || end.After(limit) {
+					break
+				}
+				moments = append(moments, end)
+				at = end
 			}
-			moments = append(moments, end)
-			at = end
 		}
 	}
 	slices.SortFunc(moments, func(a, b time.Time) int { return a.Compare(b) })

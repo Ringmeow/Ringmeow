@@ -253,7 +253,8 @@ func dndOverview(global dndSchedule, rows []accountStatus, now time.Time) string
 
 // dndFrom words the next start briefly for the overview badge, in the time
 // zone of the schedule it came from: "From 22:00" today, "From Mon 22:00"
-// within the week, else "From 2 Jan 22:00".
+// within the week, "From 2 Jan 22:00" within about a year, else with the
+// year, "From 2 Jan 2028 22:00".
 func dndFrom(at, now time.Time) string {
 	today := now.In(at.Location())
 	switch {
@@ -261,8 +262,10 @@ func dndFrom(at, now time.Time) string {
 		return "From " + at.Format("15:04")
 	case at.Before(today.AddDate(0, 0, 6)):
 		return "From " + at.Format("Mon 15:04")
+	case at.Before(today.AddDate(0, 11, 0)):
+		return "From " + at.Format("2 Jan 15:04")
 	}
-	return "From " + at.Format("2 Jan 15:04")
+	return "From " + at.Format("2 Jan 2006 15:04")
 }
 
 // linkWarningDelay keeps short reconnects, such as after a restart, from
