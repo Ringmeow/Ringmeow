@@ -626,6 +626,11 @@ html.christmas { background-color: #fff8e6; --accent: #027a82; --muted: #4b5d70;
    card, with short text and the admin password and buttons in a footer. */
 .dashboard-page { grid-template-columns: 264px minmax(0, 1fr); column-gap: 0; }
 .dashboard-page > .top { position: sticky; top: 12px; margin: 12px 16px 0; border: 2px solid var(--rm-navy); border-radius: 22px; box-shadow: 4px 4px 0 var(--rm-navy); background: #fff; }
+/* A cream strip behind the floating top bar, from the top of the window to
+   the middle of the bar, so the page never shows through above it or by its
+   rounded corners when scrolling. It sits under the bar (z-index 10) and over
+   the page. The dots are fixed to the window, like the bar. */
+.dashboard-page::before { content: ""; position: fixed; z-index: 9; top: 0; left: 0; right: 0; height: var(--top-cover, 46px); background-color: #fff8e6; background-image: radial-gradient(rgba(11, 47, 84, .07) 1.2px, transparent 1.3px); background-size: 22px 22px; background-attachment: fixed; pointer-events: none; }
 .dashboard-page .bar { min-height: 68px; padding: 8px 14px 8px 22px; }
 .dashboard-page .top nav { display: flex; align-items: center; gap: 10px; }
 .dashboard-page .top nav form { margin: 0; }
@@ -672,6 +677,7 @@ html.christmas .dashboard-sidebar { border-right: 2px solid var(--rm-navy); }
 /* Phones: the menu folds away behind the Menu button. */
 @media (max-width: 720px) {
   .dashboard-page > .top { top: 8px; margin: 8px 10px 0; border-radius: 18px; }
+  .dashboard-page::before { --top-cover: 37px; }
   .dashboard-page .bar { min-height: 58px; padding: 6px 8px 6px 14px; }
   .dashboard-page .brand-image { height: 34px; width: auto; }
   .menu-toggle { display: inline-flex; align-items: center; gap: 6px; }
