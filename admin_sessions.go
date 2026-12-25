@@ -118,18 +118,23 @@ func (s *adminSessions) authorized(r *http.Request, password [32]byte, active bo
 
 // touch restarts the 30 minutes for r's session, once r has passed every
 // check (signed in, same origin, form token), so a refused request never
-// counts as the admin doing something.
-func (s *adminSessions) touch(r *http.Request) {
+// counts as the admin doing something. It reports false, reviving nothing,
+// if the session ran out while the request was arriving.
+func (s *adminSessions) touch(r *http.Request) bool {
 	cookie, err := r.Cookie(adminSessionCookie(r))
 	if err != nil {
-		return
+		return false
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if session, ok := s.active[cookie.Value]; ok && session.live(sessionNow()) {
-		session.lastActive = sessionNow()
-		s.active[cookie.Value] = session
+	session, ok := s.active[cookie.Value]
+	now := sessionNow()
+	if !ok || !session.live(now) {
+		return false
 	}
+	session.lastActive = now
+	s.active[cookie.Value] = session
+	return true
 }
 
 func (s *adminSessions) logout(w http.ResponseWriter, r *http.Request) {

@@ -172,6 +172,29 @@ func TestDashboardSignsOutAfter30MinutesWithoutUse(t *testing.T) {
 		t.Fatal("signing in after an update page was signed out: wrong message")
 	}
 
+	// The activity signal arriving as the 30 minutes run out answers signed
+	// out and revives nothing (CodeRabbit, PR #18): the clock moves on
+	// between the sign-in check and the refresh.
+	cookie, _ = signIn("")
+	wait(29*time.Minute + 59*time.Second)
+	calls := 0
+	sessionNow = func() time.Time {
+		calls++
+		if calls > 1 {
+			return now.Add(2 * time.Second)
+		}
+		return now
+	}
+	code := request("POST", "/activity", url.Values{"token": {token}}, cookie).Code
+	sessionNow = func() time.Time { return now }
+	if calls < 2 || code != http.StatusUnauthorized {
+		t.Fatalf("activity at the expiry instant: %d after %d clock reads, want 401", code, calls)
+	}
+	wait(2 * time.Second)
+	if signedIn(cookie) {
+		t.Fatal("activity at the expiry instant revived the session")
+	}
+
 	// A wrong password keeps the section to go back to (CodeRabbit, PR #18),
 	// and only a checked section name.
 	for view, want := range map[string]string{"webhook": `name="view" type="hidden" value="webhook"`, `"><script>`: `name="view" type="hidden" value=""`, "": `name="view" type="hidden" value=""`} {
@@ -207,6 +230,13 @@ func TestUpdateProgressNeverKeepsTheSessionByItself(t *testing.T) {
 		t.Fatal("dashboard.js: a signed-out answer must not claim Ringmeow restarted or the update finished")
 	case !strings.Contains(signedOut, `"/login?signedout=update&view=updates"`):
 		t.Fatal("dashboard.js: a signed-out answer must send the admin to sign in and see Software updates")
+	}
+	// Every other request that finds the admin signed out (such as the
+	// activity signal) takes the same way while an update is watched.
+	general := string(js)[strings.Index(string(js), "function signedOut() {"):]
+	general = general[:strings.Index(general, "const valid")]
+	if !strings.Contains(general, `document.getElementById("update-progress")`) || !strings.Contains(general, `"/login?signedout=update&view=updates"`) {
+		t.Fatal("dashboard.js: signedOut must send the admin to the update sign-in while an update is watched")
 	}
 }
 

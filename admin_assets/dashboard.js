@@ -68,6 +68,12 @@ if (sipAccessForm) {
 // one on screen (after saving, the address is the section's page, such as
 // /webhook, with nothing after #).
 function signedOut() {
+  // While an update is being watched, signing in again should show how it
+  // went, whichever request noticed (CodeRabbit, PR #18).
+  if (document.getElementById("update-progress")) {
+    window.location.replace("/login?signedout=update&view=updates");
+    return;
+  }
   const valid = name => /^[a-z][a-z0-9-]{0,39}$/.test(name || "");
   let view = location.hash.slice(1);
   if (!valid(view)) view = document.querySelector("[data-dashboard-view]:not([hidden])")?.dataset.dashboardView;

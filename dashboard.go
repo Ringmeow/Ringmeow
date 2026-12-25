@@ -1580,8 +1580,12 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 				return
 			}
 		}
-		if signedIn && adminActivity(r) {
-			sessions.touch(r)
+		// The activity signal says nothing else, so if the session ran out
+		// while it arrived, it answers signed out (CodeRabbit, PR #18).
+		// Other requests carry on as before: a long upload is not cut off.
+		if signedIn && adminActivity(r) && !sessions.touch(r) && r.URL.Path == "/activity" {
+			http.Error(w, "Sign in to Ringmeow again.", http.StatusUnauthorized)
+			return
 		}
 		mux.ServeHTTP(w, r)
 	})
