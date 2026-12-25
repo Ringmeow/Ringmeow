@@ -1068,9 +1068,9 @@ jobs:
           (cd dist && printf '%s  Ringmeow.deb\n' "$(cat Ringmeow.deb.sha256)" | sha256sum -c -)
           tag="v$(dpkg-deb -f dist/Ringmeow.deb Version)"
           cat > release-notes.md <<'NOTES'
-          ### A click is never lost when the network drops
+          ### The Dashboard tries again if a click could not be reported
 
-          - **Dashboard sign-out:** if the network drops just as you switch away from a Dashboard tab, your last click, keypress or scroll is now sent again a minute later instead of being lost, so the Dashboard never signs you out early.
+          - **Dashboard sign-out:** if the Dashboard cannot report your last click, keypress or scroll when you switch tabs, for example because the network dropped, it now tries again a minute later while the tab stays open. A closed tab cannot try again, and an expired sign-in stays expired.
           - Nothing else changes.
 
           ### Earlier in 1.0.25: Do Not Disturb says when quiet hours start

@@ -158,7 +158,7 @@ const backupReminderAge = 90 * 24 * time.Hour
 // an entry get a plain "updated" note with a link to the release notes.
 func whatsNew(version string) string {
 	notes := map[string]string{
-		"1.0.26": "If the network drops just as you switch away from a Dashboard tab, your last click is now sent again a minute later instead of being lost, so the Dashboard never signs you out early. Nothing else changes.",
+		"1.0.26": "If the Dashboard cannot report your last click when you switch tabs, for example because the network dropped, it now tries again a minute later while the tab stays open. Nothing else changes.",
 		"1.0.25": "When quiet hours are set up but not silencing calls yet, the Dashboard overview now says when they start, such as From 22:00, instead of Off. A click made just before you close a Dashboard tab now still counts towards the 30 minutes.",
 		"1.0.24": "The Dashboard's 30 minutes without use now run from your last click, keypress or scroll, so it never signs you out early. The FRITZ!Box steps explain why an IP phone set up on the FRITZ!Box itself needs a login with a letter in it. The top bar no longer lets the page show through when you scroll, and Ben and Jerry's medals have a navy star.",
 		"1.0.23": "The Dashboard now signs you out after 30 minutes without use, and you sign back in to the same section. Webhook for calls is more careful: a Ringing event is no longer queued once another line has answered, the line name is the one at the time of the call, and a backup restored into an older version never sends events you unticked.",
