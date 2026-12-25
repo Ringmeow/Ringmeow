@@ -10,10 +10,11 @@ if (start < 0 || end < 0) { console.log("FAIL could not find the activity code")
 const block = src.slice(start, end + 7);
 const MIN = 60000;
 
-// network(now) returns a status number, or "drop" for a network error.
+// network(now) returns a status number, "drop" for a network error, or
+// "hold" to keep the response pending until the steps call release().
 async function scenario(network, steps) {
   let now = 1_000_000;
-  const timers = [], reports = [], listeners = {}, docListeners = {};
+  const timers = [], reports = [], listeners = {}, docListeners = {}, held = [];
   let signedOut = 0;
   const document = {
     visibilityState: "visible",
@@ -23,7 +24,8 @@ async function scenario(network, steps) {
   const window = { addEventListener: (k, f) => { (listeners[k] ||= []).push(f); } };
   const fetch = async (url, opts) => {
     reports.push({ at: now, ago: Number(opts.body.get("ago")), keepalive: opts.keepalive });
-    const r = network(now);
+    let r = network(now);
+    if (r === "hold") r = await new Promise(resolve => held.push(resolve));
     if (r === "drop") throw new TypeError("network error");
     return { status: r };
   };
@@ -48,6 +50,7 @@ async function scenario(network, steps) {
     click: async () => { listeners.pointerdown.forEach(f => f()); await settle(); },
     hide: async () => { document.visibilityState = "hidden"; docListeners.visibilitychange(); await settle(); },
     sleep: ms => { now += ms; }, // the tab is suspended: no timers run
+    release: async result => { held.shift()(result); await settle(); await settle(); },
     reports, timers: () => timers.filter(x => x.f).length, signedOut: () => signedOut,
   };
   await steps(api);
@@ -128,7 +131,37 @@ const check = (name, ok, detail) => { console.log(`${ok ? "PASS" : "FAIL"} ${nam
   });
   const last = s.reports[s.reports.length - 1];
   check("retries stop before the input is 30 minutes old",
-    last.ago < 30 * MIN && s.reports.length <= 31 && s.timers() === 0, { n: s.reports.length, last });
+    last.ago >= 29 * MIN && last.ago < 30 * MIN && s.reports.length === 30 && s.timers() === 0, { n: s.reports.length, last });
+
+  // 5b. Input arrives while a report is still on its way; it is reported when
+  //     its minute is up whether that report then succeeds or fails, and a
+  //     failure of the older report is not retried (CodeRabbit, PR #21).
+  for (const result of [200, "drop", 503]) {
+    let hold = true;
+    s = await scenario(() => (hold ? (hold = false, "hold") : 200), async t => {
+      await t.wait(70_000); await t.click();          // report on its way
+      await t.wait(20_000); await t.click(); clicked = t.now;
+      await t.wait(5_000); await t.release(result);
+      await t.wait(10 * MIN);
+    });
+    const later = s.reports[1];
+    check(`input during a report that ends ${result} is reported once its minute is up`,
+      s.reports.length === 2 && later && later.at === s.reports[0].at + MIN && later.at - later.ago === clicked && s.timers() === 0, s.reports);
+  }
+
+  // 5c. An older report fails only after newer input has been reported: the
+  //     older input is not retried, as the newer report covered it.
+  {
+    let hold = true;
+    s = await scenario(() => (hold ? (hold = false, "hold") : 200), async t => {
+      await t.wait(70_000); await t.click();          // report on its way
+      await t.wait(20_000); await t.click();          // reported at its minute
+      await t.wait(50_000); await t.release("drop");  // the old report fails
+      await t.wait(10 * MIN);
+    });
+    check("an older report failing after a newer one is not retried",
+      s.reports.length === 2 && s.timers() === 0, s.reports);
+  }
 
   // 6. Without input nothing is ever sent.
   s = await scenario(() => 200, async t => { await t.wait(120 * MIN); await t.hide(); });

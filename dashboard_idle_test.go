@@ -327,7 +327,7 @@ func TestActivityInBetweenIsSentWithItsTime(t *testing.T) {
 	// that failed (CodeRabbit, PR #20), and only while that input is under 30
 	// minutes old, so no timer runs without input.
 	if strings.Contains(activity, "setInterval") || strings.Count(activity, "setTimeout(") != 2 ||
-		!strings.Contains(activity, "if (later || Date.now() + 60000 - input >= 1800000) return;") {
+		!strings.Contains(activity, "if (reported !== input || later || Date.now() + 60000 - input >= 1800000) return;") {
 		t.Fatal("dashboard.js: the activity signal must only follow real input, never a repeating timer")
 	}
 	// A report held up while the tab slept must not restart the minute from

@@ -213,9 +213,9 @@ func TestFailedActivityReportIsRetried(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, part := range []string{
-		"else if (response.status >= 500) retry();",
-		"      retry();\n    }",
-		"const retry = () => {",
+		"else if (response.status >= 500) retry(reported);",
+		"      retry(reported);\n    }",
+		"const retry = reported => {",
 		"} else if (!later || retrying) {",
 		"if (Date.now() - input < 1800000) send();",
 		"if (Date.now() - input >= 1800000) return;",
@@ -241,7 +241,7 @@ func TestActivityReportingBehaviour(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, node, "testdata/activity_sim.js", "admin_assets/dashboard.js").CombinedOutput() // #nosec G204 -- fixed test paths
-	if err != nil || strings.Contains(string(out), "FAIL") || strings.Count(string(out), "PASS") != 9 {
+	if err != nil || strings.Contains(string(out), "FAIL") || strings.Count(string(out), "PASS") != 13 {
 		t.Fatalf("activity simulation: %v\n%s", err, out)
 	}
 }
