@@ -25,7 +25,8 @@
     }
     sessionStorage.removeItem(storageKey);
     const loginView = document.getElementById("login-view");
-    if (loginView && params.get("view") === "backup") loginView.value = "backup";
+    const returnView = params.get("view") || "";
+    if (loginView && /^[a-z][a-z0-9-]{0,39}$/.test(returnView)) loginView.value = returnView;
     return;
   }
   const supplied = /^#setup=([0-9a-f]{64})$/.exec(location.hash);

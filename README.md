@@ -204,7 +204,7 @@ Ringmeow is licensed under [GNU GPL version 3](LICENSE). Its dependencies retain
 - Link WhatsApp accounts by QR code and forward incoming voice calls to a compatible SIP phone, softphone, or PBX.
 - Choose who can ring through with an allow list, a block list, and Do Not Disturb schedules.
 - Use shared SIP credentials or configure dedicated credentials for a linked account, and give SIP devices friendly names.
-- Manage WhatsApp accounts and SIP registration from the dashboard. Protect dashboard sign-in with an admin password and optional authenticator MFA.
+- Manage WhatsApp accounts and SIP registration from the dashboard. Protect dashboard sign-in with an admin password and optional authenticator MFA. The Dashboard signs out after 30 minutes without use (a page left open refreshing itself does not count) and 8 hours after signing in; signing in again returns to the section you were on.
 - Back up and restore settings, credentials, and linked sessions with a passphrase-encrypted backup.
 - See your recent WhatsApp calls on the Dashboard and what happened to each one: answered, not answered, blocked, silenced by Do Not Disturb, or no phone online.
 - See a Dashboard warning when a linked WhatsApp account stays disconnected, and optionally ring your SIP phones or receive an encrypted e-mail alert.

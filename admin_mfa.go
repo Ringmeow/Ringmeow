@@ -180,7 +180,7 @@ func registerMFA(mux *http.ServeMux, passwords *adminPasswords, sessions *adminS
 	mux.HandleFunc("POST /mfa", func(w http.ResponseWriter, r *http.Request) {
 		current := passwords.snapshot()
 		auth := current.sessionCredential()
-		if !sessions.authorized(r, auth) {
+		if !sessions.authorized(r, auth, true) {
 			http.Error(w, "Sign in to Ringmeow again.", http.StatusUnauthorized)
 			return
 		}

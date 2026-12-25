@@ -63,11 +63,42 @@ if (sipAccessForm) {
   showSIPAccess();
 }
 
+// signedOut goes to the sign-in page, which brings the admin back to the
+// section they were on.
+function signedOut() {
+  const view = location.hash.slice(1);
+  const back = /^[a-z][a-z0-9-]{0,39}$/.test(view) ? "&view=" + view : "";
+  window.location.replace("/login?signedout=expired" + back);
+}
+
+// The Dashboard signs out after 30 minutes without use. Moving between its
+// sections does not reach Ringmeow, so clicking, typing or scrolling tells
+// it the admin is still here, at most once a minute. Refreshing the status
+// by itself does not count.
+(() => {
+  const token = document.querySelector('input[name="token"]');
+  if (!token || !document.querySelector("[data-dashboard-view]")) return;
+  let last = Date.now();
+  const stillHere = async () => {
+    if (Date.now() - last < 60000) return;
+    last = Date.now();
+    try {
+      const response = await fetch("/activity", { method: "POST", credentials: "same-origin", body: new URLSearchParams({ token: token.value }) });
+      if (response.status === 401) signedOut();
+    } catch {
+      // Ringmeow may be restarting; the status refresh notices.
+    }
+  };
+  for (const kind of ["pointerdown", "keydown", "wheel", "touchstart"]) {
+    window.addEventListener(kind, stillHere, { passive: true, capture: true });
+  }
+})();
+
 async function refreshStatus() {
   try {
     const response = await fetch("/status", { cache: "no-store", credentials: "same-origin" });
     if (response.status === 401 || response.status === 403) {
-      window.location.replace("/login");
+      signedOut();
       return;
     }
     if (!response.ok) throw new Error("Status unavailable");

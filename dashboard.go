@@ -547,12 +547,8 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		_ = signInTemplate.Execute(w, view)
 	}
 	mux.HandleFunc("GET /login", func(w http.ResponseWriter, r *http.Request) {
-		if sessions.authorized(r, passwords.snapshot().sessionCredential()) {
-			destination := "/"
-			if r.URL.Query().Get("view") == "backup" {
-				destination = "/#backup"
-			}
-			http.Redirect(w, r, destination, http.StatusSeeOther)
+		if sessions.authorized(r, passwords.snapshot().sessionCredential(), false) {
+			http.Redirect(w, r, signInDestination(r.URL.Query().Get("view")), http.StatusSeeOther)
 			return
 		}
 		message := ""
@@ -560,6 +556,8 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			message = "Admin password created. Sign in to Ringmeow."
 		} else if r.URL.Query().Get("signedout") == "1" {
 			message = "You are signed out."
+		} else if r.URL.Query().Get("signedout") == "expired" {
+			message = "You were signed out to keep your Dashboard safe. Sign in to carry on where you were."
 		} else if r.URL.Query().Get("mfa") == "disabled" {
 			message = "Two-step verification is disabled. Sign in again."
 		}
@@ -653,11 +651,13 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			renderLogin(w, r, http.StatusTooManyRequests, "Too many active sessions. Sign out on another device.")
 			return
 		}
-		destination := "/"
-		if r.PostForm.Get("view") == "backup" {
-			destination = "/#backup"
-		}
-		http.Redirect(w, r, destination, http.StatusSeeOther)
+		http.Redirect(w, r, signInDestination(r.PostForm.Get("view")), http.StatusSeeOther)
+	})
+	// The Dashboard sends this when the admin clicks, types or scrolls, at
+	// most once a minute, as moving between its sections does not otherwise
+	// reach Ringmeow. Reaching here has already restarted the 30 minutes.
+	mux.HandleFunc("POST /activity", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("POST /logout", func(w http.ResponseWriter, r *http.Request) {
 		sessions.logout(w, r)
@@ -1520,7 +1520,8 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			((r.URL.Path == "/dashboard.css" || r.URL.Path == "/setup.js" || r.URL.Path == "/login-cartoon.webp" || r.URL.Path == "/login-christmas.webp" || r.URL.Path == "/ringmeow-logo.svg" || r.URL.Path == "/ringmeow-icon.svg" || r.URL.Path == "/favicon.svg") && r.Method == http.MethodGet)
 		setupRestore := r.Method == http.MethodPost && r.URL.Path == "/restore" && r.URL.Query().Get("setup") == "restore" &&
 			connection.backup != nil && setupAllowed(r) && passwords.setupPending()
-		if !public && !setupRestore && !sessions.authorized(r, passwords.snapshot().sessionCredential()) {
+		signedIn := !public && !setupRestore
+		if signedIn && !sessions.authorized(r, passwords.snapshot().sessionCredential(), false) {
 			if r.Method == http.MethodGet && r.URL.Path == "/" {
 				http.Redirect(w, r, "/login", http.StatusSeeOther)
 			} else {
@@ -1572,8 +1573,27 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 				return
 			}
 		}
+		if signedIn && adminActivity(r) {
+			sessions.touch(r)
+		}
 		mux.ServeHTTP(w, r)
 	})
+}
+
+// signInDestination is where signing in leads: the Dashboard section the
+// admin was on (a name like "call-history", from the address after #), or
+// the overview. Only such names are accepted, so it always stays on the
+// Dashboard.
+func signInDestination(view string) string {
+	if len(view) == 0 || len(view) > 40 || view[0] < 'a' || view[0] > 'z' {
+		return "/"
+	}
+	for _, c := range view {
+		if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-' {
+			return "/"
+		}
+	}
+	return "/#" + view
 }
 
 // restartNotConfirmed is shown when a form that restarts Ringmeow arrives
