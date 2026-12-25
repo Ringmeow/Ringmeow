@@ -75,3 +75,91 @@ func TestActivityIsReportedWhenTheTabCloses(t *testing.T) {
 		}
 	}
 }
+
+// Codex, 1.0.25 review: a ring exception can push the next start more than
+// a week away, and on the nights the clocks change a start time can be
+// skipped or shown twice.
+func TestDNDOverviewEdgeCasesFromReview(t *testing.T) {
+	london, _ := time.LoadLocation("Europe/London")
+	noon := time.Date(2026, 12, 25, 12, 0, 0, 0, london)
+	for _, tc := range []struct {
+		name   string
+		global dndSchedule
+		rows   []accountStatus
+		now    time.Time
+		want   string
+	}{
+		{"ring exception over next Monday", dndSchedule{Zone: "Europe/London", Weekly: "Mon 22:00 07:00", Calendar: "ring 2026-12-28T21:00 2026-12-29T08:00"}, nil, noon, "From 4 Jan 22:00"},
+		{"long ring exception ending in the morning", dndSchedule{Zone: "Europe/London", Weekly: "Mon,Tue,Wed,Thu,Fri,Sat,Sun 22:00 07:00", Calendar: "ring 2026-12-25T10:00 2027-01-10T08:00"}, nil, noon, "From 10 Jan 22:00"},
+		{"long ring exception ending at night", dndSchedule{Zone: "Europe/London", Weekly: "Mon,Tue,Wed,Thu,Fri,Sat,Sun 22:00 07:00", Calendar: "ring 2026-12-25T10:00 2027-01-10T23:00"}, nil, noon, "From 10 Jan 23:00"},
+		// 28 March 2027: London's clocks go from 01:00 GMT to 02:00 BST, so
+		// 01:30 never happens and quiet hours start at 02:00.
+		{"clocks go forward past the start", dndSchedule{Zone: "Europe/London", Weekly: "Sun 01:30 04:00"}, nil, time.Date(2027, 3, 28, 0, 0, 0, 0, london), "From 02:00"},
+		// 31 October 2027: London shows 01:30 twice; the first (00:30 UTC)
+		// starts quiet hours, before another schedule's 00:45 UTC.
+		{"clocks go back: first 01:30", dndSchedule{Zone: "Europe/London", Weekly: "Sun 01:30 04:00"}, []accountStatus{{DND: dndSchedule{Zone: "UTC", Weekly: "Sun 00:45 02:00"}}}, time.Date(2027, 10, 31, 0, 0, 0, 0, time.UTC), "From 01:30"},
+	} {
+		if got := dndOverview(tc.global, tc.rows, tc.now); got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
+	}
+	// The first 01:30 is meant, not the second.
+	s := dndSchedule{Zone: "Europe/London", Weekly: "Sun 01:30 04:00"}
+	if got := s.nextQuiet(time.Date(2027, 10, 31, 0, 0, 0, 0, time.UTC)); !got.Equal(time.Date(2027, 10, 31, 0, 30, 0, 0, time.UTC)) {
+		t.Errorf("clocks go back: next start %v, want 00:30 UTC", got.UTC())
+	}
+}
+
+// nextQuiet must agree with reason() itself: stepping minute by minute, the
+// first quiet minute after now is the one predicted, across both clock
+// changes, ring and quiet exceptions and several time zones.
+func TestNextQuietAgreesWithReasonMinuteByMinute(t *testing.T) {
+	schedules := []dndSchedule{
+		{Zone: "Europe/London", Weekly: "Mon,Tue,Wed,Thu,Fri,Sat,Sun 22:00 07:00"},
+		{Zone: "Europe/London", Weekly: "Sun 01:30 04:00"},
+		{Zone: "Europe/London", Weekly: "Sun 00:30 01:15"},
+		{Zone: "Europe/London", Weekly: "Sat 23:30 01:30"},
+		{Zone: "Europe/London", Weekly: "Mon 22:00 07:00", Calendar: "ring 2027-03-29T21:00 2027-03-30T08:00"},
+		{Zone: "Europe/London", Weekly: "Mon,Wed 09:00 10:00", Calendar: "ring 2027-03-20T00:00 2027-04-10T09:30\\nquiet 2027-04-02T12:00 2027-04-02T13:00"},
+		{Zone: "America/New_York", Weekly: "Sun 02:30 03:30"},
+		{Zone: "America/New_York", Weekly: "Sun 01:30 02:00"},
+		{Zone: "Australia/Lord_Howe", Weekly: "Sun 01:45 03:00"},
+		{Zone: "UTC", Calendar: "quiet 2027-04-01T10:00 2027-04-01T11:00"},
+	}
+	for i := range schedules {
+		schedules[i].Calendar = strings.ReplaceAll(schedules[i].Calendar, "\\n", "\n")
+	}
+	starts := []time.Time{
+		time.Date(2027, 3, 13, 12, 0, 0, 0, time.UTC), time.Date(2027, 3, 27, 23, 0, 0, 0, time.UTC),
+		time.Date(2027, 3, 28, 0, 59, 0, 0, time.UTC), time.Date(2027, 4, 3, 10, 0, 0, 0, time.UTC),
+		time.Date(2027, 10, 30, 22, 0, 0, 0, time.UTC), time.Date(2027, 10, 31, 0, 40, 0, 0, time.UTC),
+		time.Date(2027, 11, 6, 12, 0, 0, 0, time.UTC), time.Date(2027, 10, 2, 13, 0, 0, 0, time.UTC),
+	}
+	for _, s := range schedules {
+		if err := s.validate(); err != nil {
+			t.Fatalf("%+v: %v", s, err)
+		}
+		for _, now := range starts {
+			if s.reason(now) != "" {
+				continue
+			}
+			want := time.Time{}
+			for m := now.Add(time.Minute); m.Before(now.Add(30 * 24 * time.Hour)); m = m.Add(time.Minute) {
+				if s.reason(m) != "" {
+					want = m
+					break
+				}
+			}
+			got := s.nextQuiet(now)
+			if want.IsZero() {
+				if !got.IsZero() && got.Before(now.Add(30*24*time.Hour)) {
+					t.Errorf("%+v from %v: predicted %v, but nothing starts within 30 days", s, now, got)
+				}
+				continue
+			}
+			if !got.Equal(want) {
+				t.Errorf("%+v from %v: predicted %v, reason() starts at %v", s, now, got.UTC(), want.UTC())
+			}
+		}
+	}
+}

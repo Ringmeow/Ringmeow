@@ -204,8 +204,11 @@ func (s dndSchedule) reason(now time.Time) string {
 
 // nextQuiet is when this schedule next starts silencing calls, in its own
 // time zone, or zero if it never will by itself. Quiet hours can only begin
-// when a weekly period starts, a quiet calendar period starts or a ring
-// calendar period ends, so those moments are the only ones checked.
+// when a weekly period starts, a calendar period starts or ends, or the
+// clocks change, so only those moments are checked, each with reason(), which
+// stays the single judge. A weekly start is looked for in the week after now
+// and in the week after each calendar period ends, so a long ring exception
+// cannot hide the start that follows it (Codex, 1.0.25 review).
 func (s dndSchedule) nextQuiet(now time.Time) time.Time {
 	if s.Calendar == "" && s.Weekly == "" {
 		return time.Time{}
@@ -214,20 +217,39 @@ func (s dndSchedule) nextQuiet(now time.Time) time.Time {
 	if err != nil {
 		return time.Time{}
 	}
+	anchors := []time.Time{now}
 	var moments []time.Time
 	for _, fields := range dndLines(s.Calendar) {
 		start, _ := dndTimeInLocation(fields[1], loc)
 		end, _ := dndTimeInLocation(fields[2], loc)
 		moments = append(moments, start, end)
+		if end.After(now) {
+			anchors = append(anchors, end)
+		}
 	}
-	local := now.In(loc)
 	for _, fields := range dndLines(s.Weekly) {
 		clock, err := time.Parse("15:04", fields[1])
 		if err != nil {
 			continue
 		}
-		for day := 0; day <= 7; day++ {
-			moments = append(moments, time.Date(local.Year(), local.Month(), local.Day()+day, clock.Hour(), clock.Minute(), 0, 0, loc))
+		for _, anchor := range anchors {
+			local := anchor.In(loc)
+			for day := 0; day <= 7; day++ {
+				moments = append(moments, dndWallTimes(local.Year(), local.Month(), local.Day()+day, clock.Hour(), clock.Minute(), loc)...)
+			}
+		}
+	}
+	// When the clocks go forward past a start time, quiet hours begin at the
+	// change itself.
+	if len(moments) != 0 {
+		last := slices.MaxFunc(moments, func(a, b time.Time) int { return a.Compare(b) })
+		for at, i := now, 0; i < 400; i++ {
+			_, end := at.In(loc).ZoneBounds()
+			if end.IsZero() || end.After(last) {
+				break
+			}
+			moments = append(moments, end)
+			at = end
 		}
 	}
 	slices.SortFunc(moments, func(a, b time.Time) int { return a.Compare(b) })
@@ -237,6 +259,22 @@ func (s dndSchedule) nextQuiet(now time.Time) time.Time {
 		}
 	}
 	return time.Time{}
+}
+
+// dndWallTimes lists every moment the clocks in loc show this date and time:
+// none when the clocks skip it, two when they go back and show it twice.
+func dndWallTimes(year int, month time.Month, day, hour, minute int, loc *time.Location) []time.Time {
+	wall := time.Date(year, month, day, hour, minute, 0, 0, time.UTC)
+	guess := time.Date(year, month, day, hour, minute, 0, 0, loc)
+	var times []time.Time
+	for _, around := range []time.Time{guess.Add(-24 * time.Hour), guess, guess.Add(24 * time.Hour)} {
+		_, offset := around.Zone()
+		at := wall.Add(-time.Duration(offset) * time.Second).In(loc)
+		if at.Format(dndDateTime) == wall.Format(dndDateTime) && !slices.ContainsFunc(times, at.Equal) {
+			times = append(times, at)
+		}
+	}
+	return times
 }
 
 func (p *adminPasswords) saveDND(ctx context.Context, account string, schedule dndSchedule) error {
