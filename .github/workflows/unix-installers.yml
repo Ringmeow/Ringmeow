@@ -1068,7 +1068,12 @@ jobs:
           (cd dist && printf '%s  Ringmeow.deb\n' "$(cat Ringmeow.deb.sha256)" | sha256sum -c -)
           tag="v$(dpkg-deb -f dist/Ringmeow.deb Version)"
           cat > release-notes.md <<'NOTES'
-          ### Do Not Disturb says when quiet hours start
+          ### A click is never lost when the network drops
+
+          - **Dashboard sign-out:** if the network drops just as you switch away from a Dashboard tab, your last click, keypress or scroll is now sent again a minute later instead of being lost, so the Dashboard never signs you out early.
+          - Nothing else changes.
+
+          ### Earlier in 1.0.25: Do Not Disturb says when quiet hours start
 
           - **Do Not Disturb:** when quiet hours are set up but not silencing calls yet, the Dashboard overview now says when they start, such as "From 22:00" or "From Mon 22:00", instead of "Off". While they are silencing calls it still says "On for all" or "On for some".
           - **Dashboard sign-out:** a click, keypress or scroll made just before you close or switch away from a Dashboard tab now still counts towards the 30 minutes.
