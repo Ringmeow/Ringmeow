@@ -346,3 +346,22 @@ func TestSignedOutRemembersTheSectionOnScreen(t *testing.T) {
 		t.Fatal("dashboard.js: signing out must fall back to the section on screen when the address has no #")
 	}
 }
+
+// Ringmeow's SIP usernames are 1-20 digits, so the FRITZ!Box tip puts the
+// letter in the login of an IP phone set up on the FRITZ!Box itself, never
+// in Ringmeow's username (Codex HOLD at 8e5f5da).
+func TestFRITZBoxTipKeepsRingmeowUsernameDigits(t *testing.T) {
+	for _, name := range []string{"docs/SETUP.md", "admin_assets/dashboard.html", "calls.go", ".github/workflows/unix-installers.yml"} {
+		raw, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(raw)
+		if strings.Contains(text, "ringmeow-home") || regexp.MustCompile(`(?i)SIP username with (at least one|a) letter`).MatchString(text) {
+			t.Errorf("%s tells people to put a letter in Ringmeow's SIP username, which only takes digits", name)
+		}
+		if !strings.Contains(text, "IP phone") || !strings.Contains(text, "letter in it") {
+			t.Errorf("%s: the FRITZ!Box tip must name the IP phone's login on the FRITZ!Box", name)
+		}
+	}
+}

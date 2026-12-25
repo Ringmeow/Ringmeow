@@ -1071,7 +1071,7 @@ jobs:
           ### Exactly 30 minutes, a FRITZ!Box tip and a few finishing touches
 
           - **Dashboard sign-out:** the 30 minutes without use now run from your last click, keypress or scroll. Before, the Dashboard could sign you out up to a minute early.
-          - **FRITZ!Box:** the setup guide and the Dashboard's FRITZ!Box steps now say to use a SIP username with a letter in it. If a username on the FRITZ!Box matches the number of someone who calls you, the box can turn that caller away.
+          - **FRITZ!Box:** the setup guide and the Dashboard's FRITZ!Box steps now explain that an IP phone set up on the FRITZ!Box itself needs a login with a letter in it. If that login matches the number of someone who calls you, the box can turn that caller away. Ringmeow's own SIP username stays digits only.
           - **The Dashboard's top bar** no longer lets the page show through above it when you scroll.
           - **Ben and Jerry's medals** in the sign-in pictures now have a navy star.
           - Nothing else changes.
