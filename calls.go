@@ -158,7 +158,7 @@ const backupReminderAge = 90 * 24 * time.Hour
 // an entry get a plain "updated" note with a link to the release notes.
 func whatsNew(version string) string {
 	notes := map[string]string{
-		"1.0.23": "The Dashboard now signs you out after 30 minutes without use, and you sign back in to the same section. Webhook for calls is more careful: a Ringing event is never sent once another line has answered, the line name is the one at the time of the call, and a backup restored into an older version never sends events you unticked.",
+		"1.0.23": "The Dashboard now signs you out after 30 minutes without use, and you sign back in to the same section. Webhook for calls is more careful: a Ringing event is no longer queued once another line has answered, the line name is the one at the time of the call, and a backup restored into an older version never sends events you unticked.",
 		"1.0.22": "Webhook for calls can now send each call as it happens: when it starts ringing your home phones, when it is answered, and when it ends, with one call ID across all three. Choose the events under Webhook for calls. Webhooks you already set up keep working as before.",
 		"1.0.21": "On a tall screen, short Dashboard pages such as Connection & ports no longer start with a big empty space under the top bar, and the Ringmeow logo in the top bar is now the same size as on the website. Nothing else changes.",
 		"1.0.20": "New Webhook for calls sends each call to your home automation, such as Home Assistant. A new Log page shows Ringmeow's latest messages to help find problems. The Dashboard has a fresh look: the top bar and menu are rounded cards, settings are grouped into cards, and on phones the menu folds away behind a Menu button.",

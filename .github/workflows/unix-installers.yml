@@ -1072,7 +1072,7 @@ jobs:
 
           - **Dashboard sign-out:** the Dashboard now signs you out after 30 minutes without use, as well as 8 hours after you signed in. Clicking, typing and scrolling count as use; the Dashboard refreshing itself does not. After signing back in you return to the same section.
           - **Webhook for calls:**
-            - When a WhatsApp group call rings on more than one line, a **Ringing** event is never sent for a line after another line has answered.
+            - When a WhatsApp group call rings on more than one line, a **Ringing** event is no longer queued for a line once another line has answered. (One already waiting to be sent can still arrive just after the answer.)
             - The line name in **Ringing** and **Answered** events is the one at the time of the call, even if the WhatsApp account is renamed straight afterwards.
             - Restoring a backup into Ringmeow 1.0.22 or earlier never sends events you unticked: if **Ended** is unticked, the webhook is off in those versions until you set it up there.
           - Messages on settings pages, such as **Webhook saved**, are now as wide as the card below them.
