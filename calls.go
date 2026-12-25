@@ -206,9 +206,6 @@ func whatsNewSince(seen, version string) string {
 		return notes[0]
 	}
 	for _, earlier := range noteVersions {
-		if len(notes) == 3 {
-			break
-		}
 		if compareVersions(earlier, base) < 0 && compareVersions(earlier, seenBase) > 0 {
 			notes = append(notes, whatsNew(earlier))
 		}

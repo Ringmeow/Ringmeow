@@ -96,8 +96,11 @@ function signedOut() {
   const send = async () => {
     clearTimeout(later); // a throttled timer may still be waiting
     later = 0;
-    sent = Date.now();
-    const ago = Math.max(0, sent - input);
+    const ago = Math.max(0, Date.now() - input);
+    // The next minute runs from the input just reported, not from when this
+    // was sent, so a report held up while the tab slept cannot hold back
+    // fresh input past the 30 minutes (CodeRabbit, PR #19).
+    sent = input;
     try {
       const response = await fetch("/activity", { method: "POST", credentials: "same-origin", body: new URLSearchParams({ token: token.value, ago: String(ago) }) });
       if (response.status === 401) signedOut();

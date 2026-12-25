@@ -312,7 +312,8 @@ func TestActivityInBetweenIsSentWithItsTime(t *testing.T) {
 	activity = activity[:strings.Index(activity, "\n})();\n")]
 	for _, want := range []string{
 		"ago: String(ago)", // says how long ago the input was
-		"const ago = Math.max(0, sent - input);",
+		"const ago = Math.max(0, Date.now() - input);",
+		"sent = input;",                   // the next minute runs from the input reported (PR #19)
 		"input = Date.now();",             // every input is remembered
 		"later = setTimeout(send, wait);", // and sent when the minute is up
 		"} else if (!later) {",            // with at most one waiting
@@ -324,6 +325,13 @@ func TestActivityInBetweenIsSentWithItsTime(t *testing.T) {
 	}
 	if strings.Contains(activity, "setInterval") || strings.Count(activity, "setTimeout(") != 1 {
 		t.Fatal("dashboard.js: the activity signal must only follow real input, never a repeating timer")
+	}
+	// A report held up while the tab slept must not restart the minute from
+	// when it was sent, or fresh input could wait past the 30 minutes.
+	sendFn := activity[strings.Index(activity, "const send = async () => {"):]
+	sendFn = sendFn[:strings.Index(sendFn, "\n  };\n")]
+	if strings.Contains(sendFn, "sent = Date.now()") {
+		t.Fatal("dashboard.js: send must time the next minute from the input it reports, not from when it ran")
 	}
 	// Only input schedules a signal: the one setTimeout is inside stillHere,
 	// which only the input events call.
