@@ -38,6 +38,11 @@ func TestDashboardSpareHeightGoesBelowThePages(t *testing.T) {
 	if !strings.Contains("\n"+string(css), "\n.brand-image { display: block; width: auto; height: 44px; max-width: 100%; }\n") {
 		t.Fatal("dashboard.css: the top bar logo should be 44px tall, as on www.ringmeow.com")
 	}
+	// A message on a settings page (such as "Webhook saved") is as wide as
+	// the settings card below it, not the whole page.
+	if !strings.Contains(string(css), "\n.settings-view { max-width: 1100px; }\n") || !strings.Contains(string(css), "\n.notice[data-notice-view]:not([data-notice-view=\"overview\"]) { max-width: 1100px; }\n") {
+		t.Fatal("dashboard.css: settings-page messages should be as wide as the settings card")
+	}
 }
 
 // An update that skips releases still shows their notes, such as the
