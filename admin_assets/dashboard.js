@@ -64,10 +64,14 @@ if (sipAccessForm) {
 }
 
 // signedOut goes to the sign-in page, which brings the admin back to the
-// section they were on.
+// section they were on: the one named after # in the address, or else the
+// one on screen (after saving, the address is the section's page, such as
+// /webhook, with nothing after #).
 function signedOut() {
-  const view = location.hash.slice(1);
-  const back = /^[a-z][a-z0-9-]{0,39}$/.test(view) ? "&view=" + view : "";
+  const valid = name => /^[a-z][a-z0-9-]{0,39}$/.test(name || "");
+  let view = location.hash.slice(1);
+  if (!valid(view)) view = document.querySelector("[data-dashboard-view]:not([hidden])")?.dataset.dashboardView;
+  const back = valid(view) && view !== "overview" ? "&view=" + view : "";
   window.location.replace("/login?signedout=expired" + back);
 }
 

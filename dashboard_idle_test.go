@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -133,5 +134,18 @@ func TestDashboardSignsOutAfter30MinutesWithoutUse(t *testing.T) {
 	}
 	if body := request("GET", "/login?signedout=expired&view=webhook", nil, nil).Body.String(); !strings.Contains(body, "You were signed out to keep your Dashboard safe") {
 		t.Fatal("no message after being signed out")
+	}
+}
+
+// After a save the address is the section's page (such as /webhook) with
+// nothing after #, so signing out must fall back to the section on screen.
+// Checked in Chromium on the rendered Dashboard (Codex's case, 1.0.23).
+func TestSignedOutRemembersTheSectionOnScreen(t *testing.T) {
+	js, err := os.ReadFile("admin_assets/dashboard.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(js), `if (!valid(view)) view = document.querySelector("[data-dashboard-view]:not([hidden])")?.dataset.dashboardView;`) {
+		t.Fatal("dashboard.js: signing out must fall back to the section on screen when the address has no #")
 	}
 }
