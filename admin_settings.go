@@ -75,6 +75,9 @@ type adminPasswords struct {
 	// unsavedPark holds the latest parking whose save failed, so removing
 	// that unlinked slot still deletes the login it left behind.
 	unsavedPark map[string]parkAttempt
+	// linkEnded holds the linked devices whose WhatsApp link ended in this
+	// run (a device's link ends once: pairing again makes a new device).
+	linkEnded map[string]time.Time
 	// activating holds, for each number with a retry running to turn its
 	// login on, the context of the slot it retries for.
 	activating      map[string]context.Context

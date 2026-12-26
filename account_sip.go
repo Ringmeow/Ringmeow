@@ -265,6 +265,15 @@ func (p *adminPasswords) parkAccountSIP(ctx context.Context, account, device str
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if device != "" {
+		// Whatever happens to the login below, this device's link is over:
+		// a pairing or connection of it still being handled must not turn
+		// the login on.
+		if p.linkEnded == nil {
+			p.linkEnded = make(map[string]time.Time)
+		}
+		p.linkEnded[device] = now
+	}
 	paired, pairedHere := p.pairedAt[account]
 	if pairedHere && paired.After(now) {
 		// The number paired again after this link ended (in another slot,
@@ -282,12 +291,14 @@ func (p *adminPasswords) parkAccountSIP(ctx context.Context, account, device str
 	if tried, failed := p.unsavedPark[account]; failed {
 		by, at = tried.device, tried.at
 	}
-	if !at.IsZero() && by != device && (!pairedHere || !paired.After(at)) {
+	if !at.IsZero() && by != device && (!pairedHere || !paired.After(at) || paired.Sub(at) > parkedSIPKeep) {
 		// Another link of this number parked it, and this link has not
-		// paired since: that parking belongs to the other link's slot, so
-		// this one neither takes it over nor parks again. (An older slot
-		// finishing late, or one rebuilt after a restart from a device
-		// WhatsApp could not delete.)
+		// paired since within the 30 days: that parking belongs to the
+		// other link's slot, so this one neither takes it over nor parks
+		// again. (An older slot finishing late, one rebuilt after a restart
+		// from a device WhatsApp could not delete, or a pairing that came too
+		// late, whose deleting the login could not be saved: the retry
+		// still deletes it.)
 		return time.Time{}, nil
 	}
 	p.markUnlinked(account)
@@ -380,10 +391,17 @@ func (p *adminPasswords) disableRoute(identity string) {
 	delete(p.routes, identity)
 }
 
-// Restore credentials only after a successful pair for this exact identity.
-func (p *adminPasswords) activatePairedSIP(ctx context.Context, identity string, shared *registrar, now time.Time) error {
+// Restore credentials only after a successful pair for this exact identity
+// on linked device device.
+func (p *adminPasswords) activatePairedSIP(ctx context.Context, identity, device string, shared *registrar, now time.Time) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if _, ended := p.linkEnded[device]; ended {
+		// This device's link already ended (WhatsApp reports the logout on
+		// its own goroutine, so it can be handled first): leave the login
+		// as that logout left it.
+		return nil
+	}
 	saved := p.values.AccountSIP[identity]
 	if saved.parked() && saved.ParkedAt.After(now) || p.unsavedPark[identity].at.After(now) {
 		// This pairing's link ended (and parked the login) before this

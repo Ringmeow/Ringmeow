@@ -142,13 +142,13 @@ func TestEncryptedBackupAndRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	resumed.initializeRoutes(shared)
-	if err := resumed.activatePairedSIP(ctx, "999@s.whatsapp.net", shared, time.Now()); err != nil {
+	if err := resumed.activatePairedSIP(ctx, "999@s.whatsapp.net", "999:1@s.whatsapp.net", shared, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if resumed.outgoingRegistrar("6222", shared) != nil {
 		t.Fatal("mismatched identity activated")
 	}
-	if err := resumed.activatePairedSIP(ctx, account, shared, time.Now()); err != nil {
+	if err := resumed.activatePairedSIP(ctx, account, "restored-device", shared, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if resumed.outgoingRegistrar("6222", shared) == nil {

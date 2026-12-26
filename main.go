@@ -504,7 +504,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 				pairedAt := time.Now()
 				pair.mu.Unlock()
 				if !revoked {
-					if err := passwords.activatePairedSIP(ctx, account, registry, pairedAt); err != nil {
+					if err := passwords.activatePairedSIP(ctx, account, event.ID.String(), registry, pairedAt); err != nil {
 						log.Print("Could not turn the saved SIP login back on yet; trying again.")
 						go passwords.keepActivating(pair.root, account, registry, 30*time.Second)
 					}

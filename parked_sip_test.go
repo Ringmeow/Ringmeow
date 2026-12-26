@@ -21,7 +21,9 @@ import (
 const (
 	devA  = "447700900100:11@s.whatsapp.net"
 	devA2 = "447700900100:12@s.whatsapp.net"
+	devA3 = "447700900100:13@s.whatsapp.net"
 	devB  = "447700900200:11@s.whatsapp.net"
+	devB2 = "447700900200:12@s.whatsapp.net"
 )
 
 // parkedSIPFixture gives number A its own line (6002) and B nothing yet.
@@ -98,7 +100,7 @@ func TestOwnLineIsParkedAndComesBackForTheSameNumber(t *testing.T) {
 	}
 
 	// Another number pairing does not get it.
-	if err := p.activatePairedSIP(ctx, b, shared, time.Now()); err != nil {
+	if err := p.activatePairedSIP(ctx, b, devB2, shared, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if _, user := p.accountRoute(b, shared); user != "" || !p.snapshot().AccountSIP[a].parked() {
@@ -106,7 +108,7 @@ func TestOwnLineIsParkedAndComesBackForTheSameNumber(t *testing.T) {
 	}
 
 	// The same number pairing again brings it back, unchanged.
-	if err := p.activatePairedSIP(ctx, a, shared, time.Now()); err != nil {
+	if err := p.activatePairedSIP(ctx, a, devA2, shared, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if _, user := p.accountRoute(a, shared); user != "6002" {
@@ -133,7 +135,7 @@ func TestParkedLineExpiresWithoutARestart(t *testing.T) {
 		if _, err := p.parkAccountSIP(ctx, a, devA, parkedAt); err != nil {
 			t.Fatal(err)
 		}
-		if err := p.activatePairedSIP(ctx, a, shared, parkedAt.Add(tc.age)); err != nil {
+		if err := p.activatePairedSIP(ctx, a, devA2, shared, parkedAt.Add(tc.age)); err != nil {
 			t.Fatal(err)
 		}
 		if _, user := p.accountRoute(a, shared); (user == "6002") != tc.back {
@@ -153,7 +155,7 @@ func TestParkedLineExpiresWithoutARestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.values = next
-	if err := p.activatePairedSIP(ctx, a, shared, time.Now().Add(10*parkedSIPKeep)); err != nil {
+	if err := p.activatePairedSIP(ctx, a, devA2, shared, time.Now().Add(10*parkedSIPKeep)); err != nil {
 		t.Fatal(err)
 	}
 	if _, user := p.accountRoute(a, shared); user != "6002" {
@@ -203,7 +205,7 @@ func TestRemovingTheUnlinkedSlotDeletesOnlyAParkedLogin(t *testing.T) {
 	if _, err := p.parkAccountSIP(ctx, a, devA, first); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.activatePairedSIP(ctx, a, shared, time.Now()); err != nil {
+	if err := p.activatePairedSIP(ctx, a, devA2, shared, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if err := p.forgetAccountSIP(ctx, "", a, devA); err != nil || p.snapshot().AccountSIP[a].User != "6002" {
@@ -246,7 +248,7 @@ func TestNewLoginReplacesAParkedOneWithTheSameUsername(t *testing.T) {
 	if _, user := p.accountRoute(b, shared); user != "6002" {
 		t.Fatal("the new number did not get the login")
 	}
-	if err := p.activatePairedSIP(ctx, a, shared, time.Now()); err != nil {
+	if err := p.activatePairedSIP(ctx, a, devA2, shared, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if _, user := p.accountRoute(a, shared); user != "" {
@@ -320,7 +322,7 @@ func TestRestartWithTheOldDeviceKeepsTheLoginParked(t *testing.T) {
 		t.Fatalf("parking again must report the original time: %v %v", stored, err)
 	}
 	// A live link (PairSuccess or Connected) turns it on.
-	if err := p.activatePairedSIP(ctx, a, shared, now.Add(2*time.Hour)); err != nil {
+	if err := p.activatePairedSIP(ctx, a, devA2, shared, now.Add(2*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	if _, user := p.accountRoute(a, shared); user != "6002" {
@@ -351,7 +353,7 @@ func TestFirstOwnLoginCannotBeSavedAfterTheLinkEnded(t *testing.T) {
 			t.Fatalf("%s: a route was installed", name)
 		}
 		// Paired again: saving works.
-		if err := p.activatePairedSIP(ctx, b, shared, time.Now()); err != nil {
+		if err := p.activatePairedSIP(ctx, b, devB2, shared, time.Now()); err != nil {
 			t.Fatal(err)
 		}
 		if err := p.changeAccountSIP(ctx, shared, b, admin, "6003", other, other, "", false); err != nil {
@@ -498,7 +500,7 @@ func TestParkedLoginJourneyThroughAccountSlots(t *testing.T) {
 	if _, user := p.accountRoute(b, shared); user != "" {
 		t.Fatal("B's parked line still routes")
 	}
-	if err := p.activatePairedSIP(ctx, b, shared, time.Now()); err != nil {
+	if err := p.activatePairedSIP(ctx, b, devB2, shared, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if _, user := p.accountRoute(b, shared); user != "6003" {
@@ -561,7 +563,7 @@ func TestLineIsSwitchedOffWhenTheParkingCannotBeSaved(t *testing.T) {
 		t.Fatalf("REGISTER for the switched-off login returned %d, want 403", tx.last)
 	}
 	// A new pairing turns the line back on.
-	if err := p.activatePairedSIP(ctx, a, shared, time.Now()); err != nil {
+	if err := p.activatePairedSIP(ctx, a, devA2, shared, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if _, user := p.accountRoute(a, shared); user != "6002" {
@@ -593,7 +595,7 @@ func TestRemovingAStaleSlotKeepsTheNumbersNewPairing(t *testing.T) {
 		t.Fatal("the login was not parked")
 	}
 	// The same number pairs in a new slot.
-	if err := p.activatePairedSIP(ctx, a, shared, time.Now()); err != nil {
+	if err := p.activatePairedSIP(ctx, a, devA2, shared, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	stale.forgetLocal = func(context.Context) error { return nil }
@@ -621,7 +623,7 @@ func TestConnectionCannotUndoAParking(t *testing.T) {
 	if _, user := p.accountRoute(a, shared); user != "" || !p.snapshot().AccountSIP[a].parked() {
 		t.Fatal("a connection undid the parking")
 	}
-	if err := p.activatePairedSIP(ctx, a, shared, time.Now()); err != nil {
+	if err := p.activatePairedSIP(ctx, a, devA2, shared, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if _, user := p.accountRoute(a, shared); user != "6002" {
@@ -665,7 +667,7 @@ func TestSwitchedOffLoginDoesNotFallBackToTheSharedLine(t *testing.T) {
 	// Pairing again, but turning the login back on cannot be saved.
 	failing, cancel := context.WithCancel(ctx)
 	cancel()
-	if err := p.activatePairedSIP(failing, a, shared, time.Now()); err == nil {
+	if err := p.activatePairedSIP(failing, a, devA2, shared, time.Now()); err == nil {
 		t.Fatal("the failed save was not reported")
 	}
 	route, user := p.accountRoute(a, shared)
@@ -692,7 +694,7 @@ func TestRetryAfterAFailedPairingSaveCountsFromThePairing(t *testing.T) {
 	failing, cancel := context.WithCancel(ctx)
 	cancel()
 	// Paired within the 30 days, but the save fails.
-	if err := p.activatePairedSIP(failing, a, shared, time.Now()); err == nil {
+	if err := p.activatePairedSIP(failing, a, devA2, shared, time.Now()); err == nil {
 		t.Fatal("the failed save was not reported")
 	}
 	// The retry comes after the 30 days; the login is still brought back.
@@ -706,7 +708,7 @@ func TestRetryAfterAFailedPairingSaveCountsFromThePairing(t *testing.T) {
 	if _, err := p.parkAccountSIP(ctx, a, devA, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.activatePairedSIP(failing, a, shared, time.Now()); err == nil {
+	if err := p.activatePairedSIP(failing, a, devA2, shared, time.Now()); err == nil {
 		t.Fatal("the failed save was not reported")
 	}
 	done := make(chan struct{})
@@ -733,7 +735,7 @@ func TestOldSlotCannotParkANewerPairingOfTheSameNumber(t *testing.T) {
 	if _, err := p.parkAccountSIP(ctx, a, devA, unlinkedAt); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.activatePairedSIP(ctx, a, shared, unlinkedAt.Add(time.Second)); err != nil {
+	if err := p.activatePairedSIP(ctx, a, devA2, shared, unlinkedAt.Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	if stored, err := p.parkAccountSIP(ctx, a, devA, unlinkedAt); err != nil || !stored.IsZero() {
@@ -810,7 +812,7 @@ func TestRemovingAStaleSlotDeletesALoginWhoseParkingWasNotSaved(t *testing.T) {
 			t.Fatal("the parking was saved; the test needs it to fail")
 		}
 		if pairedAgain {
-			if err := p.activatePairedSIP(ctx, a, shared, time.Now()); err != nil {
+			if err := p.activatePairedSIP(ctx, a, devA2, shared, time.Now()); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -858,7 +860,7 @@ func TestOldSlotDoesNotTakeOverALaterParking(t *testing.T) {
 			t.Fatal(err)
 		}
 		// Slot B pairs, then its link ends.
-		if err := p.activatePairedSIP(ctx, a, shared, unlinkedAt.Add(time.Minute)); err != nil {
+		if err := p.activatePairedSIP(ctx, a, devA2, shared, unlinkedAt.Add(time.Minute)); err != nil {
 			t.Fatal(err)
 		}
 		laterCtx := ctx
@@ -904,7 +906,7 @@ func TestNewerPairingOwnsTheLoginEvenIfTurningItOnWasNotSaved(t *testing.T) {
 		}
 		ended, cancel := context.WithCancel(ctx)
 		cancel()
-		if err := p.activatePairedSIP(ended, a, shared, unlinkedAt.Add(time.Minute)); err == nil {
+		if err := p.activatePairedSIP(ended, a, devA2, shared, unlinkedAt.Add(time.Minute)); err == nil {
 			t.Fatal("the test needs turning the login on to fail")
 		}
 		if err := p.forgetAccountSIP(ctx, "", a, devA); err != nil {
@@ -970,7 +972,7 @@ func TestNewerSlotTakesTheActivationRetryOver(t *testing.T) {
 	}
 	ended, cancel := context.WithCancel(ctx)
 	cancel()
-	if err := p.activatePairedSIP(ended, a, shared, time.Now()); err == nil {
+	if err := p.activatePairedSIP(ended, a, devA2, shared, time.Now()); err == nil {
 		t.Fatal("the test needs turning the login on to fail")
 	}
 	oldSlot, stopOld := context.WithCancel(ctx)
@@ -1005,7 +1007,7 @@ func TestPairingCannotUndoALaterLogout(t *testing.T) {
 	if _, err := p.parkAccountSIP(ctx, a, devA, pairedAt.Add(time.Millisecond)); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.activatePairedSIP(ctx, a, shared, pairedAt); err != nil {
+	if err := p.activatePairedSIP(ctx, a, devA2, shared, pairedAt); err != nil {
 		t.Fatal(err)
 	}
 	if _, user := p.accountRoute(a, shared); user != "" || !p.snapshot().AccountSIP[a].parked() {
@@ -1030,13 +1032,96 @@ func TestPairingCannotUndoALaterLogout(t *testing.T) {
 	at := strings.Index(paired, "pairedAt := time.Now()")
 	unlock := strings.Index(paired, "pair.mu.Unlock()")
 	activate := strings.Index(paired, "passwords.activatePairedSIP(")
-	if strings.Count(paired, "passwords.activatePairedSIP(") != 1 || !strings.HasPrefix(paired[activate:], "passwords.activatePairedSIP(ctx, account, registry, pairedAt)") {
+	if strings.Count(paired, "passwords.activatePairedSIP(") != 1 || !strings.HasPrefix(paired[activate:], "passwords.activatePairedSIP(ctx, account, event.ID.String(), registry, pairedAt)") {
 		t.Fatal("PairSuccess must turn the login on once, with the pairing time taken under pair.mu")
 	}
 	if identity < 0 || revoked < 0 || at < 0 || !(identity < unlock && revoked < unlock && at < unlock && unlock < activate) {
 		t.Fatal("PairSuccess must set the identity, read revoked and take the pairing time under pair.mu before turning the login on")
 	}
-	if !strings.Contains(paired, "if !revoked {\n\t\t\t\t\tif err := passwords.activatePairedSIP(ctx, account, registry, pairedAt)") {
+	if !strings.Contains(paired, "if !revoked {\n\t\t\t\t\tif err := passwords.activatePairedSIP(ctx, account, event.ID.String(), registry, pairedAt)") {
 		t.Fatal("PairSuccess must not turn the login on for a slot already revoked")
+	}
+}
+
+// Slot A parked the login. The number pairs in slot B and B's link ends
+// before B's pairing handler turns the login on: B's logout skips (A owns the
+// parking), and B's late activation must not turn on the revoked line, nor a
+// connection or retry of B's device.
+func TestLateActivationOfAnEndedLinkLeavesAnEarlierParking(t *testing.T) {
+	ctx, p, shared, _, a, _, _, _ := parkedSIPFixture(t)
+	parkedAt := time.Now().Add(-time.Hour)
+	if _, err := p.parkAccountSIP(ctx, a, devA, parkedAt); err != nil {
+		t.Fatal(err)
+	}
+	pairedAt := time.Now()
+	if stored, err := p.parkAccountSIP(ctx, a, devA2, pairedAt.Add(time.Millisecond)); err != nil || !stored.IsZero() {
+		t.Fatalf("B's logout took A's parking: %v %v", stored, err)
+	}
+	if err := p.activatePairedSIP(ctx, a, devA2, shared, pairedAt); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.resumeLinkedSIP(ctx, a, shared, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, user := p.accountRoute(a, shared); user != "" || !p.snapshot().AccountSIP[a].parked() {
+		t.Fatal("the late activation of an ended link turned the login on")
+	}
+	// A later pairing (a new device) still brings it back.
+	if err := p.activatePairedSIP(ctx, a, devA3, shared, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, user := p.accountRoute(a, shared); user != "6002" {
+		t.Fatal("a new pairing did not bring the login back")
+	}
+}
+
+// Paired again after the 30 days, but deleting the expired login could not be
+// saved; the new link then ends. It must not take the parking over (restarting
+// the 30 days): the next pairing still drops the login.
+func TestLatePairingCannotRestartTheThirtyDays(t *testing.T) {
+	ctx, p, shared, _, a, _, _, reload := parkedSIPFixture(t)
+	now := time.Now()
+	parkedAt := now.Add(-parkedSIPKeep - time.Hour)
+	if _, err := p.parkAccountSIP(ctx, a, devA, parkedAt); err != nil {
+		t.Fatal(err)
+	}
+	ended, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := p.activatePairedSIP(ended, a, devA2, shared, now); err == nil {
+		t.Fatal("the test needs deleting the expired login to fail")
+	}
+	if _, err := p.parkAccountSIP(ctx, a, devA2, now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.snapshot().AccountSIP[a]; got.ParkedBy != devA || !got.ParkedAt.Equal(parkedAt) {
+		t.Fatalf("a pairing after the 30 days took the parking over: %+v", got)
+	}
+	if err := p.activatePairedSIP(ctx, a, devA3, shared, now.Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if _, user := p.accountRoute(a, shared); user != "" {
+		t.Fatal("an expired login came back")
+	}
+	if _, kept := reload().snapshot().AccountSIP[a]; kept {
+		t.Fatal("the expired login was kept")
+	}
+
+	// Without a later pairing, B's retry (still running for B's slot) still
+	// deletes the expired login once saving works.
+	ctx, p, shared, _, a, _, _, reload = parkedSIPFixture(t)
+	if _, err := p.parkAccountSIP(ctx, a, devA, parkedAt); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.activatePairedSIP(ended, a, devA2, shared, now); err == nil {
+		t.Fatal("the test needs deleting the expired login to fail")
+	}
+	if _, err := p.parkAccountSIP(ctx, a, devA2, now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.resumeLinkedSIP(ctx, a, shared, now.Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if _, kept := reload().snapshot().AccountSIP[a]; kept {
+		t.Fatal("the retry did not delete the expired login")
 	}
 }
