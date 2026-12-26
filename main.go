@@ -437,6 +437,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		accountCtx, stop := context.WithCancel(ctx)
 		pair := &pairing{id: rand.Text(), client: client, root: accountCtx, stop: stop, paired: device.ID != nil, restart: restart}
 		pair.useSIPStore(passwords)
+		pair.linkedElsewhere = func() bool { return accounts.linkedElsewhere(pair) }
 		var resetOnce sync.Once
 		pair.reset = func() {
 			resetOnce.Do(func() {
@@ -505,7 +506,8 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 				pair.mu.Unlock()
 				if account != "" && !revoked {
 					if err := passwords.resumeLinkedSIP(ctx, account, registry, time.Now()); err != nil {
-						log.Print("Could not turn the saved SIP login back on yet; it is tried again when WhatsApp connects.")
+						log.Print("Could not turn the saved SIP login back on yet; trying again.")
+						go passwords.keepActivating(pair.root, account, registry, 30*time.Second)
 					}
 				}
 				log.Printf("%s is connected to WhatsApp.", callLineTitle(accounts, passwords.snapshot(), pair.sipIdentity()))

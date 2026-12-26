@@ -213,9 +213,17 @@ func (p *adminPasswords) forgetAccountSIP(ctx context.Context, account, unlinked
 			return true
 		}
 		// Only the login parked when this slot's link ended: not one parked
-		// again later after the number was paired in another slot.
+		// again later after the number was paired in another slot. If that
+		// parking could not be saved, the login it switched off is deleted,
+		// unless the number has paired since.
+		if identity != unlinked || parkedAt.IsZero() {
+			return false
+		}
 		saved := p.values.AccountSIP[identity]
-		return identity == unlinked && saved.parked() && saved.ParkedAt.Equal(parkedAt)
+		if saved.parked() {
+			return saved.ParkedAt.Equal(parkedAt)
+		}
+		return !saved.PendingPair && p.unsavedPark[identity].Equal(parkedAt)
 	})
 }
 
@@ -247,6 +255,11 @@ func (p *adminPasswords) parkAccountSIP(ctx context.Context, account string, now
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if paired, ok := p.pairedAt[account]; ok && paired.After(now) {
+		// The number paired again after this link ended (in another slot,
+		// before this one finished its clean-up): that pairing's login stays.
+		return time.Time{}, nil
+	}
 	p.markUnlinked(account)
 	saved, ok := p.values.AccountSIP[account]
 	if !ok || saved.PendingPair {
@@ -260,9 +273,14 @@ func (p *adminPasswords) parkAccountSIP(ctx context.Context, account string, now
 		// Switch the line off now all the same; the saved state is left as
 		// it was, so the next attempt saves the parking.
 		p.disableRoute(account)
+		if p.unsavedPark == nil {
+			p.unsavedPark = make(map[string]time.Time)
+		}
+		p.unsavedPark[account] = now
 		return time.Time{}, errors.New("Could not switch off the old SIP credentials. Try again.")
 	}
 	p.disableRoute(account)
+	delete(p.unsavedPark, account)
 	p.values = next
 	return now, nil
 }
@@ -297,6 +315,7 @@ func (p *adminPasswords) pruneAccountSIP(ctx context.Context, remove func(string
 	for identity := range p.values.AccountSIP {
 		if _, exists := next.AccountSIP[identity]; !exists {
 			p.disableRoute(identity)
+			delete(p.unsavedPark, identity)
 		}
 	}
 	p.values = next
@@ -328,10 +347,25 @@ func (p *adminPasswords) activatePairedSIP(ctx context.Context, identity string,
 	return p.activateLocked(ctx, identity, shared, now)
 }
 
-// keepActivating retries turning on identity's login after a pairing whose
-// save failed, until it works, the link ends again (resumeLinkedSIP then
-// does nothing) or ctx ends.
+// keepActivating retries turning on identity's login after a pairing or
+// connection whose save failed, until it works, the link ends again
+// (resumeLinkedSIP then does nothing) or ctx ends. One retry runs per number.
 func (p *adminPasswords) keepActivating(ctx context.Context, identity string, shared *registrar, every time.Duration) {
+	p.mu.Lock()
+	if p.activating[identity] {
+		p.mu.Unlock()
+		return
+	}
+	if p.activating == nil {
+		p.activating = make(map[string]bool)
+	}
+	p.activating[identity] = true
+	p.mu.Unlock()
+	defer func() {
+		p.mu.Lock()
+		delete(p.activating, identity)
+		p.mu.Unlock()
+	}()
 	ticker := time.NewTicker(every)
 	defer ticker.Stop()
 	for {
@@ -373,6 +407,7 @@ func (p *adminPasswords) activateLocked(ctx context.Context, identity string, sh
 			// Its line was switched off by a parking that could not be saved.
 			p.routes[identity] = saved.registrar(shared)
 		}
+		delete(p.unsavedPark, identity)
 		return nil
 	}
 	next := p.values

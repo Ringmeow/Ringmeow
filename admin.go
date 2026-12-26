@@ -14,10 +14,13 @@ import (
 )
 
 type pairing struct {
-	stop            context.CancelFunc
-	forgetLocal     func(context.Context) error
-	forgetSIP       func(context.Context) error
-	parkSIP         func(context.Context) error
+	stop        context.CancelFunc
+	forgetLocal func(context.Context) error
+	forgetSIP   func(context.Context) error
+	parkSIP     func(context.Context) error
+	// linkedElsewhere reports whether another slot holds this number with a
+	// link WhatsApp has not ended; parking then leaves its login alone.
+	linkedElsewhere func() bool
 	id              string
 	name            string
 	identity        string
@@ -182,6 +185,9 @@ func (p *pairing) useSIPStore(passwords *adminPasswords) {
 		return passwords.forgetAccountSIP(ctx, account, unlinked, parkedAt)
 	}
 	p.parkSIP = func(ctx context.Context) error {
+		if p.linkedElsewhere != nil && p.linkedElsewhere() {
+			return nil
+		}
 		p.mu.Lock()
 		account, parkedAt := p.identity, p.unlinkedAt
 		p.mu.Unlock()

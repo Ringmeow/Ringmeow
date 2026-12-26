@@ -369,6 +369,9 @@ func TestConnectedTurnsAWaitingLoginOn(t *testing.T) {
 	if !strings.Contains(connected, "passwords.resumeLinkedSIP(ctx, account, registry, time.Now())") {
 		t.Fatal("Connected must turn a waiting login on")
 	}
+	if !strings.Contains(connected, "go passwords.keepActivating(pair.root, account, registry, 30*time.Second)") {
+		t.Fatal("Connected must keep trying when turning the login on fails")
+	}
 	if strings.Contains(text, "activateLinkedSIP") {
 		t.Fatal("startup must not turn waiting logins on from saved devices")
 	}
@@ -710,5 +713,124 @@ func TestRetryAfterAFailedPairingSaveCountsFromThePairing(t *testing.T) {
 	}
 	if _, ok := p.snapshot().AccountSIP[a]; !ok {
 		t.Fatal("keepActivating deleted the login")
+	}
+}
+
+// A slot whose link ended finishes its clean-up (parking again once the old
+// device is deleted) after the same number has paired in another slot: the
+// new pairing's login stays on and can be saved.
+func TestOldSlotCannotParkANewerPairingOfTheSameNumber(t *testing.T) {
+	ctx, p, shared, admin, a, _, _, _ := parkedSIPFixture(t)
+	unlinkedAt := time.Now()
+	if _, err := p.parkAccountSIP(ctx, a, unlinkedAt); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.activatePairedSIP(ctx, a, shared, unlinkedAt.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if stored, err := p.parkAccountSIP(ctx, a, unlinkedAt); err != nil || !stored.IsZero() {
+		t.Fatalf("the old slot's clean-up reported a parking: %v %v", stored, err)
+	}
+	if _, user := p.accountRoute(a, shared); user != "6002" || p.snapshot().AccountSIP[a].PendingPair {
+		t.Fatal("the old slot's clean-up switched off the new pairing's login")
+	}
+	if err := p.changeAccountSIP(ctx, shared, a, admin, "6002", "", "", "", false); err != nil {
+		t.Fatalf("the old slot's clean-up blocked the new pairing's settings: %v", err)
+	}
+	// The new pairing's own link ending later still parks it.
+	if _, err := p.parkAccountSIP(ctx, a, unlinkedAt.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if !p.snapshot().AccountSIP[a].parked() {
+		t.Fatal("the new pairing's own logout did not park its login")
+	}
+}
+
+// After a restart, a slot rebuilt from the old device gets LoggedOut again.
+// If the same number is linked in another slot, that slot's login is left on.
+func TestStaleSlotDoesNotParkANumberLinkedInAnotherSlot(t *testing.T) {
+	ctx, p, shared, admin, a, _, _, _ := parkedSIPFixture(t)
+	accounts := &whatsappAccounts{}
+	slot := func() *pairing {
+		s := &pairing{id: rand.Text(), client: whatsmeow.NewClient(&store.Device{}, nil), root: t.Context(), restart: func() {}}
+		s.identity, s.name, s.paired = a, "+447700900100", true
+		s.useSIPStore(p)
+		s.linkedElsewhere = func() bool { return accounts.linkedElsewhere(s) }
+		return s
+	}
+	live, stale := slot(), slot()
+	accounts.entries = []*pairing{live, stale}
+	timeout, cancel := context.WithTimeout(t.Context(), time.Millisecond)
+	defer cancel()
+	stale.root = timeout
+	stale.phoneUnpaired(func(context.Context) bool { return false })
+	if err := stale.releaseSIP(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, user := p.accountRoute(a, shared); user != "6002" || p.snapshot().AccountSIP[a].PendingPair {
+		t.Fatal("the stale slot switched off the live slot's login")
+	}
+	if err := p.changeAccountSIP(ctx, shared, a, admin, "6002", "", "", "", false); err != nil {
+		t.Fatalf("the stale slot blocked the live slot's settings: %v", err)
+	}
+	// With no live slot for the number, the logout parks as before.
+	accounts.entries = []*pairing{stale}
+	if err := stale.releaseSIP(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !p.snapshot().AccountSIP[a].parked() {
+		t.Fatal("the logout did not park the login once no slot held the number")
+	}
+}
+
+// Removing a slot kept after its link ended (the old device could not be
+// deleted) deletes the login even if switching it off could not be saved,
+// unless the number has paired since.
+func TestRemovingAStaleSlotDeletesALoginWhoseParkingWasNotSaved(t *testing.T) {
+	for _, pairedAgain := range []bool{false, true} {
+		ctx, p, shared, _, a, _, _, reload := parkedSIPFixture(t)
+		stale := &pairing{id: rand.Text(), client: whatsmeow.NewClient(&store.Device{}, nil), restart: func() {}}
+		stale.identity, stale.name, stale.paired = a, "+447700900100", true
+		stale.useSIPStore(p)
+		// The parking's save fails (its context has ended), and the device
+		// deletion is never confirmed.
+		ended, cancel := context.WithCancel(t.Context())
+		cancel()
+		stale.root = ended
+		stale.phoneUnpaired(func(context.Context) bool { return false })
+		if p.snapshot().AccountSIP[a].PendingPair {
+			t.Fatal("the parking was saved; the test needs it to fail")
+		}
+		if pairedAgain {
+			if err := p.activatePairedSIP(ctx, a, shared, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		stale.forgetLocal = func(context.Context) error { return nil }
+		if err := stale.forgetDisconnected(ctx, false); err != nil {
+			t.Fatal(err)
+		}
+		_, kept := reload().snapshot().AccountSIP[a]
+		if kept != pairedAgain {
+			t.Fatalf("paired again %v: login kept %v", pairedAgain, kept)
+		}
+	}
+}
+
+// Only one retry runs per number, however often WhatsApp connects.
+func TestOneActivationRetryPerNumber(t *testing.T) {
+	_, p, shared, _, a, _, _, _ := parkedSIPFixture(t)
+	p.mu.Lock()
+	p.activating = map[string]bool{a: true}
+	p.mu.Unlock()
+	done := make(chan struct{})
+	go func() {
+		p.keepActivating(t.Context(), a, shared, time.Hour)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a second retry started for the same number")
 	}
 }

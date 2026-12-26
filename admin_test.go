@@ -195,6 +195,21 @@ func testAdminAccess(t *testing.T, mode string) {
 		registration.SIP != "Waiting for registration" || registration.RegisteredSIPUsers != "" {
 		t.Fatalf("expired dedicated registration remained in overview: %+v, %v", registration, err)
 	}
+	// A switched-off own login (waiting to pair, or turning it back on
+	// failed) reports its username as Disabled, not as the shared line: the
+	// page and its live updates both show the username, and Use shared line,
+	// whenever SIPUser is set.
+	passwords.mu.Lock()
+	passwords.routes = map[string]*registrar{}
+	passwords.mu.Unlock()
+	var withAccounts struct {
+		liveStatus
+		Accounts []struct{ SIPUser, SIP string }
+	}
+	if err := json.Unmarshal(get("/status", 200), &withAccounts); err != nil || len(withAccounts.Accounts) != 1 ||
+		withAccounts.Accounts[0].SIPUser != dedicatedUser || withAccounts.Accounts[0].SIP != "Disabled" || withAccounts.RegisteredSIPUsers != "" {
+		t.Fatalf("switched-off own login shown wrongly: %+v, %v", withAccounts, err)
+	}
 	passwords.mu.Lock()
 	passwords.values.AccountSIP, passwords.routes = previousAccounts, previousRoutes
 	passwords.mu.Unlock()

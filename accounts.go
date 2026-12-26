@@ -104,6 +104,32 @@ func (a *whatsappAccounts) remove(previous *pairing) {
 	}
 }
 
+// linkedElsewhere reports whether another slot whose link WhatsApp has not
+// ended holds account's number: a slot kept after its link ended (the old
+// device could not be deleted) must not switch that pairing's login off.
+func (a *whatsappAccounts) linkedElsewhere(account *pairing) bool {
+	account.mu.Lock()
+	key := account.identity
+	account.mu.Unlock()
+	if key == "" {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, other := range a.entries {
+		if other == account {
+			continue
+		}
+		other.mu.Lock()
+		held := !other.revoked && other.identity == key
+		other.mu.Unlock()
+		if held {
+			return true
+		}
+	}
+	return false
+}
+
 const duplicateWhatsAppAccount = "This WhatsApp number is already linked to this installation."
 
 func (a *whatsappAccounts) reserveWhatsAppIdentity(candidate *pairing, jid types.JID) bool {

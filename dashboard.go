@@ -352,6 +352,13 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			route, user := passwords.accountRoute(pair.sipIdentity(), registry)
 			status := pair.statusSnapshot(route)
 			status.SIPUser = user
+			if user == "" && route != registry {
+				// The number's own login, switched off for now: show it as
+				// Disabled rather than as the shared line, so the admin can
+				// still choose Use shared line.
+				target, _ := route.registrationStatus()
+				status.SIPUser = target.User
+			}
 			if user != "" && status.SIP == "Waiting for registration" && !status.Hidden && overview.SIP == "Disabled" {
 				overview.SIP = "Waiting for registration"
 			}
