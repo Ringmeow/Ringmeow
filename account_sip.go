@@ -283,11 +283,15 @@ func (p *adminPasswords) revokeLocked(ctx context.Context, account string) error
 	if !ok {
 		return nil
 	}
-	var credentials passwordValues
-	unknown := rand.Text() + rand.Text()
-	credentials.setSIP(saved.User, unknown)
-	revoked := accountSIP{User: saved.User, SHA256: credentials.SIP256, MD5: credentials.SIPMD5,
-		Fingerprint: sha256.Sum256([]byte(unknown)), Realm: credentials.SIPRealm, PendingPair: true, Revoked: true}
+	// Random digests and fingerprint: no password matches them, and no
+	// password is made or hashed for them.
+	var sum256, fingerprint [32]byte
+	var sumMD5 [16]byte
+	_, _ = rand.Read(sum256[:])
+	_, _ = rand.Read(sumMD5[:])
+	_, _ = rand.Read(fingerprint[:])
+	revoked := accountSIP{User: saved.User, SHA256: hex.EncodeToString(sum256[:]), MD5: hex.EncodeToString(sumMD5[:]),
+		Fingerprint: fingerprint, Realm: sipRealm, PendingPair: true, Revoked: true}
 	next := p.values
 	next.AccountSIP = maps.Clone(next.AccountSIP)
 	next.AccountSIP[account] = revoked
