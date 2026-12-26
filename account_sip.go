@@ -25,11 +25,13 @@ type accountSIP struct {
 	// deletes it, and that device logging out again (after a restart) adopts
 	// it. Another device of the same number does neither.
 	ParkedBy string `json:",omitempty"`
-	// Revoked is set when the admin unpairs the number: its password is
-	// replaced by a random one nobody knows (so nothing can register or be
-	// restored), and it stays switched off, never falling back to the shared
-	// line, until WhatsApp's logout is confirmed (then it is deleted) or the
-	// admin chooses this number's line again.
+	// Revoked is set when the admin unpairs the number, or when its parked
+	// login's 30 days ran out while the number is still linked here and when
+	// it paired again is not known (after a restart): its password is replaced
+	// by a random one nobody knows (so nothing can register or be restored),
+	// and it stays switched off, never falling back to the shared line, until
+	// the number's link is gone (then it is deleted) or the admin chooses this
+	// number's line again.
 	Revoked     bool   `json:",omitempty"`
 	PeerIP      string `json:",omitempty"`
 	User        string
@@ -169,7 +171,7 @@ func (p *adminPasswords) changeAccountSIP(ctx context.Context, shared *registrar
 		}
 		for key, entry := range next.AccountSIP {
 			if key != account && (username == entry.User || fingerprint == entry.Fingerprint) {
-				if entry.parked() && !p.claimedLocked(key) {
+				if entry.parked() && !p.heldLocked(key) {
 					// The admin's new choice wins over a login parked for a
 					// number that is no longer linked; it has no route. Not
 					// a login revoked by an Unpair whose logout is not
@@ -251,9 +253,10 @@ func (p *adminPasswords) forgetAccountSIPAs(ctx context.Context, account, unlink
 		if identity != unlinked || device == "" {
 			return false
 		}
-		if p.claimedLocked(identity) {
+		if p.heldLocked(identity) {
 			// The number paired again since (its login may still wait to
-			// be turned on): that pairing's login.
+			// be turned on), or is still linked by a device saved here:
+			// that link's login.
 			return false
 		}
 		return p.parkOwnerLocked(identity) == device
@@ -271,6 +274,11 @@ func (p *adminPasswords) revokeAccountSIP(ctx context.Context, account string) e
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	return p.revokeLocked(ctx, account)
+}
+
+// revokeLocked is revokeAccountSIP; p.mu must be held.
+func (p *adminPasswords) revokeLocked(ctx context.Context, account string) error {
 	saved, ok := p.values.AccountSIP[account]
 	if !ok {
 		return nil
@@ -319,11 +327,26 @@ func (p *adminPasswords) pruneOrphanSIP(ctx context.Context, linked map[string]b
 	}); err != nil {
 		return err
 	}
+	// The 30-day limit holds even if a device of the number is still saved
+	// here, but then when the number paired again is not known: its login is
+	// switched off for good (see Revoked) rather than deleted, so a number
+	// that paired in time does not fall back to the shared line.
+	p.mu.Lock()
+	var held []string
+	for identity, saved := range p.values.AccountSIP {
+		if saved.parked() && now.Sub(saved.ParkedAt) > parkedSIPKeep && p.heldLocked(identity) {
+			held = append(held, identity)
+		}
+	}
+	p.mu.Unlock()
+	for _, identity := range held {
+		if err := p.revokeAccountSIP(ctx, identity); err != nil {
+			log.Printf("Could not switch off a SIP login kept for more than 30 days (%v). It stays switched off; Ringmeow tries again at the next start.", err)
+		}
+	}
 	if err := p.pruneAccountSIP(ctx, func(identity string) bool {
-		// The 30-day limit holds even if WhatsApp's revoked device is still
-		// saved here.
 		saved := p.values.AccountSIP[identity]
-		return saved.parked() && now.Sub(saved.ParkedAt) > parkedSIPKeep
+		return saved.parked() && now.Sub(saved.ParkedAt) > parkedSIPKeep && !p.heldLocked(identity)
 	}); err != nil {
 		log.Printf("Could not delete a SIP login kept for more than 30 days for a WhatsApp number that was not paired again (%v). It stays switched off; Ringmeow tries again at the next start.", err)
 	}
@@ -459,6 +482,30 @@ func (p *adminPasswords) liveClaimLocked(identity, device string) bool {
 func (p *adminPasswords) claimedLocked(identity string) bool {
 	for device := range p.claims[identity] {
 		if _, ended := p.linkEnded[device]; !ended || device == "" {
+			return true
+		}
+	}
+	return false
+}
+
+// rememberSavedLinks records the linked devices saved here at startup (device
+// to number); see savedLinks.
+func (p *adminPasswords) rememberSavedLinks(devices map[string]string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.savedLinks = devices
+}
+
+// heldLocked reports whether identity's login belongs to a link that has not
+// ended: one that claims it in this run, or one saved here at startup that has
+// not ended since. Such a login never gives way to another line's username or
+// password. p.mu must be held.
+func (p *adminPasswords) heldLocked(identity string) bool {
+	if p.claimedLocked(identity) {
+		return true
+	}
+	for device, number := range p.savedLinks {
+		if _, ended := p.linkEnded[device]; number == identity && !ended {
 			return true
 		}
 	}
@@ -607,10 +654,17 @@ func (p *adminPasswords) resumeLinkedSIP(ctx context.Context, identity, device s
 		// keeps retrying: another device's logout does not end it.
 		return nil
 	}
-	if paired, ok := p.pairedAt[identity]; ok {
+	paired, known := p.pairedAt[identity]
+	if known {
 		// A retry after a pairing in this run: the 30 days are counted to
 		// that pairing, not to this attempt.
 		now = paired
+	} else if p.heldLocked(identity) && p.expiredLocked(identity, now) {
+		// The number is linked here, but when it paired again is not known
+		// (a restart came first): it may have paired in time, so its calls
+		// must not fall back to the shared line, nor may a login past the
+		// 30 days come back. It is switched off for good (see Revoked).
+		return p.revokeLocked(ctx, identity)
 	}
 	if _, ended := p.linkEnded[device]; ended {
 		// This device's link has ended since (its logout may have left the
@@ -631,10 +685,9 @@ func (p *adminPasswords) resumeLinkedSIP(ctx context.Context, identity, device s
 	return nil
 }
 
-// dropExpiredLocked deletes identity's login if it has been parked for longer
-// than parkedSIPKeep at now (the limit applies even without a restart); it
-// reports whether the login was past the limit. p.mu must be held.
-func (p *adminPasswords) dropExpiredLocked(ctx context.Context, identity string, now time.Time) (bool, error) {
+// expiredLocked reports whether identity's login has been parked for longer
+// than parkedSIPKeep at now. p.mu must be held.
+func (p *adminPasswords) expiredLocked(identity string, now time.Time) bool {
 	saved, ok := p.values.AccountSIP[identity]
 	var at time.Time
 	if saved.parked() {
@@ -645,7 +698,14 @@ func (p *adminPasswords) dropExpiredLocked(ctx context.Context, identity string,
 		// off since then.
 		at = tried.at
 	}
-	if !ok || at.IsZero() || now.Sub(at) <= parkedSIPKeep {
+	return ok && !at.IsZero() && now.Sub(at) > parkedSIPKeep
+}
+
+// dropExpiredLocked deletes identity's login if it has been parked for longer
+// than parkedSIPKeep at now (the limit applies even without a restart); it
+// reports whether the login was past the limit. p.mu must be held.
+func (p *adminPasswords) dropExpiredLocked(ctx context.Context, identity string, now time.Time) (bool, error) {
+	if !p.expiredLocked(identity, now) {
 		return false, nil
 	}
 	next := p.values

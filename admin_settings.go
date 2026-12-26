@@ -80,6 +80,11 @@ type adminPasswords struct {
 	// one of their links has not ended, the login is theirs and another
 	// line's save cannot take it.
 	claims map[string]map[string]bool
+	// savedLinks holds the linked devices saved here at startup (device to
+	// number). Until each one's link ends, its number's login is held as if
+	// claimed: after a restart nothing else records that a number whose login
+	// waits to be turned on is still linked, before it reconnects.
+	savedLinks map[string]string
 	// linkEnded holds the linked devices whose WhatsApp link ended in this
 	// run (a device's link ends once: pairing again makes a new device).
 	linkEnded map[string]time.Time
@@ -203,7 +208,7 @@ func (p *adminPasswords) changePassword(current, replacement, confirmation, sipU
 	next.AccountSIP = maps.Clone(next.AccountSIP)
 	for account, route := range next.AccountSIP {
 		if route.Fingerprint == sha256.Sum256([]byte(replacement)) || (sip != nil && route.User == sipUser) {
-			if route.parked() && sip != nil && !p.claimedLocked(account) {
+			if route.parked() && sip != nil && !p.heldLocked(account) {
 				// A login parked for an unlinked number gives way to a new
 				// shared-line login; it has no route. Changing only the admin
 				// password never deletes it, nor does a save once the number

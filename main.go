@@ -329,11 +329,14 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		return errors.New("could not load encrypted device")
 	}
 	linked := make(map[string]bool, len(devices))
+	savedLinks := make(map[string]string, len(devices))
 	for _, device := range devices {
 		if device.ID != nil {
 			linked[device.ID.ToNonAD().String()] = true
+			savedLinks[device.ID.String()] = device.ID.ToNonAD().String()
 		}
 	}
+	passwords.rememberSavedLinks(savedLinks)
 	if err := passwords.pruneOrphanSIP(ctx, linked, time.Now()); err != nil {
 		return err
 	}

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"fmt"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -1720,9 +1721,9 @@ func TestUnpairOfADisconnectedSlotKeepsTheLogin(t *testing.T) {
 // revoked by an Unpair whose logout failed) is never deleted, and its calls
 // never fall back to the shared line, by anything but the admin's choice for
 // that number: not by another number's or the shared line's settings, a
-// restart, a reconnect, or another slot of the number. Each event is tried
-// from each state, and all of them in a row. A revoked login is never turned
-// back on.
+// restart (before it reconnects), a reconnect, or another slot of the number.
+// Every ordered pair of events is tried from each state, and all of them in a
+// row, forwards and backwards. A revoked login is never turned back on.
 func TestALinkedNumbersLoginOnlyGoesByTheAdminsChoiceForIt(t *testing.T) {
 	const devA0 = "447700900100:10@s.whatsapp.net"
 	type fixture struct {
@@ -1731,11 +1732,24 @@ func TestALinkedNumbersLoginOnlyGoesByTheAdminsChoiceForIt(t *testing.T) {
 		shared                        *registrar
 		admin, a, b, password, device string
 		reload                        func() *adminPasswords
+		now, start                    time.Time
 	}
 	states := map[string]func(t *testing.T, f *fixture){
 		"on": func(t *testing.T, f *fixture) { f.device = devA },
 		"waiting": func(t *testing.T, f *fixture) {
 			if _, err := f.p.parkAccountSIP(f.ctx, f.a, devA, time.Now().Add(-time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+			ended, cancel := context.WithCancel(f.ctx)
+			cancel()
+			if err := f.p.activatePairedSIP(ended, f.a, devA2, f.shared, time.Now()); err == nil {
+				t.Fatal("the test needs turning the login on to fail")
+			}
+			f.device = devA2
+		},
+		// Paired again just before its 30 days ran out.
+		"waiting near the limit": func(t *testing.T, f *fixture) {
+			if _, err := f.p.parkAccountSIP(f.ctx, f.a, devA, time.Now().Add(-parkedSIPKeep+time.Hour)); err != nil {
 				t.Fatal(err)
 			}
 			ended, cancel := context.WithCancel(f.ctx)
@@ -1779,12 +1793,15 @@ func TestALinkedNumbersLoginOnlyGoesByTheAdminsChoiceForIt(t *testing.T) {
 		}},
 		{"restart", func(t *testing.T, f *fixture) {
 			f.p = f.reload()
-			if err := f.p.pruneOrphanSIP(f.ctx, map[string]bool{f.a: true}, time.Now()); err != nil {
+			// As main does: the number's linked device is saved here.
+			f.p.rememberSavedLinks(map[string]string{f.device: f.a})
+			if err := f.p.pruneOrphanSIP(f.ctx, map[string]bool{f.a: true}, f.now); err != nil {
 				t.Fatal(err)
 			}
 		}},
+		{"two days pass", func(t *testing.T, f *fixture) { f.now = f.now.Add(48 * time.Hour) }},
 		{"reconnect", func(t *testing.T, f *fixture) {
-			_ = f.p.resumeLinkedSIP(f.ctx, f.a, f.device, f.shared, time.Now())
+			_ = f.p.resumeLinkedSIP(f.ctx, f.a, f.device, f.shared, f.now)
 		}},
 		{"an old slot of the number is removed", func(t *testing.T, f *fixture) {
 			if err := oldSlot(t, f).forgetSIP(f.ctx); err != nil {
@@ -1815,7 +1832,12 @@ func TestALinkedNumbersLoginOnlyGoesByTheAdminsChoiceForIt(t *testing.T) {
 			if state == "revoked" && (!saved.Revoked || !route.disabled) {
 				t.Fatalf("revoked, after %s (%s): the login was turned back on", after, name)
 			}
-			if state != "revoked" && saved.Revoked {
+			if saved.Revoked && !route.disabled {
+				t.Fatalf("%s, after %s (%s): a revoked login is on", state, after, name)
+			}
+			// Past its 30 days with the pairing time lost to a restart, the
+			// login is switched off for good, not deleted.
+			if state != "revoked" && saved.Revoked && (state != "waiting near the limit" || !f.now.After(f.start)) {
 				t.Fatalf("%s, after %s (%s): the login was revoked", state, after, name)
 			}
 			if state == "on" && (route.disabled || saved.PendingPair) {
@@ -1827,19 +1849,31 @@ func TestALinkedNumbersLoginOnlyGoesByTheAdminsChoiceForIt(t *testing.T) {
 		f := &fixture{}
 		f.ctx, f.p, f.shared, f.admin, f.a, f.b, f.password, f.reload = parkedSIPFixture(t)
 		f.password = "dedicated SIP password number one"
+		f.now = time.Now()
+		f.start = f.now
 		states[state](t, f)
 		return f
 	}
 	for state := range states {
-		for _, event := range events {
-			f := setup(t, state)
-			event.do(t, f)
-			check(t, f, state, event.name)
+		for _, first := range events {
+			for _, second := range events {
+				f := setup(t, state)
+				first.do(t, f)
+				check(t, f, state, first.name)
+				second.do(t, f)
+				check(t, f, state, first.name+", then "+second.name)
+			}
 		}
-		f := setup(t, state)
-		for _, event := range events {
-			event.do(t, f)
-			check(t, f, state, "all events up to "+event.name)
+		for _, backwards := range []bool{false, true} {
+			f := setup(t, state)
+			for i := range events {
+				event := events[i]
+				if backwards {
+					event = events[len(events)-1-i]
+				}
+				event.do(t, f)
+				check(t, f, state, fmt.Sprintf("all events (backwards %v) up to %s", backwards, event.name))
+			}
 		}
 	}
 }
