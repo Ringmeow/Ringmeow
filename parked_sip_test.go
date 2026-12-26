@@ -1578,3 +1578,28 @@ func TestUnpairEndsTheDevicesClaim(t *testing.T) {
 		t.Fatal("the unpaired device still claims the number's login")
 	}
 }
+
+// Unpairing a number on the Dashboard deletes its login even while an earlier
+// device of the number still owns the parking: the number paired again on a
+// new device whose turning the login on could not be saved yet, and the admin
+// unpaired that device. The same number pairing later must not restore it.
+func TestUnpairDeletesALoginAnEarlierDeviceParked(t *testing.T) {
+	ctx, p, shared, _, a, _, _, reload := parkedSIPFixture(t)
+	if _, err := p.parkAccountSIP(ctx, a, devA, time.Now().Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	ended, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := p.activatePairedSIP(ended, a, devA2, shared, time.Now()); err == nil {
+		t.Fatal("the test needs turning the login on to fail")
+	}
+	slot := &pairing{id: rand.Text(), client: whatsmeow.NewClient(&store.Device{}, nil), root: t.Context(), restart: func() {}}
+	slot.identity, slot.device, slot.paired = a, devA2, true
+	slot.useSIPStore(p)
+	if err := slot.releaseSIP(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, kept := reload().snapshot().AccountSIP[a]; kept {
+		t.Fatal("the unpaired number's login was kept for the earlier device's parking")
+	}
+}

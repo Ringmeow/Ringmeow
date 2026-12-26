@@ -207,6 +207,14 @@ func (p *adminPasswords) removeAccountSIP(ctx context.Context, account string) e
 // removes the slot of a number WhatsApp unlinked, the login that slot's
 // device parked. A login the number's later pairing owns is kept.
 func (p *adminPasswords) forgetAccountSIP(ctx context.Context, account, unlinked, device string) error {
+	return p.forgetAccountSIPAs(ctx, account, unlinked, device, false)
+}
+
+// forgetAccountSIPAs is forgetAccountSIP; with loggedOut (the admin unpaired
+// the slot and its device logged out) the slot's own number's login goes even
+// if an earlier device of the number parked it: the number's link has just
+// ended on purpose, and no other slot holds it (the caller checks).
+func (p *adminPasswords) forgetAccountSIPAs(ctx context.Context, account, unlinked, device string, loggedOut bool) error {
 	if account == "" && unlinked == "" {
 		return nil
 	}
@@ -223,7 +231,7 @@ func (p *adminPasswords) forgetAccountSIP(ctx context.Context, account, unlinked
 			// The slot's own number: its login, unless another linked device
 			// of the number parked it (a slot rebuilt after a restart from an
 			// old device, removed before WhatsApp ends its link again).
-			return device == "" || p.parkOwnerLocked(identity) == "" || p.parkOwnerLocked(identity) == device
+			return loggedOut || device == "" || p.parkOwnerLocked(identity) == "" || p.parkOwnerLocked(identity) == device
 		}
 		// Only the login this slot's device parked: not one the number's
 		// later pairing owns, even if turning it on or parking it again could

@@ -17,6 +17,7 @@ type pairing struct {
 	stop        context.CancelFunc
 	forgetLocal func(context.Context) error
 	forgetSIP   func(context.Context) error
+	unpairSIP   func(context.Context) error
 	parkSIP     func(context.Context) error
 	// endDevice records that the slot's linked device was deleted here.
 	endDevice func()
@@ -187,7 +188,9 @@ func (p *pairing) useSIPStore(passwords *adminPasswords) {
 		// over, and with it any claim it held on the number's login.
 		passwords.endLink(removed, time.Now())
 	}
-	p.forgetSIP = func(ctx context.Context) error {
+	// forget deletes the slot's login; loggedOut is an Unpair whose logout
+	// succeeded (see forgetAccountSIPAs).
+	forget := func(ctx context.Context, loggedOut bool) error {
 		if p.linkedElsewhere != nil && p.linkedElsewhere() {
 			// Another slot whose link has not ended holds this number (this
 			// one is an old device rebuilt after a restart, not yet told its
@@ -207,8 +210,10 @@ func (p *pairing) useSIPStore(passwords *adminPasswords) {
 			device = p.device
 		}
 		p.mu.Unlock()
-		return passwords.forgetAccountSIP(ctx, account, unlinked, device)
+		return passwords.forgetAccountSIPAs(ctx, account, unlinked, device, loggedOut)
 	}
+	p.forgetSIP = func(ctx context.Context) error { return forget(ctx, false) }
+	p.unpairSIP = func(ctx context.Context) error { return forget(ctx, true) }
 	p.parkSIP = func(ctx context.Context) error {
 		p.mu.Lock()
 		account, device, parkedAt := p.identity, p.unlinkedDevice, p.unlinkedAt
@@ -245,6 +250,9 @@ func (p *pairing) releaseSIP(ctx context.Context) error {
 	// the number's login, is over.
 	if p.endDevice != nil {
 		p.endDevice()
+	}
+	if p.unpairSIP != nil {
+		return p.unpairSIP(ctx)
 	}
 	if p.forgetSIP != nil {
 		return p.forgetSIP(ctx)
