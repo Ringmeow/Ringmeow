@@ -363,8 +363,14 @@ func (p *adminPasswords) endLinkLocked(device string, at time.Time) {
 // has not ended since): its login belongs to that pairing even while turning
 // it on waits for a save. p.mu must be held.
 func (p *adminPasswords) claimedLocked(identity string) bool {
-	_, paired := p.pairedAt[identity]
-	return paired
+	if _, paired := p.pairedAt[identity]; paired {
+		return true
+	}
+	if device, ok := p.resumed[identity]; ok {
+		_, ended := p.linkEnded[device]
+		return !ended
+	}
+	return false
 }
 
 // parkAttempt is a parking whose save failed: which linked device's link end
@@ -381,6 +387,7 @@ func (p *adminPasswords) markUnlinked(account string) {
 	}
 	p.unlinked[account] = true
 	delete(p.pairedAt, account)
+	delete(p.resumed, account)
 }
 
 func (p *adminPasswords) pruneAccountSIP(ctx context.Context, remove func(string) bool) error {
@@ -405,6 +412,7 @@ func (p *adminPasswords) pruneAccountSIP(ctx context.Context, remove func(string
 		if _, exists := next.AccountSIP[identity]; !exists {
 			p.disableRoute(identity)
 			delete(p.unsavedPark, identity)
+			delete(p.resumed, identity)
 		}
 	}
 	p.values = next
@@ -513,7 +521,19 @@ func (p *adminPasswords) resumeLinkedSIP(ctx context.Context, identity, device s
 		_, err := p.dropExpiredLocked(ctx, identity, now)
 		return err
 	}
-	return p.activateLocked(ctx, identity, shared, now)
+	if err := p.activateLocked(ctx, identity, shared, now); err != nil {
+		if _, exists := p.values.AccountSIP[identity]; exists && device != "" {
+			// The link is live but turning its login on waits for a save:
+			// claim the login for it meanwhile.
+			if p.resumed == nil {
+				p.resumed = make(map[string]string)
+			}
+			p.resumed[identity] = device
+		}
+		return err
+	}
+	delete(p.resumed, identity)
+	return nil
 }
 
 // dropExpiredLocked deletes identity's login if it has been parked for longer

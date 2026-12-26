@@ -175,6 +175,13 @@ func (p *pairing) forgetDisconnected(ctx context.Context, fix bool) error {
 // parkSIP switches its login off until the same number pairs again.
 func (p *pairing) useSIPStore(passwords *adminPasswords) {
 	p.forgetSIP = func(ctx context.Context) error {
+		if p.linkedElsewhere != nil && p.linkedElsewhere() {
+			// Another slot whose link has not ended holds this number (this
+			// one is an old device rebuilt after a restart, not yet told its
+			// link ended): the number's login, and whether it may be turned
+			// on, are that slot's. It is deleted with the number's last slot.
+			return nil
+		}
 		p.mu.Lock()
 		account, unlinked, device := p.identity, p.unlinkedID, p.unlinkedDevice
 		if p.revoked {

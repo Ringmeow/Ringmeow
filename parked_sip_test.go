@@ -1282,3 +1282,93 @@ func TestAnotherLinesSaveKeepsALoginClaimedByANewPairing(t *testing.T) {
 		}
 	}
 }
+
+// After a restart the number is live in slot B, and an old device's slot A is
+// rebuilt and listed (not yet told its link ended). Removing A must leave B's
+// login routing (or, while B's turning it on waits for a save, B's retry
+// able to turn it on).
+func TestRemovingAnOldSlotKeepsTheLiveSlotsLogin(t *testing.T) {
+	for _, pending := range []bool{false, true} {
+		ctx, p, shared, _, a, _, _, reload := parkedSIPFixture(t)
+		if pending {
+			if _, err := p.parkAccountSIP(ctx, a, devA, time.Now().Add(-time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		p = reload()
+		accounts := &whatsappAccounts{}
+		slot := func(device string) *pairing {
+			s := &pairing{id: rand.Text(), client: whatsmeow.NewClient(&store.Device{}, nil), root: t.Context(), restart: func() {}}
+			s.identity, s.device, s.name, s.paired = a, device, "+447700900100", true
+			s.useSIPStore(p)
+			s.linkedElsewhere = func() bool { return accounts.linkedElsewhere(s) }
+			s.forgetLocal = func(context.Context) error { return nil }
+			return s
+		}
+		live, old := slot(devA2), slot(devA)
+		accounts.entries = []*pairing{live, old}
+		if pending {
+			// B's Connected after the restart cannot save turning it on.
+			ended, cancel := context.WithCancel(ctx)
+			cancel()
+			if err := p.resumeLinkedSIP(ended, a, devA2, shared, time.Now()); err == nil {
+				t.Fatal("the test needs turning the login on to fail")
+			}
+		}
+		if err := old.forgetDisconnected(ctx, false); err != nil {
+			t.Fatal(err)
+		}
+		if _, kept := p.snapshot().AccountSIP[a]; !kept {
+			t.Fatalf("pending %v: removing the old slot deleted the live slot's login", pending)
+		}
+		if pending {
+			if err := p.resumeLinkedSIP(ctx, a, devA2, shared, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, user := p.accountRoute(a, shared); user != "6002" {
+			t.Fatalf("pending %v: the live slot's login does not route after removing the old slot", pending)
+		}
+	}
+}
+
+// After a restart, a live connection whose turning the login on could not be
+// saved claims the login while it retries: saving another number's own line,
+// or the shared line, with the same username must not take it. The claim ends
+// with the link.
+func TestRetryingConnectionClaimsItsLogin(t *testing.T) {
+	for _, sharedLine := range []bool{false, true} {
+		ctx, p, shared, admin, a, b, password, reload := parkedSIPFixture(t)
+		if _, err := p.parkAccountSIP(ctx, a, devA, time.Now().Add(-time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		p = reload()
+		ended, cancel := context.WithCancel(ctx)
+		cancel()
+		if err := p.resumeLinkedSIP(ended, a, devA2, shared, time.Now()); err == nil {
+			t.Fatal("the test needs turning the login on to fail")
+		}
+		if err := p.activatePairedSIP(ctx, b, devB, shared, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		save := func() error {
+			if sharedLine {
+				return p.change(admin, password, password, "6002", shared)
+			}
+			return p.changeAccountSIP(ctx, shared, b, admin, "6002", password, password, "", false)
+		}
+		if err := save(); err == nil {
+			t.Fatalf("shared line %v: another line took a login its live link is retrying", sharedLine)
+		}
+		if _, kept := p.snapshot().AccountSIP[a]; !kept {
+			t.Fatalf("shared line %v: the retrying login was deleted", sharedLine)
+		}
+		// The link ends: the parked login gives way again.
+		if _, err := p.parkAccountSIP(ctx, a, devA2, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if err := save(); err != nil {
+			t.Fatalf("shared line %v: the claim outlived the link: %v", sharedLine, err)
+		}
+	}
+}
