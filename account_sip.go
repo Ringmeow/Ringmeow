@@ -248,6 +248,16 @@ func (p *adminPasswords) forgetAccountSIPAs(ctx context.Context, account, unlink
 	})
 }
 
+// revokeAccountSIP deletes account's own login (parked or not) before the
+// admin unpairs its number, so that a failed save stops the unpair instead of
+// leaving a login the admin removed.
+func (p *adminPasswords) revokeAccountSIP(ctx context.Context, account string) error {
+	if account == "" {
+		return nil
+	}
+	return p.pruneAccountSIP(ctx, func(identity string) bool { return identity == account })
+}
+
 // parkOwnerLocked names the linked device whose parking of identity's login
 // is the latest (the saved one, or a later attempt whose save failed), or ""
 // if it is not parked. p.mu must be held.

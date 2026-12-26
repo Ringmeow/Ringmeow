@@ -18,6 +18,7 @@ type pairing struct {
 	forgetLocal func(context.Context) error
 	forgetSIP   func(context.Context) error
 	unpairSIP   func(context.Context) error
+	revokeSIP   func(context.Context) error
 	parkSIP     func(context.Context) error
 	// endDevice records that the slot's linked device was deleted here.
 	endDevice func()
@@ -123,6 +124,19 @@ func (p *pairing) unpair(ctx context.Context) error {
 
 	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
+	// The number's own SIP login goes first: if deleting it cannot be saved,
+	// the number stays paired and the admin can try again, so a login the
+	// admin removed can never be kept (or restored by a later pairing) after
+	// WhatsApp has been unpaired.
+	if p.revokeSIP != nil {
+		if err := p.revokeSIP(ctx); err != nil {
+			p.mu.Lock()
+			p.active = false
+			p.status = "WhatsApp was not unpaired: its SIP login could not be removed."
+			p.mu.Unlock()
+			return errors.New("Could not remove this number's own SIP login, so WhatsApp was not unpaired. Try again.")
+		}
+	}
 	err := p.client.Logout(ctx)
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -214,6 +228,20 @@ func (p *pairing) useSIPStore(passwords *adminPasswords) {
 	}
 	p.forgetSIP = func(ctx context.Context) error { return forget(ctx, false) }
 	p.unpairSIP = func(ctx context.Context) error { return forget(ctx, true) }
+	p.revokeSIP = func(ctx context.Context) error {
+		if p.linkedElsewhere != nil && p.linkedElsewhere() {
+			// Another slot whose link has not ended holds this number: the
+			// login is that slot's.
+			return nil
+		}
+		p.mu.Lock()
+		account, revoked := p.identity, p.revoked
+		p.mu.Unlock()
+		if revoked {
+			return nil
+		}
+		return passwords.revokeAccountSIP(ctx, account)
+	}
 	p.parkSIP = func(ctx context.Context) error {
 		p.mu.Lock()
 		account, device, parkedAt := p.identity, p.unlinkedDevice, p.unlinkedAt

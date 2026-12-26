@@ -1603,3 +1603,50 @@ func TestUnpairDeletesALoginAnEarlierDeviceParked(t *testing.T) {
 		t.Fatal("the unpaired number's login was kept for the earlier device's parking")
 	}
 }
+
+// Unpair deletes the number's own login before WhatsApp is logged out, even
+// one an earlier device parked; if that cannot be saved, the login is kept
+// and Unpair stops before logging out (the number stays paired), so a failed
+// save can never leave a removed login for a later pairing to restore.
+func TestUnpairRemovesTheLoginBeforeLoggingOut(t *testing.T) {
+	for _, saves := range []bool{true, false} {
+		ctx, p, shared, _, a, _, _, reload := parkedSIPFixture(t)
+		if _, err := p.parkAccountSIP(ctx, a, devA, time.Now().Add(-time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		ended, cancel := context.WithCancel(ctx)
+		cancel()
+		if err := p.activatePairedSIP(ended, a, devA2, shared, time.Now()); err == nil {
+			t.Fatal("the test needs turning the login on to fail")
+		}
+		slot := &pairing{id: rand.Text(), client: whatsmeow.NewClient(&store.Device{}, nil), root: t.Context(), restart: func() {}}
+		slot.identity, slot.device, slot.paired = a, devA2, true
+		slot.useSIPStore(p)
+		use := ctx
+		if !saves {
+			use = ended
+		}
+		err := slot.revokeSIP(use)
+		if saves != (err == nil) {
+			t.Fatalf("saves %v: revoke error %v", saves, err)
+		}
+		if _, kept := reload().snapshot().AccountSIP[a]; kept == saves {
+			t.Fatalf("saves %v: login kept %v", saves, kept)
+		}
+	}
+}
+
+// A slot that is not connected cannot be unpaired, and trying does not delete
+// its number's login.
+func TestUnpairOfADisconnectedSlotKeepsTheLogin(t *testing.T) {
+	ctx, p, _, _, a, _, _, reload := parkedSIPFixture(t)
+	slot := &pairing{id: rand.Text(), client: whatsmeow.NewClient(&store.Device{}, nil), root: t.Context(), restart: func() {}}
+	slot.identity, slot.device, slot.paired = a, devA, true
+	slot.useSIPStore(p)
+	if err := slot.unpair(ctx); err == nil {
+		t.Fatal("unpaired a slot that is not connected")
+	}
+	if _, kept := reload().snapshot().AccountSIP[a]; !kept {
+		t.Fatal("a refused Unpair deleted the login")
+	}
+}
