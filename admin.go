@@ -17,6 +17,7 @@ type pairing struct {
 	stop            context.CancelFunc
 	forgetLocal     func(context.Context) error
 	forgetSIP       func(context.Context) error
+	parkSIP         func(context.Context) error
 	id              string
 	name            string
 	identity        string
@@ -35,10 +36,12 @@ type pairing struct {
 	qr              []byte
 	qrVersion       uint64
 	offlineSince    time.Time
-	// unlinked and unlinkedSince keep only the number and time of a link the
-	// phone removed, so the replacement account can still warn about it. No
-	// identity or SIP setting is carried over.
+	// unlinked and unlinkedSince keep the number and time of a link the phone
+	// or WhatsApp removed, so the replacement account can still warn about it.
+	// unlinkedID names that number's parked SIP login, so removing the slot
+	// can delete it; no SIP setting is carried over or made usable.
 	unlinked      string
+	unlinkedID    string
 	unlinkedSince time.Time
 	restart       func()
 	reset         func()
@@ -161,6 +164,22 @@ func (p *pairing) forgetDisconnected(ctx context.Context, fix bool) error {
 	return nil
 }
 
+// releaseSIP runs when this account's link is gone. If WhatsApp or the phone
+// ended it, the number's own login is parked (switched off) for when the same
+// number is paired again; if the admin unpaired it, the login is deleted.
+func (p *pairing) releaseSIP(ctx context.Context) error {
+	p.mu.Lock()
+	revoked := p.revoked
+	p.mu.Unlock()
+	if revoked && p.parkSIP != nil {
+		return p.parkSIP(ctx)
+	}
+	if p.forgetSIP != nil {
+		return p.forgetSIP(ctx)
+	}
+	return nil
+}
+
 func (p *pairing) resetAfterUnpair() {
 	if p.reset != nil {
 		p.reset()
@@ -180,7 +199,7 @@ func (p *pairing) phoneUnpaired(sessionRemoved func(context.Context) bool) {
 	p.paired = false
 	p.qr = nil
 	p.status = "WhatsApp was unpaired from your phone."
-	p.unlinked, p.unlinkedSince = p.name, p.offlineSince
+	p.unlinked, p.unlinkedID, p.unlinkedSince = p.name, p.identity, p.offlineSince
 	if p.unlinkedSince.IsZero() {
 		p.unlinkedSince = time.Now()
 	}

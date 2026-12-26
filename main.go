@@ -334,7 +334,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 			linked[device.ID.ToNonAD().String()] = true
 		}
 	}
-	if err := passwords.pruneOrphanSIP(ctx, linked); err != nil {
+	if err := passwords.pruneOrphanSIP(ctx, linked, time.Now()); err != nil {
 		return err
 	}
 
@@ -437,14 +437,20 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		accountCtx, stop := context.WithCancel(ctx)
 		pair := &pairing{id: rand.Text(), client: client, root: accountCtx, stop: stop, paired: device.ID != nil, restart: restart}
 		pair.forgetSIP = func(cleanup context.Context) error {
-			return passwords.removeAccountSIP(cleanup, pair.sipIdentity())
+			pair.mu.Lock()
+			account, unlinked := pair.identity, pair.unlinkedID
+			pair.mu.Unlock()
+			return passwords.forgetAccountSIP(cleanup, account, unlinked)
+		}
+		pair.parkSIP = func(cleanup context.Context) error {
+			return passwords.parkAccountSIP(cleanup, pair.sipIdentity(), time.Now())
 		}
 		var resetOnce sync.Once
 		pair.reset = func() {
 			resetOnce.Do(func() {
 				cleanup, cancel := context.WithTimeout(ctx, 5*time.Second)
 				defer cancel()
-				if err := pair.forgetSIP(cleanup); err != nil {
+				if err := pair.releaseSIP(cleanup); err != nil {
 					// The WhatsApp link is already gone. Reconcile the saved
 					// sessions on restart rather than retaining a stale login.
 					log.Print("Could not remove unpaired account SIP settings; restarting.")
@@ -492,7 +498,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 				pair.name = "+" + event.ID.User
 				pair.identity = event.ID.ToNonAD().String()
 				pair.pendingIdentity = ""
-				pair.unlinked = ""
+				pair.unlinked, pair.unlinkedID = "", ""
 				pair.mu.Unlock()
 				titles.refresh()
 			case *events.Connected:

@@ -359,7 +359,7 @@ func (w *linkWatch) check(ctx context.Context, settings alertSettings, samples [
 			state.emailed = true
 			what := "Ringmeow keeps trying to reconnect."
 			if sample.status.LinkRemoved {
-				what = "The link was removed on the phone. Open the Ringmeow Dashboard, choose WhatsApp accounts and pair this number again."
+				what = "The link was removed on the phone. Open the Ringmeow Dashboard, choose WhatsApp accounts and pair this number again. Its SIP settings come back when you do."
 			}
 			mails = append(mails, pending{sample.id, "Ringmeow: " + sample.label + " is disconnected from WhatsApp",
 				sample.label + " has been disconnected from WhatsApp since " + sample.status.OfflineSince + ".\n\nWhatsApp calls to this number cannot ring your phones until it connects again. " + what + "\n\nYou will get another e-mail when it connects again.\n\nThis message was sent by Ringmeow.", false})

@@ -138,7 +138,7 @@ func TestEncryptedBackupAndRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := resumed.pruneOrphanSIP(ctx, nil); err != nil {
+	if err := resumed.pruneOrphanSIP(ctx, nil, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	resumed.initializeRoutes(shared)

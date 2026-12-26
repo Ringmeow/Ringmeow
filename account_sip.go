@@ -13,14 +13,23 @@ import (
 )
 
 type accountSIP struct {
-	PendingPair bool   `json:",omitempty"`
-	PeerIP      string `json:",omitempty"`
+	PendingPair bool `json:",omitempty"`
+	// ParkedAt is set when WhatsApp ended this number's link (the phone
+	// removed it, or the link expired). The login stays switched off until the
+	// same number is paired again, and is dropped after parkedSIPKeep.
+	ParkedAt    time.Time `json:",omitzero"`
+	PeerIP      string    `json:",omitempty"`
 	User        string
 	SHA256      string
 	MD5         string
 	Fingerprint [32]byte
 	Realm       string `json:",omitempty"` // realm of SHA256 and MD5
 }
+
+// How long a parked login waits for its number to be paired again.
+const parkedSIPKeep = 30 * 24 * time.Hour
+
+func (v accountSIP) parked() bool { return v.PendingPair && !v.ParkedAt.IsZero() }
 
 func (v accountSIP) valid() bool {
 	sha, shaErr := hex.DecodeString(v.SHA256)
@@ -130,6 +139,12 @@ func (p *adminPasswords) changeAccountSIP(ctx context.Context, shared *registrar
 		}
 		for key, entry := range next.AccountSIP {
 			if key != account && (username == entry.User || fingerprint == entry.Fingerprint) {
+				if entry.parked() {
+					// The admin's new choice wins over a login parked for a
+					// number that is no longer linked; it has no route.
+					delete(next.AccountSIP, key)
+					continue
+				}
 				return errors.New("Choose a username and password distinct from the other SIP accounts.")
 			}
 		}
@@ -138,7 +153,7 @@ func (p *adminPasswords) changeAccountSIP(ctx context.Context, shared *registrar
 			credentials.setSIP(username, password)
 			entry = accountSIP{User: username, SHA256: credentials.SIP256, MD5: credentials.SIPMD5, Fingerprint: fingerprint, Realm: credentials.SIPRealm}
 		}
-		entry.PendingPair = false
+		entry.PendingPair, entry.ParkedAt = false, time.Time{}
 		entry.PeerIP = peerIP
 		next.AccountSIP[account] = entry
 	}
@@ -159,15 +174,60 @@ func (p *adminPasswords) changeAccountSIP(ctx context.Context, shared *registrar
 // A removed WhatsApp session must not retain a dedicated SIP login or pin an
 // approved phone address. Other account settings are retained for re-pairing.
 func (p *adminPasswords) removeAccountSIP(ctx context.Context, account string) error {
+	return p.forgetAccountSIP(ctx, account, "")
+}
+
+// forgetAccountSIP removes the login of a linked account and, when the admin
+// removes the slot of a number WhatsApp unlinked, that number's parked login.
+// A login that is no longer parked (the number was paired again elsewhere)
+// is kept.
+func (p *adminPasswords) forgetAccountSIP(ctx context.Context, account, unlinked string) error {
+	if account == "" && unlinked == "" {
+		return nil
+	}
+	return p.pruneAccountSIP(ctx, func(identity string) bool {
+		return identity != "" && (identity == account || identity == unlinked && p.values.AccountSIP[identity].parked())
+	})
+}
+
+// Remove stale routes from installations upgraded from older releases, and
+// parked logins whose number was not paired again in time.
+func (p *adminPasswords) pruneOrphanSIP(ctx context.Context, linked map[string]bool, now time.Time) error {
+	return p.pruneAccountSIP(ctx, func(identity string) bool {
+		saved := p.values.AccountSIP[identity]
+		if linked[identity] {
+			return false
+		}
+		if saved.parked() {
+			return now.Sub(saved.ParkedAt) > parkedSIPKeep
+		}
+		return !saved.PendingPair
+	})
+}
+
+// parkAccountSIP switches off the login of a number whose WhatsApp link was
+// ended by WhatsApp or the phone, keeping it for when the same number is
+// paired again. Its route stops working at once.
+func (p *adminPasswords) parkAccountSIP(ctx context.Context, account string, now time.Time) error {
 	if account == "" {
 		return nil
 	}
-	return p.pruneAccountSIP(ctx, func(identity string) bool { return identity == account })
-}
-
-// Remove stale routes from installations upgraded from older releases.
-func (p *adminPasswords) pruneOrphanSIP(ctx context.Context, linked map[string]bool) error {
-	return p.pruneAccountSIP(ctx, func(identity string) bool { return !linked[identity] && !p.values.AccountSIP[identity].PendingPair })
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	saved, ok := p.values.AccountSIP[account]
+	if !ok || saved.PendingPair {
+		return nil
+	}
+	next := p.values
+	next.AccountSIP = maps.Clone(next.AccountSIP)
+	saved.PendingPair, saved.ParkedAt = true, now
+	next.AccountSIP[account] = saved
+	if err := p.persist(ctx, next); err != nil {
+		return errors.New("Could not switch off the old SIP credentials. Try again.")
+	}
+	p.disableRoute(account)
+	p.values = next
+	return nil
 }
 
 func (p *adminPasswords) pruneAccountSIP(ctx context.Context, remove func(string) bool) error {
@@ -190,19 +250,24 @@ func (p *adminPasswords) pruneAccountSIP(ctx context.Context, remove func(string
 	}
 	for identity := range p.values.AccountSIP {
 		if _, exists := next.AccountSIP[identity]; !exists {
-			if route := p.routes[identity]; route != nil {
-				route.mu.Lock()
-				route.disabled = true
-				route.address = netip.AddrPort{}
-				route.bindingExpiry = time.Time{}
-				route.nonces = nil
-				route.mu.Unlock()
-			}
-			delete(p.routes, identity)
+			p.disableRoute(identity)
 		}
 	}
 	p.values = next
 	return nil
+}
+
+// disableRoute stops a dedicated line at once; p.mu must be held.
+func (p *adminPasswords) disableRoute(identity string) {
+	if route := p.routes[identity]; route != nil {
+		route.mu.Lock()
+		route.disabled = true
+		route.address = netip.AddrPort{}
+		route.bindingExpiry = time.Time{}
+		route.nonces = nil
+		route.mu.Unlock()
+	}
+	delete(p.routes, identity)
 }
 
 // Restore credentials only after a successful pair for this exact identity.
@@ -215,7 +280,7 @@ func (p *adminPasswords) activatePairedSIP(ctx context.Context, identity string,
 	}
 	next := p.values
 	next.AccountSIP = maps.Clone(next.AccountSIP)
-	saved.PendingPair = false
+	saved.PendingPair, saved.ParkedAt = false, time.Time{}
 	next.AccountSIP[identity] = saved
 	if err := p.persist(ctx, next); err != nil {
 		return err
