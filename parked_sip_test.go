@@ -834,3 +834,51 @@ func TestOneActivationRetryPerNumber(t *testing.T) {
 		t.Fatal("a second retry started for the same number")
 	}
 }
+
+// Slot A's link ended; the number paired in slot B and B's link ended too,
+// all before A finished its clean-up. A must not take over B's parking (saved
+// or not), so removing A leaves B's login for B's slot.
+func TestOldSlotDoesNotTakeOverALaterParking(t *testing.T) {
+	for _, saved := range []bool{true, false} {
+		ctx, p, shared, _, a, _, _, reload := parkedSIPFixture(t)
+		older := &pairing{id: rand.Text(), client: whatsmeow.NewClient(&store.Device{}, nil), root: t.Context(), restart: func() {}}
+		unlinkedAt := time.Now().Add(-time.Hour)
+		older.identity, older.name, older.revoked = a, "+447700900100", true
+		older.unlinkedID, older.unlinkedAt = a, unlinkedAt
+		older.useSIPStore(p)
+		if _, err := p.parkAccountSIP(ctx, a, unlinkedAt); err != nil {
+			t.Fatal(err)
+		}
+		// Slot B pairs, then its link ends.
+		if err := p.activatePairedSIP(ctx, a, shared, unlinkedAt.Add(time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		laterCtx := ctx
+		if !saved {
+			ended, cancel := context.WithCancel(ctx)
+			cancel()
+			laterCtx = ended
+		}
+		laterAt := unlinkedAt.Add(2 * time.Minute)
+		if _, err := p.parkAccountSIP(laterCtx, a, laterAt); (err == nil) != saved {
+			t.Fatalf("saved %v: parking B returned %v", saved, err)
+		}
+		// A finishes its clean-up, then the admin removes A.
+		if err := older.releaseSIP(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if !older.unlinkedAt.Equal(unlinkedAt) {
+			t.Fatalf("saved %v: slot A took over B's parking time %v", saved, older.unlinkedAt)
+		}
+		if got := p.snapshot().AccountSIP[a]; saved && !got.ParkedAt.Equal(laterAt) || !saved && got.PendingPair {
+			t.Fatalf("saved %v: slot A changed B's parking: %+v", saved, got)
+		}
+		older.forgetLocal = func(context.Context) error { return nil }
+		if err := older.forgetDisconnected(ctx, false); err != nil {
+			t.Fatal(err)
+		}
+		if _, kept := reload().snapshot().AccountSIP[a]; !kept {
+			t.Fatalf("saved %v: removing slot A deleted B's login", saved)
+		}
+	}
+}

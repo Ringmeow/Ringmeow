@@ -260,6 +260,13 @@ func (p *adminPasswords) parkAccountSIP(ctx context.Context, account string, now
 		// before this one finished its clean-up): that pairing's login stays.
 		return time.Time{}, nil
 	}
+	if p.values.AccountSIP[account].parked() && p.values.AccountSIP[account].ParkedAt.After(now) || p.unsavedPark[account].After(now) {
+		// A later link of the number has ended and parked it (or tried to):
+		// that parking belongs to the later link's slot, so this older slot
+		// neither takes it over nor parks again. An earlier parking (a slot
+		// rebuilt after a restart) is still adopted below.
+		return time.Time{}, nil
+	}
 	p.markUnlinked(account)
 	saved, ok := p.values.AccountSIP[account]
 	if !ok || saved.PendingPair {
