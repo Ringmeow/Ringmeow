@@ -1968,6 +1968,30 @@ func TestAStaleUnpairLeavesTheNewLinksLogin(t *testing.T) {
 	}
 }
 
+// An Unpair that read revoked as false just before WhatsApp's logout of the
+// same device leaves the login alone, even when it reaches the store before
+// the logout has parked the login.
+func TestAnUnpairOvertakenByTheLogoutLeavesTheLogin(t *testing.T) {
+	_, p, _, _, a, _, _, reload := parkedSIPFixture(t)
+	slot := &pairing{id: rand.Text(), client: whatsmeow.NewClient(&store.Device{}, nil), root: t.Context(), restart: func() {}, reset: func() {}}
+	slot.identity, slot.device = a, devA
+	slot.useSIPStore(p)
+	park := slot.parkSIP
+	slot.parkSIP = func(ctx context.Context) error {
+		// The stale Unpair lands between the logout being noticed and the
+		// login being parked.
+		if err := p.revokeAccountSIP(ctx, a, devA); err != nil {
+			t.Fatal(err)
+		}
+		return park(ctx)
+	}
+	slot.phoneUnpaired(func(context.Context) bool { return true })
+	saved := reload().snapshot().AccountSIP[a]
+	if saved.Revoked || !saved.parked() || saved.ParkedBy != devA {
+		t.Fatalf("an Unpair overtaken by the logout switched the login off for good: %+v", saved)
+	}
+}
+
 // A revoked login is deleted once its number's last link ends (its username
 // is free again at once), and kept while another link holds the number.
 // Deleting it at startup when its number is no longer linked never stops

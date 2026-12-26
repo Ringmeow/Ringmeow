@@ -22,6 +22,10 @@ type pairing struct {
 	parkSIP     func(context.Context) error
 	// endDevice records that the slot's linked device was deleted here.
 	endDevice func()
+	// endLink records, in memory only, that the given device's link ended
+	// at at; phoneUnpaired calls it with p.mu held (the login store never
+	// calls back into a pairing while it holds its own lock).
+	endLink func(device string, at time.Time)
 	// linkedElsewhere reports whether another slot holds this number with a
 	// link WhatsApp has not ended; parking then leaves its login alone.
 	linkedElsewhere func() bool
@@ -194,6 +198,7 @@ func (p *pairing) forgetDisconnected(ctx context.Context, fix bool) error {
 // its login (and, for a slot whose link ended, the login parked then);
 // parkSIP switches its login off until the same number pairs again.
 func (p *pairing) useSIPStore(passwords *adminPasswords) {
+	p.endLink = passwords.endLink
 	p.endDevice = func() {
 		p.mu.Lock()
 		removed := p.device
@@ -312,6 +317,12 @@ func (p *pairing) phoneUnpaired(sessionRemoved func(context.Context) bool) {
 	p.unlinked, p.unlinkedID, p.unlinkedDevice, p.unlinkedAt, p.unlinkedSince = p.name, p.identity, p.device, time.Now(), p.offlineSince
 	if p.unlinkedSince.IsZero() {
 		p.unlinkedSince = p.unlinkedAt
+	}
+	// The login store learns the link ended in the same step as revoked is
+	// set: an Unpair that read revoked as false just before cannot then
+	// switch the number's login off (the store refuses for an ended link).
+	if p.endLink != nil {
+		p.endLink(p.unlinkedDevice, p.unlinkedAt)
 	}
 	p.mu.Unlock()
 
