@@ -175,7 +175,7 @@ func (p *adminPasswords) changeAccountSIP(ctx context.Context, shared *registrar
 			credentials.setSIP(username, password)
 			entry = accountSIP{User: username, SHA256: credentials.SIP256, MD5: credentials.SIPMD5, Fingerprint: fingerprint, Realm: credentials.SIPRealm}
 		}
-		entry.PendingPair, entry.ParkedAt = false, time.Time{}
+		entry.PendingPair, entry.ParkedAt, entry.ParkedBy = false, time.Time{}, ""
 		entry.PeerIP = peerIP
 		next.AccountSIP[account] = entry
 	}
@@ -189,6 +189,9 @@ func (p *adminPasswords) changeAccountSIP(ctx context.Context, shared *registrar
 	} else {
 		p.routes[account] = next.AccountSIP[account].registrar(shared)
 	}
+	// The admin's save replaces any earlier parking of this number's login
+	// whose save failed: a retry must not expire the new login by it.
+	delete(p.unsavedPark, account)
 	p.values = next
 	return nil
 }
@@ -357,18 +360,39 @@ func (p *adminPasswords) endLinkLocked(device string, at time.Time) {
 		p.linkEnded = make(map[string]time.Time)
 	}
 	p.linkEnded[device] = at
+	for identity, devices := range p.claims {
+		delete(devices, device)
+		if len(devices) == 0 {
+			delete(p.claims, identity)
+		}
+	}
 }
 
-// claimedLocked reports whether identity paired in this run (and its link
-// has not ended since): its login belongs to that pairing even while turning
-// it on waits for a save. p.mu must be held.
-func (p *adminPasswords) claimedLocked(identity string) bool {
-	if _, paired := p.pairedAt[identity]; paired {
-		return true
+// claimLocked records that linked device (live) claims identity's login.
+// p.mu must be held.
+func (p *adminPasswords) claimLocked(identity, device string) {
+	if _, ended := p.linkEnded[device]; ended && device != "" {
+		return
 	}
-	if device, ok := p.resumed[identity]; ok {
-		_, ended := p.linkEnded[device]
-		return !ended
+	if p.claims == nil {
+		p.claims = make(map[string]map[string]bool)
+	}
+	if p.claims[identity] == nil {
+		p.claims[identity] = make(map[string]bool)
+	}
+	p.claims[identity][device] = true
+}
+
+// claimedLocked reports whether a linked device of identity whose link has
+// not ended claims its login (it paired in this run, or its connection is
+// retrying turning the login on): the login belongs to it even while that
+// waits for a save. Each device's claim ends with its own link. p.mu must be
+// held.
+func (p *adminPasswords) claimedLocked(identity string) bool {
+	for device := range p.claims[identity] {
+		if _, ended := p.linkEnded[device]; !ended || device == "" {
+			return true
+		}
 	}
 	return false
 }
@@ -387,7 +411,10 @@ func (p *adminPasswords) markUnlinked(account string) {
 	}
 	p.unlinked[account] = true
 	delete(p.pairedAt, account)
-	delete(p.resumed, account)
+	delete(p.claims[account], "")
+	if len(p.claims[account]) == 0 {
+		delete(p.claims, account)
+	}
 }
 
 func (p *adminPasswords) pruneAccountSIP(ctx context.Context, remove func(string) bool) error {
@@ -412,7 +439,7 @@ func (p *adminPasswords) pruneAccountSIP(ctx context.Context, remove func(string
 		if _, exists := next.AccountSIP[identity]; !exists {
 			p.disableRoute(identity)
 			delete(p.unsavedPark, identity)
-			delete(p.resumed, identity)
+			delete(p.claims, identity)
 		}
 	}
 	p.values = next
@@ -454,6 +481,7 @@ func (p *adminPasswords) activatePairedSIP(ctx context.Context, identity, device
 		p.pairedAt = make(map[string]time.Time)
 	}
 	p.pairedAt[identity] = now
+	p.claimLocked(identity, device)
 	return p.activateLocked(ctx, identity, shared, now)
 }
 
@@ -525,14 +553,10 @@ func (p *adminPasswords) resumeLinkedSIP(ctx context.Context, identity, device s
 		if _, exists := p.values.AccountSIP[identity]; exists && device != "" {
 			// The link is live but turning its login on waits for a save:
 			// claim the login for it meanwhile.
-			if p.resumed == nil {
-				p.resumed = make(map[string]string)
-			}
-			p.resumed[identity] = device
+			p.claimLocked(identity, device)
 		}
 		return err
 	}
-	delete(p.resumed, identity)
 	return nil
 }
 

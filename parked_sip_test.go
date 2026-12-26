@@ -1372,3 +1372,109 @@ func TestRetryingConnectionClaimsItsLogin(t *testing.T) {
 		}
 	}
 }
+
+// A pairing's claim ends with its own link, even when its logout leaves the
+// parking to the device that owns it: another line's save can then replace
+// the parked login.
+func TestPairingClaimEndsWithItsLink(t *testing.T) {
+	ctx, p, shared, admin, a, b, password, _ := parkedSIPFixture(t)
+	if _, err := p.parkAccountSIP(ctx, a, devA, time.Now().Add(-parkedSIPKeep-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	ended, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := p.activatePairedSIP(ended, a, devA2, shared, time.Now()); err == nil {
+		t.Fatal("the test needs deleting the expired login to fail")
+	}
+	// The pairing's link ends; the parking is not its own.
+	if _, err := p.parkAccountSIP(ctx, a, devA2, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.activatePairedSIP(ctx, b, devB, shared, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.changeAccountSIP(ctx, shared, b, admin, "6002", password, password, "", false); err != nil {
+		t.Fatalf("the ended pairing still claims the login: %v", err)
+	}
+}
+
+// Each live device of a number keeps its own claim: one device's link ending
+// does not end another's while its retry still runs.
+func TestEachRetryingDeviceKeepsItsClaim(t *testing.T) {
+	ctx, p, shared, admin, a, b, password, reload := parkedSIPFixture(t)
+	if _, err := p.parkAccountSIP(ctx, a, devA, time.Now().Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	p = reload()
+	ended, cancel := context.WithCancel(ctx)
+	cancel()
+	for _, device := range []string{devA2, devA3} {
+		if err := p.resumeLinkedSIP(ended, a, device, shared, time.Now()); err == nil {
+			t.Fatal("the test needs turning the login on to fail")
+		}
+	}
+	p.endLink(devA3, time.Now())
+	if err := p.activatePairedSIP(ctx, b, devB, shared, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.changeAccountSIP(ctx, shared, b, admin, "6002", password, password, "", false); err == nil {
+		t.Fatal("another line took the login while a live device still retries it")
+	}
+	if _, kept := p.snapshot().AccountSIP[a]; !kept {
+		t.Fatal("the login was deleted")
+	}
+}
+
+// After a failed parking and a late pairing whose deletion of the expired
+// login failed, the admin saves new SIP details for the number. The pending
+// retry must not delete that new login by the old parking's date.
+func TestAdminSaveOutlivesAnOldFailedParking(t *testing.T) {
+	ctx, p, shared, admin, a, _, _, _ := parkedSIPFixture(t)
+	ended, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := p.parkAccountSIP(ended, a, devA, time.Now().Add(-parkedSIPKeep-time.Hour)); err == nil {
+		t.Fatal("the test needs the parking's save to fail")
+	}
+	if err := p.activatePairedSIP(ended, a, devA2, shared, time.Now()); err == nil {
+		t.Fatal("the test needs deleting the expired login to fail")
+	}
+	const fresh = "a-brand-new-sip-password-0001"
+	if err := p.changeAccountSIP(ctx, shared, a, admin, "6010", fresh, fresh, "", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.resumeLinkedSIP(ctx, a, devA2, shared, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, user := p.accountRoute(a, shared); user != "6010" {
+		t.Fatal("the retry deleted the admin's new login")
+	}
+}
+
+// Removing a slot deletes its linked device, so the claim that device held on
+// the number's login (a connection whose turning it on was not saved) ends:
+// another line's save can then replace the parked login.
+func TestRemovedSlotsClaimEnds(t *testing.T) {
+	ctx, p, shared, admin, a, b, password, reload := parkedSIPFixture(t)
+	if _, err := p.parkAccountSIP(ctx, a, devA, time.Now().Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	p = reload()
+	ended, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := p.resumeLinkedSIP(ended, a, devA2, shared, time.Now()); err == nil {
+		t.Fatal("the test needs turning the login on to fail")
+	}
+	slot := &pairing{id: rand.Text(), client: whatsmeow.NewClient(&store.Device{}, nil), root: t.Context(), restart: func() {}}
+	slot.identity, slot.device, slot.paired = a, devA2, true
+	slot.useSIPStore(p)
+	slot.forgetLocal = func(context.Context) error { return nil }
+	if err := slot.forgetDisconnected(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.activatePairedSIP(ctx, b, devB, shared, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.changeAccountSIP(ctx, shared, b, admin, "6002", password, password, "", false); err != nil {
+		t.Fatalf("the removed slot's device still claims the login: %v", err)
+	}
+}
