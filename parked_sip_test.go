@@ -1673,7 +1673,7 @@ func TestUnpairRevokesTheLoginBeforeLoggingOut(t *testing.T) {
 func TestRevokedLoginAtStartAndAfterTheAdminsChoice(t *testing.T) {
 	for _, linked := range []bool{false, true} {
 		ctx, p, shared, admin, a, _, _, reload := parkedSIPFixture(t)
-		if err := p.revokeAccountSIP(ctx, a); err != nil {
+		if err := p.revokeAccountSIP(ctx, a, devA); err != nil {
 			t.Fatal(err)
 		}
 		p = reload()
@@ -1760,7 +1760,7 @@ func TestALinkedNumbersLoginOnlyGoesByTheAdminsChoiceForIt(t *testing.T) {
 			f.device = devA2
 		},
 		"revoked": func(t *testing.T, f *fixture) {
-			if err := f.p.revokeAccountSIP(f.ctx, f.a); err != nil {
+			if err := f.p.revokeAccountSIP(f.ctx, f.a, devA); err != nil {
 				t.Fatal(err)
 			}
 			f.device = devA
@@ -1924,5 +1924,90 @@ func TestALoginTheAdminRemovedNeverComesBack(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// An Unpair overtaken by its own link ending, or by another device of the
+// number pairing, leaves the login to that link: the check shares the
+// revoking write's lock.
+func TestAStaleUnpairLeavesTheNewLinksLogin(t *testing.T) {
+	for _, c := range []struct {
+		name          string
+		ended, paired bool
+	}{{"its link ended", true, false}, {"its link ended and the number paired again", true, true}, {"another device paired", false, true}} {
+		ctx, p, shared, _, a, _, _, reload := parkedSIPFixture(t)
+		if c.ended {
+			// devA's link ended (parked by its logout).
+			if _, err := p.parkAccountSIP(ctx, a, devA, time.Now().Add(-time.Minute)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if c.paired {
+			if err := p.activatePairedSIP(ctx, a, devA2, shared, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		before := p.snapshot().AccountSIP[a]
+		if err := p.revokeAccountSIP(ctx, a, devA); err != nil {
+			t.Fatal(err)
+		}
+		if saved := reload().snapshot().AccountSIP[a]; saved.Revoked || saved.SHA256 != before.SHA256 || saved.PendingPair != before.PendingPair || !saved.ParkedAt.Equal(before.ParkedAt) || saved.ParkedBy != before.ParkedBy {
+			t.Fatalf("%s: a stale Unpair changed the login", c.name)
+		}
+		if route, user := p.accountRoute(a, shared); c.paired && (route.disabled || user != "6002") {
+			t.Fatalf("%s: the new link's line is off", c.name)
+		}
+	}
+}
+
+// A revoked login is deleted once its number's last link ends (its username
+// is free again at once), and kept while another link holds the number.
+// Deleting it at startup when its number is no longer linked never stops
+// startup, even if that cannot be saved.
+func TestARevokedLoginGoesWithItsLastLink(t *testing.T) {
+	for _, other := range []bool{false, true} {
+		ctx, p, _, _, a, _, _, reload := parkedSIPFixture(t)
+		links := map[string]string{devA: a}
+		if other {
+			links[devA2] = a
+		}
+		p.rememberSavedLinks(links)
+		if err := p.revokeAccountSIP(ctx, a, devA); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.parkAccountSIP(ctx, a, devA, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		saved, kept := reload().snapshot().AccountSIP[a]
+		if kept != other || (kept && !saved.Revoked) {
+			t.Fatalf("another link %v: revoked login kept %v (%+v)", other, kept, saved)
+		}
+		// Removing the slot of the device whose link ended also deletes it
+		// once no link holds the number.
+		if other {
+			slot := &pairing{id: rand.Text(), client: whatsmeow.NewClient(&store.Device{}, nil), root: t.Context(), restart: func() {}}
+			slot.identity, slot.device, slot.revoked = a, devA2, true
+			slot.unlinkedID, slot.unlinkedDevice = a, devA2
+			slot.useSIPStore(p)
+			slot.endDevice()
+			if err := slot.forgetSIP(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if _, kept := reload().snapshot().AccountSIP[a]; kept {
+				t.Fatal("removing the last slot kept the revoked login")
+			}
+		}
+	}
+	ctx, p, _, _, a, _, _, _ := parkedSIPFixture(t)
+	if err := p.revokeAccountSIP(ctx, a, devA); err != nil {
+		t.Fatal(err)
+	}
+	failed, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := p.pruneOrphanSIP(failed, map[string]bool{}, time.Now()); err != nil {
+		t.Fatalf("a failed delete of a revoked login stopped startup: %v", err)
+	}
+	if saved := p.snapshot().AccountSIP[a]; !saved.Revoked {
+		t.Fatal("the revoked login changed")
 	}
 }

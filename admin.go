@@ -235,12 +235,14 @@ func (p *pairing) useSIPStore(passwords *adminPasswords) {
 			return nil
 		}
 		p.mu.Lock()
-		account, revoked := p.identity, p.revoked
+		account, device, revoked := p.identity, p.device, p.revoked
 		p.mu.Unlock()
 		if revoked {
 			return nil
 		}
-		return passwords.revokeAccountSIP(ctx, account)
+		// The store checks again, under its own lock, that this device's
+		// link has not ended and no other link has claimed the number since.
+		return passwords.revokeAccountSIP(ctx, account, device)
 	}
 	p.parkSIP = func(ctx context.Context) error {
 		p.mu.Lock()

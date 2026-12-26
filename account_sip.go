@@ -253,6 +253,10 @@ func (p *adminPasswords) forgetAccountSIPAs(ctx context.Context, account, unlink
 		if identity != unlinked || device == "" {
 			return false
 		}
+		if p.values.AccountSIP[identity].Revoked {
+			// Switched off for good: deleted once no link holds the number.
+			return !p.heldLocked(identity)
+		}
 		if p.heldLocked(identity) {
 			// The number paired again since (its login may still wait to
 			// be turned on), or is still linked by a device saved here:
@@ -268,12 +272,25 @@ func (p *adminPasswords) forgetAccountSIPAs(ctx context.Context, account, unlink
 // marked Revoked (see accountSIP). A failed save stops the unpair instead of
 // leaving a login the admin removed, and the number's calls never fall back to
 // the shared line while WhatsApp's logout is still running or if it fails.
-func (p *adminPasswords) revokeAccountSIP(ctx context.Context, account string) error {
+//
+// device is the linked device of the slot being unpaired: if its link has
+// ended in the meantime, or another linked device has claimed the number
+// since, the login is that link's and is left alone. These checks share the
+// write's lock, so a pairing or logout cannot slip between them.
+func (p *adminPasswords) revokeAccountSIP(ctx context.Context, account, device string) error {
 	if account == "" {
 		return nil
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if _, ended := p.linkEnded[device]; ended && device != "" {
+		return nil
+	}
+	for other := range p.claims[account] {
+		if _, ended := p.linkEnded[other]; other != device && !ended {
+			return nil
+		}
+	}
 	return p.revokeLocked(ctx, account)
 }
 
@@ -327,9 +344,17 @@ func (p *adminPasswords) parkOwnerLocked(identity string) string {
 func (p *adminPasswords) pruneOrphanSIP(ctx context.Context, linked map[string]bool, now time.Time) error {
 	if err := p.pruneAccountSIP(ctx, func(identity string) bool {
 		saved := p.values.AccountSIP[identity]
-		return !linked[identity] && (saved.Revoked || (!saved.parked() && !saved.PendingPair))
+		return !linked[identity] && !saved.Revoked && !saved.parked() && !saved.PendingPair
 	}); err != nil {
 		return err
+	}
+	// A revoked login (switched off for good) of a number no longer linked:
+	// it can never be turned on, so failing to delete it does not stop
+	// startup; the next start tries again.
+	if err := p.pruneAccountSIP(ctx, func(identity string) bool {
+		return !linked[identity] && p.values.AccountSIP[identity].Revoked
+	}); err != nil {
+		log.Printf("Could not delete a switched-off SIP login of a WhatsApp number that is no longer linked (%v). It stays switched off; Ringmeow tries again at the next start.", err)
 	}
 	// The 30-day limit holds even if a device of the number is still saved
 	// here, but then when the number paired again is not known: its login is
@@ -344,7 +369,10 @@ func (p *adminPasswords) pruneOrphanSIP(ctx context.Context, linked map[string]b
 	}
 	p.mu.Unlock()
 	for _, identity := range held {
-		if err := p.revokeAccountSIP(ctx, identity); err != nil {
+		p.mu.Lock()
+		err := p.revokeLocked(ctx, identity)
+		p.mu.Unlock()
+		if err != nil {
 			log.Printf("Could not switch off a SIP login kept for more than 30 days (%v). It stays switched off; Ringmeow tries again at the next start.", err)
 		}
 	}
@@ -398,6 +426,14 @@ func (p *adminPasswords) parkAccountSIP(ctx context.Context, account, device str
 		return time.Time{}, nil
 	}
 	p.markUnlinked(account)
+	if saved.Revoked {
+		// Switched off for good: nothing to park. Once no link that has not
+		// ended holds the number, it is deleted (its username is free again).
+		if !p.heldLocked(account) {
+			p.deleteLocked(ctx, account)
+		}
+		return time.Time{}, nil
+	}
 	if !ok || saved.PendingPair && !saved.parked() {
 		// No own login, or one restored from a backup that still waits for
 		// its first pairing here: nothing to park.
@@ -687,6 +723,23 @@ func (p *adminPasswords) resumeLinkedSIP(ctx context.Context, identity, device s
 		return err
 	}
 	return nil
+}
+
+// deleteLocked deletes identity's login; if that cannot be saved it stays as
+// it is (a revoked login stays switched off) and a later clean-up or the
+// next start tries again. p.mu must be held.
+func (p *adminPasswords) deleteLocked(ctx context.Context, identity string) {
+	next := p.values
+	next.AccountSIP = maps.Clone(next.AccountSIP)
+	delete(next.AccountSIP, identity)
+	if err := p.persist(ctx, next); err != nil {
+		log.Printf("Could not delete a switched-off SIP login (%v); Ringmeow tries again later.", err)
+		return
+	}
+	p.disableRoute(identity)
+	delete(p.unsavedPark, identity)
+	delete(p.claims, identity)
+	p.values = next
 }
 
 // expiredLocked reports whether identity's login has been parked for longer
