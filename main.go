@@ -337,9 +337,6 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 	if err := passwords.pruneOrphanSIP(ctx, linked, time.Now()); err != nil {
 		return err
 	}
-	if err := passwords.activateLinkedSIP(ctx, linked, time.Now()); err != nil {
-		return err
-	}
 
 	ua, err := sipgo.NewUA(sipgo.WithUserAgent("Ringmeow"), sipgo.WithUserAgenTLSConfig(peerTLS))
 	if err != nil {
@@ -439,18 +436,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		client := whatsmeow.NewClient(device, nil)
 		accountCtx, stop := context.WithCancel(ctx)
 		pair := &pairing{id: rand.Text(), client: client, root: accountCtx, stop: stop, paired: device.ID != nil, restart: restart}
-		pair.forgetSIP = func(cleanup context.Context) error {
-			pair.mu.Lock()
-			account, unlinked, parkedAt := pair.identity, pair.unlinkedID, pair.unlinkedAt
-			pair.mu.Unlock()
-			return passwords.forgetAccountSIP(cleanup, account, unlinked, parkedAt)
-		}
-		pair.parkSIP = func(cleanup context.Context) error {
-			pair.mu.Lock()
-			account, parkedAt := pair.identity, pair.unlinkedAt
-			pair.mu.Unlock()
-			return passwords.parkAccountSIP(cleanup, account, parkedAt)
-		}
+		pair.useSIPStore(passwords)
 		var resetOnce sync.Once
 		pair.reset = func() {
 			resetOnce.Do(func() {
@@ -495,7 +481,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 			switch event := event.(type) {
 			case *events.PairSuccess:
 				if err := passwords.activatePairedSIP(ctx, event.ID.ToNonAD().String(), registry, time.Now()); err != nil {
-					log.Print("Could not turn the saved SIP login back on. Restart Ringmeow to try again.")
+					log.Print("Could not turn the saved SIP login back on yet; it is tried again when WhatsApp connects.")
 				}
 				identityMu.Lock()
 				identity = event.ID
@@ -508,6 +494,15 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 				pair.mu.Unlock()
 				titles.refresh()
 			case *events.Connected:
+				// WhatsApp accepted this link, so it is live: a login still
+				// waiting for this number (turning it on at pairing failed,
+				// or a backup was restored) is turned on now. A revoked link
+				// never connects; it gets LoggedOut instead.
+				if account := pair.sipIdentity(); account != "" {
+					if err := passwords.activatePairedSIP(ctx, account, registry, time.Now()); err != nil {
+						log.Print("Could not turn the saved SIP login back on yet; it is tried again when WhatsApp connects.")
+					}
+				}
 				log.Printf("%s is connected to WhatsApp.", callLineTitle(accounts, passwords.snapshot(), pair.sipIdentity()))
 			case *events.Disconnected:
 				pair.markOffline(time.Now())

@@ -106,7 +106,7 @@ func (p *adminPasswords) changeAccountSIP(ctx context.Context, shared *registrar
 	if useShared {
 		delete(next.AccountSIP, account)
 	} else {
-		if next.AccountSIP[account].PendingPair {
+		if next.AccountSIP[account].PendingPair || p.unlinked[account] {
 			// The link ended (or was never confirmed here) after the page
 			// checked it: the login stays off until this number pairs again.
 			return errors.New("Pair this WhatsApp account before changing its SIP settings.")
@@ -190,6 +190,11 @@ func (p *adminPasswords) forgetAccountSIP(ctx context.Context, account, unlinked
 	if account == "" && unlinked == "" {
 		return nil
 	}
+	if account != "" {
+		p.mu.Lock()
+		p.markUnlinked(account)
+		p.mu.Unlock()
+	}
 	return p.pruneAccountSIP(ctx, func(identity string) bool {
 		if identity == "" {
 			return false
@@ -202,38 +207,6 @@ func (p *adminPasswords) forgetAccountSIP(ctx context.Context, account, unlinked
 		saved := p.values.AccountSIP[identity]
 		return identity == unlinked && saved.parked() && saved.ParkedAt.Equal(parkedAt)
 	})
-}
-
-// activateLinkedSIP turns on, at startup, a waiting login whose number has a
-// saved WhatsApp link here: pairing succeeded but turning the login back on
-// did not, or Ringmeow stopped in between. An expired parked login is
-// dropped. Run before initializeRoutes.
-func (p *adminPasswords) activateLinkedSIP(ctx context.Context, linked map[string]bool, now time.Time) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	next := p.values
-	next.AccountSIP = maps.Clone(next.AccountSIP)
-	changed := false
-	for identity, saved := range next.AccountSIP {
-		if !linked[identity] || !saved.PendingPair {
-			continue
-		}
-		if saved.parked() && now.Sub(saved.ParkedAt) > parkedSIPKeep {
-			delete(next.AccountSIP, identity)
-		} else {
-			saved.PendingPair, saved.ParkedAt = false, time.Time{}
-			next.AccountSIP[identity] = saved
-		}
-		changed = true
-	}
-	if !changed {
-		return nil
-	}
-	if err := p.persist(ctx, next); err != nil {
-		return errors.New("Could not turn the saved SIP logins back on.")
-	}
-	p.values = next
-	return nil
 }
 
 // Remove stale routes from installations upgraded from older releases, and
@@ -254,26 +227,37 @@ func (p *adminPasswords) pruneOrphanSIP(ctx context.Context, linked map[string]b
 // parkAccountSIP switches off the login of a number whose WhatsApp link was
 // ended by WhatsApp or the phone, keeping it for when the same number is
 // paired again. Its route stops working at once.
-func (p *adminPasswords) parkAccountSIP(ctx context.Context, account string, now time.Time) error {
+// It returns the parked time of the stored login (an earlier one if it was
+// already parked), or zero if the number has no own login.
+func (p *adminPasswords) parkAccountSIP(ctx context.Context, account string, now time.Time) (time.Time, error) {
 	if account == "" {
-		return nil
+		return time.Time{}, nil
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.markUnlinked(account)
 	saved, ok := p.values.AccountSIP[account]
 	if !ok || saved.PendingPair {
-		return nil
+		return saved.ParkedAt, nil
 	}
 	next := p.values
 	next.AccountSIP = maps.Clone(next.AccountSIP)
 	saved.PendingPair, saved.ParkedAt = true, now
 	next.AccountSIP[account] = saved
 	if err := p.persist(ctx, next); err != nil {
-		return errors.New("Could not switch off the old SIP credentials. Try again.")
+		return time.Time{}, errors.New("Could not switch off the old SIP credentials. Try again.")
 	}
 	p.disableRoute(account)
 	p.values = next
-	return nil
+	return now, nil
+}
+
+// markUnlinked records that account's link ended; p.mu must be held.
+func (p *adminPasswords) markUnlinked(account string) {
+	if p.unlinked == nil {
+		p.unlinked = make(map[string]bool)
+	}
+	p.unlinked[account] = true
 }
 
 func (p *adminPasswords) pruneAccountSIP(ctx context.Context, remove func(string) bool) error {
@@ -320,6 +304,7 @@ func (p *adminPasswords) disableRoute(identity string) {
 func (p *adminPasswords) activatePairedSIP(ctx context.Context, identity string, shared *registrar, now time.Time) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	delete(p.unlinked, identity)
 	saved := p.values.AccountSIP[identity]
 	if !saved.PendingPair {
 		return nil

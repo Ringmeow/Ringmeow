@@ -165,6 +165,32 @@ func (p *pairing) forgetDisconnected(ctx context.Context, fix bool) error {
 	return nil
 }
 
+// useSIPStore connects this account to the saved SIP logins: forgetSIP deletes
+// its login (and, for a slot whose link ended, the login parked then);
+// parkSIP switches its login off until the same number pairs again.
+func (p *pairing) useSIPStore(passwords *adminPasswords) {
+	p.forgetSIP = func(ctx context.Context) error {
+		p.mu.Lock()
+		account, unlinked, parkedAt := p.identity, p.unlinkedID, p.unlinkedAt
+		p.mu.Unlock()
+		return passwords.forgetAccountSIP(ctx, account, unlinked, parkedAt)
+	}
+	p.parkSIP = func(ctx context.Context) error {
+		p.mu.Lock()
+		account, parkedAt := p.identity, p.unlinkedAt
+		p.mu.Unlock()
+		stored, err := passwords.parkAccountSIP(ctx, account, parkedAt)
+		if !stored.IsZero() {
+			// Already parked earlier (before a restart): the slot names that
+			// parking, so removing it deletes the right login.
+			p.mu.Lock()
+			p.unlinkedAt = stored
+			p.mu.Unlock()
+		}
+		return err
+	}
+}
+
 // releaseSIP runs when this account's link is gone. If WhatsApp or the phone
 // ended it, the number's own login is parked (switched off) for when the same
 // number is paired again; if the admin unpaired it, the login is deleted.

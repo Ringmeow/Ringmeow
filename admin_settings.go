@@ -60,10 +60,15 @@ type passwordValues struct {
 }
 
 type adminPasswords struct {
-	mu              sync.RWMutex
-	db              *sql.DB
-	values          passwordValues
-	routes          map[string]*registrar
+	mu     sync.RWMutex
+	db     *sql.DB
+	values passwordValues
+	routes map[string]*registrar
+	// unlinked holds numbers whose WhatsApp link ended (or was unpaired)
+	// since their last successful pairing or connection here. A dedicated
+	// login cannot be saved for them, so a save that passed the page's
+	// pairing check just before the link ended cannot create a working line.
+	unlinked        map[string]bool
 	learnedDevices  *sipDevices // saved by Add a phone since the service started
 	setupCredential [32]byte
 	setupCodePath   string
@@ -141,7 +146,8 @@ func (v passwordValues) staleSIPLogins() []string {
 		users = append(users, v.SIPUser)
 	}
 	for _, entry := range v.AccountSIP {
-		if entry.User != "" && entry.SHA256 != "" && entry.Realm != sipRealm {
+		// A login waiting for its number to pair cannot be entered again yet.
+		if !entry.PendingPair && entry.User != "" && entry.SHA256 != "" && entry.Realm != sipRealm {
 			users = append(users, entry.User)
 		}
 	}
