@@ -42,6 +42,7 @@ type pairing struct {
 	// can delete it; no SIP setting is carried over or made usable.
 	unlinked      string
 	unlinkedID    string
+	unlinkedAt    time.Time // when the link ended; the parked login's ParkedAt
 	unlinkedSince time.Time
 	restart       func()
 	reset         func()
@@ -199,11 +200,22 @@ func (p *pairing) phoneUnpaired(sessionRemoved func(context.Context) bool) {
 	p.paired = false
 	p.qr = nil
 	p.status = "WhatsApp was unpaired from your phone."
-	p.unlinked, p.unlinkedID, p.unlinkedSince = p.name, p.identity, p.offlineSince
+	p.unlinked, p.unlinkedID, p.unlinkedAt, p.unlinkedSince = p.name, p.identity, time.Now(), p.offlineSince
 	if p.unlinkedSince.IsZero() {
-		p.unlinkedSince = time.Now()
+		p.unlinkedSince = p.unlinkedAt
 	}
 	p.mu.Unlock()
+
+	// Park the number's own SIP login before WhatsApp's saved device is
+	// deleted, so a stop in between cannot leave a login that startup would
+	// treat as orphaned. releaseSIP parks again (a no-op) after deletion.
+	if p.parkSIP != nil {
+		parkCtx, parkCancel := context.WithTimeout(p.root, 5*time.Second)
+		if err := p.parkSIP(parkCtx); err != nil {
+			log.Print("Could not switch off the SIP login of an unlinked WhatsApp account yet; trying again.")
+		}
+		parkCancel()
+	}
 
 	// Whatsmeow emits LoggedOut before deleting the saved device.
 	// Wait for deletion so restart can create a fresh pairing session.

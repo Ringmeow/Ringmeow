@@ -106,6 +106,11 @@ func (p *adminPasswords) changeAccountSIP(ctx context.Context, shared *registrar
 	if useShared {
 		delete(next.AccountSIP, account)
 	} else {
+		if next.AccountSIP[account].PendingPair {
+			// The link ended (or was never confirmed here) after the page
+			// checked it: the login stays off until this number pairs again.
+			return errors.New("Pair this WhatsApp account before changing its SIP settings.")
+		}
 		if !digits.MatchString(username) {
 			return errors.New("Enter a SIP username containing 1 to 20 digits.")
 		}
@@ -174,20 +179,61 @@ func (p *adminPasswords) changeAccountSIP(ctx context.Context, shared *registrar
 // A removed WhatsApp session must not retain a dedicated SIP login or pin an
 // approved phone address. Other account settings are retained for re-pairing.
 func (p *adminPasswords) removeAccountSIP(ctx context.Context, account string) error {
-	return p.forgetAccountSIP(ctx, account, "")
+	return p.forgetAccountSIP(ctx, account, "", time.Time{})
 }
 
 // forgetAccountSIP removes the login of a linked account and, when the admin
 // removes the slot of a number WhatsApp unlinked, that number's parked login.
 // A login that is no longer parked (the number was paired again elsewhere)
 // is kept.
-func (p *adminPasswords) forgetAccountSIP(ctx context.Context, account, unlinked string) error {
+func (p *adminPasswords) forgetAccountSIP(ctx context.Context, account, unlinked string, parkedAt time.Time) error {
 	if account == "" && unlinked == "" {
 		return nil
 	}
 	return p.pruneAccountSIP(ctx, func(identity string) bool {
-		return identity != "" && (identity == account || identity == unlinked && p.values.AccountSIP[identity].parked())
+		if identity == "" {
+			return false
+		}
+		if identity == account {
+			return true
+		}
+		// Only the login parked when this slot's link ended: not one parked
+		// again later after the number was paired in another slot.
+		saved := p.values.AccountSIP[identity]
+		return identity == unlinked && saved.parked() && saved.ParkedAt.Equal(parkedAt)
 	})
+}
+
+// activateLinkedSIP turns on, at startup, a waiting login whose number has a
+// saved WhatsApp link here: pairing succeeded but turning the login back on
+// did not, or Ringmeow stopped in between. An expired parked login is
+// dropped. Run before initializeRoutes.
+func (p *adminPasswords) activateLinkedSIP(ctx context.Context, linked map[string]bool, now time.Time) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	next := p.values
+	next.AccountSIP = maps.Clone(next.AccountSIP)
+	changed := false
+	for identity, saved := range next.AccountSIP {
+		if !linked[identity] || !saved.PendingPair {
+			continue
+		}
+		if saved.parked() && now.Sub(saved.ParkedAt) > parkedSIPKeep {
+			delete(next.AccountSIP, identity)
+		} else {
+			saved.PendingPair, saved.ParkedAt = false, time.Time{}
+			next.AccountSIP[identity] = saved
+		}
+		changed = true
+	}
+	if !changed {
+		return nil
+	}
+	if err := p.persist(ctx, next); err != nil {
+		return errors.New("Could not turn the saved SIP logins back on.")
+	}
+	p.values = next
+	return nil
 }
 
 // Remove stale routes from installations upgraded from older releases, and

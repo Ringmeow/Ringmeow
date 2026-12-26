@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"golang.org/x/crypto/argon2"
+	"maps"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -176,8 +177,14 @@ func (p *adminPasswords) changePassword(current, replacement, confirmation, sipU
 	if (sip == nil || sipUser == "" || sipUser == next.SIPUser) && sha256.Sum256([]byte(replacement)) == next.SIPFingerprint && (sip == nil || next.SIPRealm == sipRealm) {
 		return errors.New("Choose a new password distinct from the current SIP password.")
 	}
-	for _, route := range next.AccountSIP {
+	next.AccountSIP = maps.Clone(next.AccountSIP)
+	for account, route := range next.AccountSIP {
 		if route.Fingerprint == sha256.Sum256([]byte(replacement)) || (sip != nil && route.User == sipUser) {
+			if route.parked() {
+				// A login parked for an unlinked number gives way; it has no route.
+				delete(next.AccountSIP, account)
+				continue
+			}
 			return errors.New("That username or password is already used by a dedicated SIP line.")
 		}
 	}

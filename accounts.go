@@ -87,7 +87,8 @@ func (a *whatsappAccounts) replace(previous *pairing) *pairing {
 	if previous.unlinked != "" {
 		// The phone removed this link: keep warning on the fresh account
 		// until it is paired again, cancelled or removed.
-		fresh.unlinked, fresh.unlinkedID, fresh.unlinkedSince, fresh.offlineSince = previous.unlinked, previous.unlinkedID, previous.unlinkedSince, previous.unlinkedSince
+		fresh.unlinked, fresh.unlinkedID, fresh.unlinkedAt = previous.unlinked, previous.unlinkedID, previous.unlinkedAt
+		fresh.unlinkedSince, fresh.offlineSince = previous.unlinkedSince, previous.unlinkedSince
 	}
 	previous.mu.Unlock()
 	a.entries[slot] = fresh

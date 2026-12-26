@@ -1071,7 +1071,7 @@ jobs:
           ### Scanning the QR code again keeps a number's own SIP login
 
           - **WhatsApp accounts:** if WhatsApp ends a number's link (for example after the phone has been offline for a long time, or the link was removed on the phone) and you scan the QR code again, a number with its own SIP login now gets it back. Your phone needs no new password. Until then, the login is switched off and no phone can use it.
-          - Pair the same number within 30 days. Another number never gets it, and removing the account in the Dashboard deletes it. Unpairing in the Dashboard still deletes it, as before.
+          - Pair the same number within 30 days. Another number never gets it. Removing the account in the Dashboard deletes it, and so does giving its username or password to another line. Unpairing in the Dashboard still deletes it, as before.
           - Numbers on the shared SIP line were never affected: they work again as soon as they are paired.
           - Nothing else changes.
 

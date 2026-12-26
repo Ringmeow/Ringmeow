@@ -337,6 +337,9 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 	if err := passwords.pruneOrphanSIP(ctx, linked, time.Now()); err != nil {
 		return err
 	}
+	if err := passwords.activateLinkedSIP(ctx, linked, time.Now()); err != nil {
+		return err
+	}
 
 	ua, err := sipgo.NewUA(sipgo.WithUserAgent("Ringmeow"), sipgo.WithUserAgenTLSConfig(peerTLS))
 	if err != nil {
@@ -438,12 +441,15 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		pair := &pairing{id: rand.Text(), client: client, root: accountCtx, stop: stop, paired: device.ID != nil, restart: restart}
 		pair.forgetSIP = func(cleanup context.Context) error {
 			pair.mu.Lock()
-			account, unlinked := pair.identity, pair.unlinkedID
+			account, unlinked, parkedAt := pair.identity, pair.unlinkedID, pair.unlinkedAt
 			pair.mu.Unlock()
-			return passwords.forgetAccountSIP(cleanup, account, unlinked)
+			return passwords.forgetAccountSIP(cleanup, account, unlinked, parkedAt)
 		}
 		pair.parkSIP = func(cleanup context.Context) error {
-			return passwords.parkAccountSIP(cleanup, pair.sipIdentity(), time.Now())
+			pair.mu.Lock()
+			account, parkedAt := pair.identity, pair.unlinkedAt
+			pair.mu.Unlock()
+			return passwords.parkAccountSIP(cleanup, account, parkedAt)
 		}
 		var resetOnce sync.Once
 		pair.reset = func() {
@@ -489,7 +495,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 			switch event := event.(type) {
 			case *events.PairSuccess:
 				if err := passwords.activatePairedSIP(ctx, event.ID.ToNonAD().String(), registry, time.Now()); err != nil {
-					log.Print("Could not reactivate restored SIP account. Re-pair to retry.")
+					log.Print("Could not turn the saved SIP login back on. Restart Ringmeow to try again.")
 				}
 				identityMu.Lock()
 				identity = event.ID
@@ -498,7 +504,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 				pair.name = "+" + event.ID.User
 				pair.identity = event.ID.ToNonAD().String()
 				pair.pendingIdentity = ""
-				pair.unlinked, pair.unlinkedID = "", ""
+				pair.unlinked, pair.unlinkedID, pair.unlinkedAt = "", "", time.Time{}
 				pair.mu.Unlock()
 				titles.refresh()
 			case *events.Connected:
