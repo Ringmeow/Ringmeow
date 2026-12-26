@@ -1556,3 +1556,25 @@ func TestExpiredLoginDeletionFailureDoesNotStopStartup(t *testing.T) {
 		t.Fatal("the expired login routes")
 	}
 }
+
+// Unpairing on the Dashboard logs the device out without a LoggedOut event:
+// its claim on the number's login still ends, so a later Remove of another
+// slot of the number deletes that slot's parked login.
+func TestUnpairEndsTheDevicesClaim(t *testing.T) {
+	ctx, p, shared, _, _, b, _, _ := parkedSIPFixture(t)
+	// b uses the shared line (no own login): pairing it claims b's login.
+	if err := p.activatePairedSIP(ctx, b, devB, shared, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	slot := &pairing{id: rand.Text(), client: whatsmeow.NewClient(&store.Device{}, nil), root: t.Context(), restart: func() {}}
+	slot.identity, slot.device, slot.paired = b, devB, true
+	slot.useSIPStore(p)
+	if err := slot.releaseSIP(ctx); err != nil {
+		t.Fatal(err)
+	}
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	if p.claimedLocked(b) {
+		t.Fatal("the unpaired device still claims the number's login")
+	}
+}

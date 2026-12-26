@@ -240,6 +240,12 @@ func (p *pairing) releaseSIP(ctx context.Context) error {
 	if revoked && p.parkSIP != nil {
 		return p.parkSIP(ctx)
 	}
+	// The admin unpaired it: the device is logged out (the client reports no
+	// LoggedOut for its own logout), so its link, and any claim it held on
+	// the number's login, is over.
+	if p.endDevice != nil {
+		p.endDevice()
+	}
 	if p.forgetSIP != nil {
 		return p.forgetSIP(ctx)
 	}
