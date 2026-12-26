@@ -169,10 +169,12 @@ func (p *adminPasswords) changeAccountSIP(ctx context.Context, shared *registrar
 		}
 		for key, entry := range next.AccountSIP {
 			if key != account && (username == entry.User || fingerprint == entry.Fingerprint) {
-				if entry.Revoked || (entry.parked() && !p.claimedLocked(key)) {
-					// The admin's new choice wins over a login the admin
-					// unpaired, and over one parked for a number that is no
-					// longer linked; neither has a route. Not
+				if entry.parked() && !p.claimedLocked(key) {
+					// The admin's new choice wins over a login parked for a
+					// number that is no longer linked; it has no route. Not
+					// a login revoked by an Unpair whose logout is not
+					// confirmed: its number may still be linked, and its
+					// calls must not fall back to the shared line. Not
 					// once that number has paired again (turning the login
 					// back on may still wait for a save).
 					delete(next.AccountSIP, key)
@@ -285,8 +287,9 @@ func (p *adminPasswords) revokeAccountSIP(ctx context.Context, account string) e
 		return errors.New("Could not remove the old SIP credentials. Try again.")
 	}
 	p.disableRoute(account)
+	// A failed parking attempt no longer owns it (nor expires it); the
+	// number's claim stays: it is still linked until the logout is confirmed.
 	delete(p.unsavedPark, account)
-	delete(p.claims, account)
 	p.values = next
 	return nil
 }
@@ -659,14 +662,14 @@ func (p *adminPasswords) dropExpiredLocked(ctx context.Context, identity string,
 
 // activateLocked turns on identity's waiting login; p.mu must be held.
 func (p *adminPasswords) activateLocked(ctx context.Context, identity string, shared *registrar, now time.Time) error {
-	if dropped, err := p.dropExpiredLocked(ctx, identity, now); dropped {
-		return err
-	}
 	saved, ok := p.values.AccountSIP[identity]
 	if saved.Revoked {
 		// The admin unpaired this number and the logout was not confirmed:
 		// its line stays off (no shared fallback) until the admin chooses.
 		return nil
+	}
+	if dropped, err := p.dropExpiredLocked(ctx, identity, now); dropped {
+		return err
 	}
 	if !saved.PendingPair {
 		if ok && p.routes[identity] == nil {

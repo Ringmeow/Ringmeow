@@ -1715,3 +1715,180 @@ func TestUnpairOfADisconnectedSlotKeepsTheLogin(t *testing.T) {
 		t.Fatal("a refused Unpair deleted the login")
 	}
 }
+
+// While a number is linked, its own login (on, waiting to be turned on, or
+// revoked by an Unpair whose logout failed) is never deleted, and its calls
+// never fall back to the shared line, by anything but the admin's choice for
+// that number: not by another number's or the shared line's settings, a
+// restart, a reconnect, or another slot of the number. Each event is tried
+// from each state, and all of them in a row. A revoked login is never turned
+// back on.
+func TestALinkedNumbersLoginOnlyGoesByTheAdminsChoiceForIt(t *testing.T) {
+	const devA0 = "447700900100:10@s.whatsapp.net"
+	type fixture struct {
+		ctx                           context.Context
+		p                             *adminPasswords
+		shared                        *registrar
+		admin, a, b, password, device string
+		reload                        func() *adminPasswords
+	}
+	states := map[string]func(t *testing.T, f *fixture){
+		"on": func(t *testing.T, f *fixture) { f.device = devA },
+		"waiting": func(t *testing.T, f *fixture) {
+			if _, err := f.p.parkAccountSIP(f.ctx, f.a, devA, time.Now().Add(-time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+			ended, cancel := context.WithCancel(f.ctx)
+			cancel()
+			if err := f.p.activatePairedSIP(ended, f.a, devA2, f.shared, time.Now()); err == nil {
+				t.Fatal("the test needs turning the login on to fail")
+			}
+			f.device = devA2
+		},
+		"revoked": func(t *testing.T, f *fixture) {
+			if err := f.p.revokeAccountSIP(f.ctx, f.a); err != nil {
+				t.Fatal(err)
+			}
+			f.device = devA
+		},
+	}
+	oldSlot := func(t *testing.T, f *fixture) *pairing {
+		slot := &pairing{id: rand.Text(), client: whatsmeow.NewClient(&store.Device{}, nil), root: t.Context(), restart: func() {}}
+		slot.identity, slot.device, slot.paired = f.a, devA0, true
+		slot.linkedElsewhere = func() bool { return true }
+		slot.useSIPStore(f.p)
+		return slot
+	}
+	events := []struct {
+		name string
+		do   func(t *testing.T, f *fixture)
+	}{
+		{"another number takes its username", func(t *testing.T, f *fixture) {
+			other := "another dedicated SIP password here"
+			_ = f.p.changeAccountSIP(f.ctx, f.shared, f.b, f.admin, "6002", other, other, "", false)
+		}},
+		{"another number takes its password", func(t *testing.T, f *fixture) {
+			_ = f.p.changeAccountSIP(f.ctx, f.shared, f.b, f.admin, "6003", f.password, f.password, "", false)
+		}},
+		{"the shared line takes its username", func(t *testing.T, f *fixture) {
+			other := "a new shared SIP password, long enough"
+			_ = f.p.change(f.admin, other, other, "6002", f.shared)
+		}},
+		{"the shared line takes its password", func(t *testing.T, f *fixture) {
+			_ = f.p.change(f.admin, f.password, f.password, "", f.shared)
+		}},
+		{"restart", func(t *testing.T, f *fixture) {
+			f.p = f.reload()
+			if err := f.p.pruneOrphanSIP(f.ctx, map[string]bool{f.a: true}, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"reconnect", func(t *testing.T, f *fixture) {
+			_ = f.p.resumeLinkedSIP(f.ctx, f.a, f.device, f.shared, time.Now())
+		}},
+		{"an old slot of the number is removed", func(t *testing.T, f *fixture) {
+			if err := oldSlot(t, f).forgetSIP(f.ctx); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"an old slot of the number is unpaired", func(t *testing.T, f *fixture) {
+			slot := oldSlot(t, f)
+			if err := slot.revokeSIP(f.ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := slot.unpairSIP(f.ctx); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	}
+	check := func(t *testing.T, f *fixture, state, after string) {
+		t.Helper()
+		for name, q := range map[string]*adminPasswords{"now": f.p, "after a restart": f.reload()} {
+			saved, ok := q.snapshot().AccountSIP[f.a]
+			if !ok {
+				t.Fatalf("%s, after %s (%s): the linked number's login was deleted", state, after, name)
+			}
+			route, _ := q.accountRoute(f.a, f.shared)
+			if route == f.shared {
+				t.Fatalf("%s, after %s (%s): the linked number's calls ring the shared line", state, after, name)
+			}
+			if state == "revoked" && (!saved.Revoked || !route.disabled) {
+				t.Fatalf("revoked, after %s (%s): the login was turned back on", after, name)
+			}
+			if state != "revoked" && saved.Revoked {
+				t.Fatalf("%s, after %s (%s): the login was revoked", state, after, name)
+			}
+			if state == "on" && (route.disabled || saved.PendingPair) {
+				t.Fatalf("on, after %s (%s): the login was switched off", after, name)
+			}
+		}
+	}
+	setup := func(t *testing.T, state string) *fixture {
+		f := &fixture{}
+		f.ctx, f.p, f.shared, f.admin, f.a, f.b, f.password, f.reload = parkedSIPFixture(t)
+		f.password = "dedicated SIP password number one"
+		states[state](t, f)
+		return f
+	}
+	for state := range states {
+		for _, event := range events {
+			f := setup(t, state)
+			event.do(t, f)
+			check(t, f, state, event.name)
+		}
+		f := setup(t, state)
+		for _, event := range events {
+			event.do(t, f)
+			check(t, f, state, "all events up to "+event.name)
+		}
+	}
+}
+
+// A login the admin removed (Unpair with its logout confirmed, or Remove),
+// parked or not, never comes back: not after a restart, a reconnect or the
+// same number pairing again within the 30 days.
+func TestALoginTheAdminRemovedNeverComesBack(t *testing.T) {
+	for _, parked := range []bool{false, true} {
+		for _, how := range []string{"unpair", "remove"} {
+			ctx, p, shared, _, a, _, _, reload := parkedSIPFixture(t)
+			if parked {
+				if _, err := p.parkAccountSIP(ctx, a, devA, time.Now().Add(-time.Hour)); err != nil {
+					t.Fatal(err)
+				}
+				if err := p.activatePairedSIP(ctx, a, devA2, shared, time.Now()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			slot := &pairing{id: rand.Text(), client: whatsmeow.NewClient(&store.Device{}, nil), root: t.Context(), restart: func() {}}
+			slot.identity, slot.device, slot.paired = a, devA2, true
+			slot.useSIPStore(p)
+			if how == "unpair" {
+				if err := slot.revokeSIP(ctx); err != nil {
+					t.Fatal(err)
+				}
+				if err := slot.releaseSIP(ctx); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := slot.forgetSIP(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if _, kept := p.snapshot().AccountSIP[a]; kept {
+				t.Fatalf("parked %v, %s: the login was not deleted", parked, how)
+			}
+			const devA3 = "447700900100:13@s.whatsapp.net"
+			for _, step := range []func(){
+				func() { p = reload(); _ = p.pruneOrphanSIP(ctx, map[string]bool{}, time.Now()) },
+				func() { _ = p.activatePairedSIP(ctx, a, devA3, shared, time.Now()) },
+				func() { _ = p.resumeLinkedSIP(ctx, a, devA3, shared, time.Now()) },
+				func() { p = reload(); _ = p.pruneOrphanSIP(ctx, map[string]bool{a: true}, time.Now()) },
+			} {
+				step()
+				for name, q := range map[string]*adminPasswords{"now": p, "after a restart": reload()} {
+					if _, kept := q.snapshot().AccountSIP[a]; kept {
+						t.Fatalf("parked %v, %s, %s: the removed login came back", parked, how, name)
+					}
+				}
+			}
+		}
+	}
+}
