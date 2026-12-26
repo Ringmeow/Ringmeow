@@ -68,9 +68,9 @@ func TestActivityIsReportedWhenTheTabCloses(t *testing.T) {
 	for _, part := range []string{
 		"const send = async (leaving = false) => {",
 		"keepalive: leaving,",
-		"if (later && (closing || !retrying)) send(true);",
+		"if (later && (gone || !retrying)) send(true);",
 		`if (document.visibilityState === "hidden") leaving(false);`,
-		`window.addEventListener("pagehide", () => leaving(true));`,
+		`window.addEventListener("pagehide", event => leaving(!event.persisted));`,
 	} {
 		if !strings.Contains(string(js), part) {
 			t.Errorf("dashboard.js lacks %q", part)
@@ -241,7 +241,7 @@ func TestActivityReportingBehaviour(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, node, "testdata/activity_sim.js", "admin_assets/dashboard.js").CombinedOutput() // #nosec G204 -- fixed test paths
-	if err != nil || strings.Contains(string(out), "FAIL") || strings.Count(string(out), "PASS") != 17 {
+	if err != nil || strings.Contains(string(out), "FAIL") || strings.Count(string(out), "PASS") != 19 {
 		t.Fatalf("activity simulation: %v\n%s", err, out)
 	}
 }

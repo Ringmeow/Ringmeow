@@ -1068,7 +1068,12 @@ jobs:
           (cd dist && printf '%s  Ringmeow.deb\n' "$(cat Ringmeow.deb.sha256)" | sha256sum -c -)
           tag="v$(dpkg-deb -f dist/Ringmeow.deb Version)"
           cat > release-notes.md <<'NOTES'
-          ### The Dashboard tries again if a click could not be reported
+          ### Going back and forth between pages keeps the minute's wait
+
+          - **Dashboard sign-out:** if the network drops while the Dashboard is waiting to try again, going back and forth between pages no longer makes it try sooner than a minute. Closing the tab, or leaving the page for good, still sends it once.
+          - Nothing else changes.
+
+          ### Earlier in 1.0.26: the Dashboard tries again if a click could not be reported
 
           - **Dashboard sign-out:** if the Dashboard cannot report your last click, keypress or scroll when you switch tabs, for example because the network dropped, it now tries again a minute later while the tab stays open. A closed tab cannot try again, and an expired sign-in stays expired.
           - Nothing else changes.

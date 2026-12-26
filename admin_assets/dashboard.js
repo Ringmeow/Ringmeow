@@ -157,15 +157,19 @@ function signedOut() {
   // Input still waiting for its minute is sent at once when the tab is hidden
   // or closed, so it is not lost (CodeRabbit, PR #19).
   // A waiting retry keeps its minute when the tab is only hidden, so switching
-  // tabs during an outage does not send more often; closing the tab sends it
-  // once, as its last chance (CodeRabbit, PR #21).
-  const leaving = closing => {
-    if (later && (closing || !retrying)) send(true);
+  // tabs during an outage does not send more often (CodeRabbit, PR #21). When
+  // the page goes away for good (the tab closes, or a navigation or reload
+  // that does not keep it) the retry is sent once, as its last chance. A page
+  // kept in the back/forward cache (persisted) may come back with its timer,
+  // so it keeps the minute's wait, and going back and forth during an outage
+  // does not send more often either (CodeRabbit, PR #21 after release).
+  const leaving = gone => {
+    if (later && (gone || !retrying)) send(true);
   };
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") leaving(false);
   });
-  window.addEventListener("pagehide", () => leaving(true));
+  window.addEventListener("pagehide", event => leaving(!event.persisted));
 })();
 
 async function refreshStatus() {

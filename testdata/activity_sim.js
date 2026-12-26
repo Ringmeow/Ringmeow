@@ -49,7 +49,11 @@ async function scenario(network, steps) {
     wait: async ms => until(now + ms),
     click: async () => { listeners.pointerdown.forEach(f => f()); await settle(); },
     hide: async () => { document.visibilityState = "hidden"; docListeners.visibilitychange(); await settle(); },
-    close: async () => { listeners.pagehide.forEach(f => f()); await settle(); },
+    // The page goes away for good: the tab closes, or a navigation or reload
+    // that does not keep it.
+    close: async () => { listeners.pagehide.forEach(f => f({ persisted: false })); await settle(); },
+    // A navigation that keeps the page in the back/forward cache.
+    park: async () => { listeners.pagehide.forEach(f => f({ persisted: true })); await settle(); },
     sleep: ms => { now += ms; }, // the tab is suspended: no timers run
     // Releases the oldest held response, or the newest with newest: true.
     release: async (result, newest = false) => { (newest ? held.pop() : held.shift())(result); await settle(); await settle(); },
@@ -205,6 +209,29 @@ const check = (name, ok, detail) => { console.log(`${ok ? "PASS" : "FAIL"} ${nam
     await t.wait(10_000); await t.close();
   });
   check("closing the tab sends a waiting retry once",
+    s.reports.length === 2 && s.reports[1].keepalive === true, s.reports);
+
+  // 5g. During an outage, leaving for a page that keeps this one in the
+  //     back/forward cache does not send a waiting retry early, however
+  //     often it happens; the retry still goes when its minute is up.
+  s = await scenario(() => "drop", async t => {
+    await t.wait(70_000); await t.click();          // fails, retry in 60 s
+    await t.wait(10_000); await t.park();
+    await t.wait(10_000); await t.park();
+    await t.wait(30_000);                           // 50 s after the failure
+    clicked = t.reports.length;           // reports so far
+    await t.wait(10_000);                           // the retry's minute is up
+  });
+  check("leaving a page kept in the back/forward cache does not send a retry early",
+    clicked === 1 && s.reports.length === 2 && s.reports[1].at - s.reports[0].at === MIN, s.reports);
+
+  // 5h. Input waiting for its minute is still sent when the page is parked.
+  s = await scenario(() => 200, async t => {
+    await t.wait(70_000); await t.click();
+    await t.wait(10_000); await t.click();          // waits for its minute
+    await t.wait(5_000); await t.park();
+  });
+  check("input waiting for its minute is sent when the page is parked",
     s.reports.length === 2 && s.reports[1].keepalive === true, s.reports);
 
   // 6. Without input nothing is ever sent.
