@@ -1604,13 +1604,16 @@ func TestUnpairDeletesALoginAnEarlierDeviceParked(t *testing.T) {
 	}
 }
 
-// Unpair deletes the number's own login before WhatsApp is logged out, even
-// one an earlier device parked; if that cannot be saved, the login is kept
-// and Unpair stops before logging out (the number stays paired), so a failed
-// save can never leave a removed login for a later pairing to restore.
-func TestUnpairRemovesTheLoginBeforeLoggingOut(t *testing.T) {
+// Unpair switches the number's own login off for good before WhatsApp is
+// logged out, even one an earlier device parked: its password is replaced, it
+// never rings the shared line's phones (during the logout, if the logout
+// fails, after a restart, or when the still-linked device reconnects), and it
+// is deleted once the logout is confirmed. If that cannot be saved, the login
+// is kept as it was and Unpair stops before logging out.
+func TestUnpairRevokesTheLoginBeforeLoggingOut(t *testing.T) {
 	for _, saves := range []bool{true, false} {
 		ctx, p, shared, _, a, _, _, reload := parkedSIPFixture(t)
+		before := p.snapshot().AccountSIP[a]
 		if _, err := p.parkAccountSIP(ctx, a, devA, time.Now().Add(-time.Hour)); err != nil {
 			t.Fatal(err)
 		}
@@ -1630,8 +1633,70 @@ func TestUnpairRemovesTheLoginBeforeLoggingOut(t *testing.T) {
 		if saves != (err == nil) {
 			t.Fatalf("saves %v: revoke error %v", saves, err)
 		}
-		if _, kept := reload().snapshot().AccountSIP[a]; kept == saves {
-			t.Fatalf("saves %v: login kept %v", saves, kept)
+		saved := reload().snapshot().AccountSIP[a]
+		if !saves {
+			if saved.Revoked || saved.SHA256 != before.SHA256 {
+				t.Fatal("a failed revoke changed the login")
+			}
+			continue
+		}
+		if !saved.Revoked || saved.SHA256 == before.SHA256 || saved.Fingerprint == before.Fingerprint || !saved.valid() {
+			t.Fatalf("revoked login keeps its password or is not valid: %+v", saved)
+		}
+		for name, q := range map[string]*adminPasswords{"now": p, "after a restart": reload()} {
+			if route, _ := q.accountRoute(a, shared); route == shared || !route.disabled {
+				t.Fatalf("%s: a revoked login falls back to the shared line", name)
+			}
+		}
+		// The device is still linked if the logout failed: reconnecting
+		// must not turn the line back on.
+		if err := p.activatePairedSIP(ctx, a, devA2, shared, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if route, _ := p.accountRoute(a, shared); route == shared || !route.disabled {
+			t.Fatal("reconnecting turned a revoked login back on")
+		}
+		// The logout is confirmed: the login is deleted.
+		if err := slot.releaseSIP(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if _, kept := reload().snapshot().AccountSIP[a]; kept {
+			t.Fatal("a confirmed Unpair kept the revoked login")
+		}
+	}
+}
+
+// A revoked login left by a failed clean-up is deleted at the next start once
+// its number is no longer linked, and kept switched off while it still is.
+// The admin can give the number a new line.
+func TestRevokedLoginAtStartAndAfterTheAdminsChoice(t *testing.T) {
+	for _, linked := range []bool{false, true} {
+		ctx, p, shared, admin, a, _, _, reload := parkedSIPFixture(t)
+		if err := p.revokeAccountSIP(ctx, a); err != nil {
+			t.Fatal(err)
+		}
+		p = reload()
+		if err := p.pruneOrphanSIP(ctx, map[string]bool{a: linked}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if _, kept := reload().snapshot().AccountSIP[a]; kept != linked {
+			t.Fatalf("linked %v: revoked login kept %v", linked, kept)
+		}
+		if !linked {
+			continue
+		}
+		if err := p.changeAccountSIP(ctx, shared, a, admin, "6002", "", "", "", false); err == nil {
+			t.Fatal("kept the unknown password of a revoked login")
+		}
+		password := "a brand new dedicated SIP password"
+		if err := p.changeAccountSIP(ctx, shared, a, admin, "6002", password, password, "", false); err != nil {
+			t.Fatal(err)
+		}
+		if saved := reload().snapshot().AccountSIP[a]; saved.Revoked || saved.PendingPair {
+			t.Fatalf("the admin's new login is still revoked: %+v", saved)
+		}
+		if route, user := p.accountRoute(a, shared); route == shared || route.disabled || user != "6002" {
+			t.Fatal("the admin's new login is not on")
 		}
 	}
 }

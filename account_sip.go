@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -23,7 +24,13 @@ type accountSIP struct {
 	// login. Only that device's slot owns the parking: removing the slot
 	// deletes it, and that device logging out again (after a restart) adopts
 	// it. Another device of the same number does neither.
-	ParkedBy    string `json:",omitempty"`
+	ParkedBy string `json:",omitempty"`
+	// Revoked is set when the admin unpairs the number: its password is
+	// replaced by a random one nobody knows (so nothing can register or be
+	// restored), and it stays switched off, never falling back to the shared
+	// line, until WhatsApp's logout is confirmed (then it is deleted) or the
+	// admin chooses this number's line again.
+	Revoked     bool   `json:",omitempty"`
 	PeerIP      string `json:",omitempty"`
 	User        string
 	SHA256      string
@@ -122,9 +129,11 @@ func (p *adminPasswords) changeAccountSIP(ctx context.Context, shared *registrar
 	if useShared {
 		delete(next.AccountSIP, account)
 	} else {
-		if next.AccountSIP[account].PendingPair || p.unlinked[account] {
+		if saved := next.AccountSIP[account]; (saved.PendingPair && !saved.Revoked) || p.unlinked[account] {
 			// The link ended (or was never confirmed here) after the page
 			// checked it: the login stays off until this number pairs again.
+			// (A login revoked by an Unpair whose logout failed is still
+			// linked: the admin may give the number a new line.)
 			return errors.New("Pair this WhatsApp account before changing its SIP settings.")
 		}
 		if !digits.MatchString(username) {
@@ -144,7 +153,7 @@ func (p *adminPasswords) changeAccountSIP(ctx context.Context, shared *registrar
 			return errors.New("The SIP passwords do not match.")
 		}
 		entry := next.AccountSIP[account]
-		keepPassword := password == "" && entry.User == username
+		keepPassword := password == "" && entry.User == username && !entry.Revoked
 		fingerprint := entry.Fingerprint
 		if !keepPassword {
 			if !validNewPassword(password) {
@@ -160,9 +169,10 @@ func (p *adminPasswords) changeAccountSIP(ctx context.Context, shared *registrar
 		}
 		for key, entry := range next.AccountSIP {
 			if key != account && (username == entry.User || fingerprint == entry.Fingerprint) {
-				if entry.parked() && !p.claimedLocked(key) {
-					// The admin's new choice wins over a login parked for a
-					// number that is no longer linked; it has no route. Not
+				if entry.Revoked || (entry.parked() && !p.claimedLocked(key)) {
+					// The admin's new choice wins over a login the admin
+					// unpaired, and over one parked for a number that is no
+					// longer linked; neither has a route. Not
 					// once that number has paired again (turning the login
 					// back on may still wait for a save).
 					delete(next.AccountSIP, key)
@@ -176,7 +186,7 @@ func (p *adminPasswords) changeAccountSIP(ctx context.Context, shared *registrar
 			credentials.setSIP(username, password)
 			entry = accountSIP{User: username, SHA256: credentials.SIP256, MD5: credentials.SIPMD5, Fingerprint: fingerprint, Realm: credentials.SIPRealm}
 		}
-		entry.PendingPair, entry.ParkedAt, entry.ParkedBy = false, time.Time{}, ""
+		entry.PendingPair, entry.ParkedAt, entry.ParkedBy, entry.Revoked = false, time.Time{}, "", false
 		entry.PeerIP = peerIP
 		next.AccountSIP[account] = entry
 	}
@@ -248,14 +258,37 @@ func (p *adminPasswords) forgetAccountSIPAs(ctx context.Context, account, unlink
 	})
 }
 
-// revokeAccountSIP deletes account's own login (parked or not) before the
-// admin unpairs its number, so that a failed save stops the unpair instead of
-// leaving a login the admin removed.
+// revokeAccountSIP switches off account's own login for good before the admin
+// unpairs its number: its password becomes a random one nobody knows and it is
+// marked Revoked (see accountSIP). A failed save stops the unpair instead of
+// leaving a login the admin removed, and the number's calls never fall back to
+// the shared line while WhatsApp's logout is still running or if it fails.
 func (p *adminPasswords) revokeAccountSIP(ctx context.Context, account string) error {
 	if account == "" {
 		return nil
 	}
-	return p.pruneAccountSIP(ctx, func(identity string) bool { return identity == account })
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	saved, ok := p.values.AccountSIP[account]
+	if !ok {
+		return nil
+	}
+	var credentials passwordValues
+	unknown := rand.Text() + rand.Text()
+	credentials.setSIP(saved.User, unknown)
+	revoked := accountSIP{User: saved.User, SHA256: credentials.SIP256, MD5: credentials.SIPMD5,
+		Fingerprint: sha256.Sum256([]byte(unknown)), Realm: credentials.SIPRealm, PendingPair: true, Revoked: true}
+	next := p.values
+	next.AccountSIP = maps.Clone(next.AccountSIP)
+	next.AccountSIP[account] = revoked
+	if err := p.persist(ctx, next); err != nil {
+		return errors.New("Could not remove the old SIP credentials. Try again.")
+	}
+	p.disableRoute(account)
+	delete(p.unsavedPark, account)
+	delete(p.claims, account)
+	p.values = next
+	return nil
 }
 
 // parkOwnerLocked names the linked device whose parking of identity's login
@@ -279,7 +312,7 @@ func (p *adminPasswords) parkOwnerLocked(identity string) string {
 func (p *adminPasswords) pruneOrphanSIP(ctx context.Context, linked map[string]bool, now time.Time) error {
 	if err := p.pruneAccountSIP(ctx, func(identity string) bool {
 		saved := p.values.AccountSIP[identity]
-		return !saved.parked() && !linked[identity] && !saved.PendingPair
+		return !linked[identity] && (saved.Revoked || (!saved.parked() && !saved.PendingPair))
 	}); err != nil {
 		return err
 	}
@@ -630,6 +663,11 @@ func (p *adminPasswords) activateLocked(ctx context.Context, identity string, sh
 		return err
 	}
 	saved, ok := p.values.AccountSIP[identity]
+	if saved.Revoked {
+		// The admin unpaired this number and the logout was not confirmed:
+		// its line stays off (no shared fallback) until the admin chooses.
+		return nil
+	}
 	if !saved.PendingPair {
 		if ok && p.routes[identity] == nil {
 			// Its line was switched off by a parking that could not be saved.
