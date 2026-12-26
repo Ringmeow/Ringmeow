@@ -481,7 +481,8 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 			switch event := event.(type) {
 			case *events.PairSuccess:
 				if err := passwords.activatePairedSIP(ctx, event.ID.ToNonAD().String(), registry, time.Now()); err != nil {
-					log.Print("Could not turn the saved SIP login back on yet; it is tried again when WhatsApp connects.")
+					log.Print("Could not turn the saved SIP login back on yet; trying again.")
+					go passwords.keepActivating(pair.root, event.ID.ToNonAD().String(), registry, 30*time.Second)
 				}
 				identityMu.Lock()
 				identity = event.ID

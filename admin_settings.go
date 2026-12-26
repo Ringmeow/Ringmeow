@@ -68,7 +68,10 @@ type adminPasswords struct {
 	// since their last successful pairing or connection here. A dedicated
 	// login cannot be saved for them, so a save that passed the page's
 	// pairing check just before the link ended cannot create a working line.
-	unlinked        map[string]bool
+	unlinked map[string]bool
+	// pairedAt holds when each number last paired in this run, so a retry
+	// after a failed save counts the 30 days to the pairing.
+	pairedAt        map[string]time.Time
 	learnedDevices  *sipDevices // saved by Add a phone since the service started
 	setupCredential [32]byte
 	setupCodePath   string
@@ -186,8 +189,10 @@ func (p *adminPasswords) changePassword(current, replacement, confirmation, sipU
 	next.AccountSIP = maps.Clone(next.AccountSIP)
 	for account, route := range next.AccountSIP {
 		if route.Fingerprint == sha256.Sum256([]byte(replacement)) || (sip != nil && route.User == sipUser) {
-			if route.parked() {
-				// A login parked for an unlinked number gives way; it has no route.
+			if route.parked() && sip != nil {
+				// A login parked for an unlinked number gives way to a new
+				// shared-line login; it has no route. Changing only the admin
+				// password never deletes it.
 				delete(next.AccountSIP, account)
 				continue
 			}

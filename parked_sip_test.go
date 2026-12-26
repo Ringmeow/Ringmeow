@@ -629,3 +629,86 @@ func TestConnectionCannotUndoAParking(t *testing.T) {
 		t.Fatal("a connection after a restart did not turn the waiting login on")
 	}
 }
+
+// Changing only the admin password never deletes a parked login.
+func TestAdminPasswordChangeKeepsAParkedLogin(t *testing.T) {
+	ctx, p, _, admin, a, _, password, _ := parkedSIPFixture(t)
+	if _, err := p.parkAccountSIP(ctx, a, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.change(admin, password, password, "", nil); err == nil {
+		t.Fatal("the admin password took a parked login's password")
+	}
+	if !p.snapshot().AccountSIP[a].parked() {
+		t.Fatal("changing the admin password deleted the parked login")
+	}
+}
+
+// While a number's own login is switched off, its calls do not ring the
+// shared line's phones.
+func TestSwitchedOffLoginDoesNotFallBackToTheSharedLine(t *testing.T) {
+	ctx, p, shared, _, a, _, _, _ := parkedSIPFixture(t)
+	if _, err := p.parkAccountSIP(ctx, a, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	// Pairing again, but turning the login back on cannot be saved.
+	failing, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := p.activatePairedSIP(failing, a, shared, time.Now()); err == nil {
+		t.Fatal("the failed save was not reported")
+	}
+	route, user := p.accountRoute(a, shared)
+	if route == shared || user != "" {
+		t.Fatal("a number with its own login fell back to the shared line")
+	}
+	if _, ok := route.target(); ok {
+		t.Fatal("the switched-off login reports a phone")
+	}
+	// A number without its own login still uses the shared line.
+	if route, _ := p.accountRoute("447700900999@s.whatsapp.net", shared); route != shared {
+		t.Fatal("a number on the shared line lost it")
+	}
+}
+
+// After a pairing whose save failed, retries count the 30 days to the
+// pairing, and keepActivating turns the line on once saving works.
+func TestRetryAfterAFailedPairingSaveCountsFromThePairing(t *testing.T) {
+	ctx, p, shared, _, a, _, _, _ := parkedSIPFixture(t)
+	start := time.Now().Add(-parkedSIPKeep + time.Hour)
+	if _, err := p.parkAccountSIP(ctx, a, start); err != nil {
+		t.Fatal(err)
+	}
+	failing, cancel := context.WithCancel(ctx)
+	cancel()
+	// Paired within the 30 days, but the save fails.
+	if err := p.activatePairedSIP(failing, a, shared, time.Now()); err == nil {
+		t.Fatal("the failed save was not reported")
+	}
+	// The retry comes after the 30 days; the login is still brought back.
+	if err := p.resumeLinkedSIP(ctx, a, shared, time.Now().Add(2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if _, user := p.accountRoute(a, shared); user != "6002" || p.snapshot().AccountSIP[a].PendingPair {
+		t.Fatal("a pairing made in time lost the login because the retry came later")
+	}
+	// keepActivating: park, fail the pairing save, then let it retry.
+	if _, err := p.parkAccountSIP(ctx, a, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.activatePairedSIP(failing, a, shared, time.Now()); err == nil {
+		t.Fatal("the failed save was not reported")
+	}
+	done := make(chan struct{})
+	go func() { p.keepActivating(ctx, a, shared, time.Millisecond); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("keepActivating did not finish")
+	}
+	if route, _ := p.accountRoute(a, shared); route == nil || p.snapshot().AccountSIP[a].PendingPair {
+		t.Fatal("keepActivating did not turn the login on")
+	}
+	if _, ok := p.snapshot().AccountSIP[a]; !ok {
+		t.Fatal("keepActivating deleted the login")
+	}
+}

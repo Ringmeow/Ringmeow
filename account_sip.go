@@ -71,6 +71,12 @@ func (p *adminPasswords) accountRoute(account string, shared *registrar) (*regis
 	if route := p.routes[account]; route != nil {
 		return route, p.values.AccountSIP[account].User
 	}
+	if saved, ok := p.values.AccountSIP[account]; ok {
+		// The number has its own login, switched off for now (waiting to
+		// pair, or turning it back on failed). Its calls must not ring the
+		// shared line's phones: a switched-off registrar has no phone.
+		return &registrar{user: saved.User, disabled: true}, ""
+	}
 	return shared, ""
 }
 
@@ -267,6 +273,7 @@ func (p *adminPasswords) markUnlinked(account string) {
 		p.unlinked = make(map[string]bool)
 	}
 	p.unlinked[account] = true
+	delete(p.pairedAt, account)
 }
 
 func (p *adminPasswords) pruneAccountSIP(ctx context.Context, remove func(string) bool) error {
@@ -314,7 +321,29 @@ func (p *adminPasswords) activatePairedSIP(ctx context.Context, identity string,
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	delete(p.unlinked, identity)
+	if p.pairedAt == nil {
+		p.pairedAt = make(map[string]time.Time)
+	}
+	p.pairedAt[identity] = now
 	return p.activateLocked(ctx, identity, shared, now)
+}
+
+// keepActivating retries turning on identity's login after a pairing whose
+// save failed, until it works, the link ends again (resumeLinkedSIP then
+// does nothing) or ctx ends.
+func (p *adminPasswords) keepActivating(ctx context.Context, identity string, shared *registrar, every time.Duration) {
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if p.resumeLinkedSIP(ctx, identity, shared, time.Now()) == nil {
+				return
+			}
+		}
+	}
 }
 
 // resumeLinkedSIP is activatePairedSIP for WhatsApp accepting an existing
@@ -327,6 +356,11 @@ func (p *adminPasswords) resumeLinkedSIP(ctx context.Context, identity string, s
 	defer p.mu.Unlock()
 	if p.unlinked[identity] {
 		return nil
+	}
+	if paired, ok := p.pairedAt[identity]; ok {
+		// A retry after a pairing in this run: the 30 days are counted to
+		// that pairing, not to this attempt.
+		now = paired
 	}
 	return p.activateLocked(ctx, identity, shared, now)
 }
