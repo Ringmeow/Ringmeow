@@ -80,7 +80,11 @@ func (p *adminPasswords) register(shared *registrar, req *sip.Request, tx sip.Se
 	if to := req.To(); to != nil {
 		for account, saved := range p.values.AccountSIP {
 			if !saved.PendingPair && to.Address.User == saved.User {
-				route = p.routes[account]
+				// A login whose line is switched off has no route; the shared
+				// line then refuses the REGISTER (its username differs).
+				if own := p.routes[account]; own != nil {
+					route = own
+				}
 				break
 			}
 		}
@@ -214,11 +218,13 @@ func (p *adminPasswords) forgetAccountSIP(ctx context.Context, account, unlinked
 func (p *adminPasswords) pruneOrphanSIP(ctx context.Context, linked map[string]bool, now time.Time) error {
 	return p.pruneAccountSIP(ctx, func(identity string) bool {
 		saved := p.values.AccountSIP[identity]
+		if saved.parked() {
+			// The 30-day limit holds even if WhatsApp's revoked device is
+			// still saved here.
+			return now.Sub(saved.ParkedAt) > parkedSIPKeep
+		}
 		if linked[identity] {
 			return false
-		}
-		if saved.parked() {
-			return now.Sub(saved.ParkedAt) > parkedSIPKeep
 		}
 		return !saved.PendingPair
 	})
@@ -245,6 +251,9 @@ func (p *adminPasswords) parkAccountSIP(ctx context.Context, account string, now
 	saved.PendingPair, saved.ParkedAt = true, now
 	next.AccountSIP[account] = saved
 	if err := p.persist(ctx, next); err != nil {
+		// Switch the line off now all the same; the saved state is left as
+		// it was, so the next attempt saves the parking.
+		p.disableRoute(account)
 		return time.Time{}, errors.New("Could not switch off the old SIP credentials. Try again.")
 	}
 	p.disableRoute(account)
@@ -305,8 +314,31 @@ func (p *adminPasswords) activatePairedSIP(ctx context.Context, identity string,
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	delete(p.unlinked, identity)
-	saved := p.values.AccountSIP[identity]
+	return p.activateLocked(ctx, identity, shared, now)
+}
+
+// resumeLinkedSIP is activatePairedSIP for WhatsApp accepting an existing
+// link. It does nothing if the link ended (or was unpaired) since the last
+// pairing here: a connection reported just before WhatsApp's logout must not
+// undo the parking that logout made. Checked under p.mu, the same lock the
+// parking takes, so the two cannot interleave.
+func (p *adminPasswords) resumeLinkedSIP(ctx context.Context, identity string, shared *registrar, now time.Time) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.unlinked[identity] {
+		return nil
+	}
+	return p.activateLocked(ctx, identity, shared, now)
+}
+
+// activateLocked turns on identity's waiting login; p.mu must be held.
+func (p *adminPasswords) activateLocked(ctx context.Context, identity string, shared *registrar, now time.Time) error {
+	saved, ok := p.values.AccountSIP[identity]
 	if !saved.PendingPair {
+		if ok && p.routes[identity] == nil {
+			// Its line was switched off by a parking that could not be saved.
+			p.routes[identity] = saved.registrar(shared)
+		}
 		return nil
 	}
 	next := p.values

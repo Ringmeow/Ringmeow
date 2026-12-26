@@ -496,10 +496,14 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 			case *events.Connected:
 				// WhatsApp accepted this link, so it is live: a login still
 				// waiting for this number (turning it on at pairing failed,
-				// or a backup was restored) is turned on now. A revoked link
-				// never connects; it gets LoggedOut instead.
-				if account := pair.sipIdentity(); account != "" {
-					if err := passwords.activatePairedSIP(ctx, account, registry, time.Now()); err != nil {
+				// or a backup was restored) is turned on now. Not if WhatsApp
+				// has ended the link since: resumeLinkedSIP leaves a login
+				// parked by that logout alone.
+				pair.mu.Lock()
+				account, revoked := pair.identity, pair.revoked
+				pair.mu.Unlock()
+				if account != "" && !revoked {
+					if err := passwords.resumeLinkedSIP(ctx, account, registry, time.Now()); err != nil {
 						log.Print("Could not turn the saved SIP login back on yet; it is tried again when WhatsApp connects.")
 					}
 				}

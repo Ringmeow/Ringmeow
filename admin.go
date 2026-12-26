@@ -172,6 +172,12 @@ func (p *pairing) useSIPStore(passwords *adminPasswords) {
 	p.forgetSIP = func(ctx context.Context) error {
 		p.mu.Lock()
 		account, unlinked, parkedAt := p.identity, p.unlinkedID, p.unlinkedAt
+		if p.revoked {
+			// A slot whose link WhatsApp ended (still listed because the old
+			// device could not be deleted) deletes only the login parked
+			// then: the same number may already be paired in another slot.
+			account = ""
+		}
 		p.mu.Unlock()
 		return passwords.forgetAccountSIP(ctx, account, unlinked, parkedAt)
 	}

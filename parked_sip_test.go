@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/emiago/sipgo/sip"
 	whatsmeow "github.com/polymorfa/hypermeow"
 	"github.com/polymorfa/hypermeow/store"
 )
@@ -365,7 +366,7 @@ func TestConnectedTurnsAWaitingLoginOn(t *testing.T) {
 	text := string(source)
 	connected := text[strings.Index(text, "case *events.Connected:"):]
 	connected = connected[:strings.Index(connected, "case *events.Disconnected:")]
-	if !strings.Contains(connected, "passwords.activatePairedSIP(ctx, account, registry, time.Now())") {
+	if !strings.Contains(connected, "passwords.resumeLinkedSIP(ctx, account, registry, time.Now())") {
 		t.Fatal("Connected must turn a waiting login on")
 	}
 	if strings.Contains(text, "activateLinkedSIP") {
@@ -505,5 +506,126 @@ func TestParkedLoginIsNotListedForAPasswordRefresh(t *testing.T) {
 	}}
 	if stale := values.staleSIPLogins(); !slices.Equal(stale, []string{"6003"}) {
 		t.Fatalf("stale logins %v", stale)
+	}
+}
+
+// The 30-day limit holds at startup even when WhatsApp's revoked device is
+// still saved, so the number is listed as linked.
+func TestParkedLoginExpiresEvenWithTheOldDeviceSaved(t *testing.T) {
+	ctx, p, _, _, a, _, _, _ := parkedSIPFixture(t)
+	now := time.Now()
+	if _, err := p.parkAccountSIP(ctx, a, now.Add(-parkedSIPKeep-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.pruneOrphanSIP(ctx, map[string]bool{a: true}, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := p.snapshot().AccountSIP[a]; ok {
+		t.Fatal("a login parked over 30 days ago was kept because the old device is still saved")
+	}
+}
+
+// If the parking cannot be saved, the line is switched off all the same:
+// REGISTER and outgoing calls are refused. The next attempt saves it, and a
+// new pairing turns the line back on.
+func TestLineIsSwitchedOffWhenTheParkingCannotBeSaved(t *testing.T) {
+	ctx, p, shared, _, a, _, _, reload := parkedSIPFixture(t)
+	failing, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := p.parkAccountSIP(failing, a, time.Now()); err == nil {
+		t.Fatal("the failed save was not reported")
+	}
+	if p.snapshot().AccountSIP[a].PendingPair {
+		t.Fatal("the unsaved parking was recorded as if saved")
+	}
+	if _, user := p.accountRoute(a, shared); user != "" || p.outgoingRegistrar("6002", shared) != nil {
+		t.Fatal("the line still works after a failed parking")
+	}
+	req := sip.NewRequest(sip.REGISTER, sip.Uri{Host: "ringmeow.local"})
+	req.AppendHeader(&sip.ToHeader{Address: sip.Uri{User: "6002", Host: "ringmeow.local"}})
+	req.SetSource(netip.AddrPortFrom(netip.MustParseAddr("192.168.0.254"), 5060).String())
+	tx := new(registrarTestTx)
+	p.register(shared, req, tx)
+	if tx.last != 403 {
+		t.Fatalf("REGISTER for the switched-off login returned %d, want 403", tx.last)
+	}
+	// A new pairing turns the line back on.
+	if err := p.activatePairedSIP(ctx, a, shared, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, user := p.accountRoute(a, shared); user != "6002" {
+		t.Fatal("pairing again did not turn the line back on")
+	}
+	// Otherwise the next attempt saves the parking.
+	if _, err := p.parkAccountSIP(ctx, a, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if !reload().snapshot().AccountSIP[a].parked() {
+		t.Fatal("the retried parking was not saved")
+	}
+}
+
+// A slot kept after WhatsApp ended its link (the old device could not be
+// deleted) still has the number. Removing it once the same number is paired
+// in another slot must leave that slot's login working and saveable.
+func TestRemovingAStaleSlotKeepsTheNumbersNewPairing(t *testing.T) {
+	ctx, p, shared, admin, a, _, _, _ := parkedSIPFixture(t)
+	stale := &pairing{id: rand.Text(), client: whatsmeow.NewClient(&store.Device{}, nil), root: t.Context(), restart: func() {}}
+	stale.identity, stale.name, stale.paired = a, "+447700900100", true
+	stale.useSIPStore(p)
+	// Device deletion is never confirmed, so the slot stays as it is.
+	timeout, cancel := context.WithTimeout(t.Context(), time.Millisecond)
+	defer cancel()
+	stale.root = timeout
+	stale.phoneUnpaired(func(context.Context) bool { return false })
+	if !p.snapshot().AccountSIP[a].parked() {
+		t.Fatal("the login was not parked")
+	}
+	// The same number pairs in a new slot.
+	if err := p.activatePairedSIP(ctx, a, shared, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	stale.forgetLocal = func(context.Context) error { return nil }
+	if err := stale.forgetDisconnected(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, user := p.accountRoute(a, shared); user != "6002" {
+		t.Fatal("removing the stale slot deleted the new pairing's login")
+	}
+	if err := p.changeAccountSIP(ctx, shared, a, admin, "6002", "", "", "", false); err != nil {
+		t.Fatalf("removing the stale slot blocked the new pairing's settings: %v", err)
+	}
+}
+
+// A connection reported just before WhatsApp's logout cannot undo the
+// parking; a new pairing still brings the login back.
+func TestConnectionCannotUndoAParking(t *testing.T) {
+	ctx, p, shared, _, a, _, _, reload := parkedSIPFixture(t)
+	if _, err := p.parkAccountSIP(ctx, a, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.resumeLinkedSIP(ctx, a, shared, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, user := p.accountRoute(a, shared); user != "" || !p.snapshot().AccountSIP[a].parked() {
+		t.Fatal("a connection undid the parking")
+	}
+	if err := p.activatePairedSIP(ctx, a, shared, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, user := p.accountRoute(a, shared); user != "6002" {
+		t.Fatal("pairing again did not bring the login back")
+	}
+	// After a restart (no parking in this run), a connection turns a
+	// waiting login on, as for a restored backup.
+	if _, err := p.parkAccountSIP(ctx, a, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	fresh := reload()
+	if err := fresh.resumeLinkedSIP(ctx, a, shared, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, user := fresh.accountRoute(a, shared); user != "6002" {
+		t.Fatal("a connection after a restart did not turn the waiting login on")
 	}
 }
