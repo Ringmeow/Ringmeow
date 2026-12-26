@@ -488,7 +488,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		client.AddEventHandler(func(event any) {
 			switch event := event.(type) {
 			case *events.PairSuccess:
-				if err := passwords.activatePairedSIP(ctx, event.ID.ToNonAD().String(), registry); err != nil {
+				if err := passwords.activatePairedSIP(ctx, event.ID.ToNonAD().String(), registry, time.Now()); err != nil {
 					log.Print("Could not reactivate restored SIP account. Re-pair to retry.")
 				}
 				identityMu.Lock()

@@ -85,7 +85,7 @@ func TestOwnLineIsParkedAndComesBackForTheSameNumber(t *testing.T) {
 	}
 
 	// Another number pairing does not get it.
-	if err := p.activatePairedSIP(ctx, b, shared); err != nil {
+	if err := p.activatePairedSIP(ctx, b, shared, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if _, user := p.accountRoute(b, shared); user != "" || !p.snapshot().AccountSIP[a].parked() {
@@ -93,7 +93,7 @@ func TestOwnLineIsParkedAndComesBackForTheSameNumber(t *testing.T) {
 	}
 
 	// The same number pairing again brings it back, unchanged.
-	if err := p.activatePairedSIP(ctx, a, shared); err != nil {
+	if err := p.activatePairedSIP(ctx, a, shared, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if _, user := p.accountRoute(a, shared); user != "6002" {
@@ -105,6 +105,46 @@ func TestOwnLineIsParkedAndComesBackForTheSameNumber(t *testing.T) {
 	}
 	if p = reload(); p.snapshot().AccountSIP[a].PendingPair {
 		t.Fatal("the restored line must stay on after a restart")
+	}
+}
+
+// The 30-day limit also applies when the number pairs again without a
+// restart in between; a restored login (undated) still comes back at any age.
+func TestParkedLineExpiresWithoutARestart(t *testing.T) {
+	for _, tc := range []struct {
+		age  time.Duration
+		back bool
+	}{{parkedSIPKeep, true}, {parkedSIPKeep + time.Minute, false}} {
+		ctx, p, shared, _, a, _, _, reload := parkedSIPFixture(t)
+		parkedAt := time.Now()
+		if err := p.parkAccountSIP(ctx, a, parkedAt); err != nil {
+			t.Fatal(err)
+		}
+		if err := p.activatePairedSIP(ctx, a, shared, parkedAt.Add(tc.age)); err != nil {
+			t.Fatal(err)
+		}
+		if _, user := p.accountRoute(a, shared); (user == "6002") != tc.back {
+			t.Fatalf("paired again after %v: line back = %v, want %v", tc.age, user == "6002", tc.back)
+		}
+		saved, ok := reload().snapshot().AccountSIP[a]
+		if tc.back && (!ok || saved.PendingPair) || !tc.back && ok {
+			t.Fatalf("paired again after %v: stored %+v (present %v)", tc.age, saved, ok)
+		}
+	}
+	ctx, p, shared, _, a, _, _, _ := parkedSIPFixture(t)
+	next := p.values
+	entry := next.AccountSIP[a]
+	entry.PendingPair = true
+	next.AccountSIP = map[string]accountSIP{a: entry}
+	if err := p.persist(ctx, next); err != nil {
+		t.Fatal(err)
+	}
+	p.values = next
+	if err := p.activatePairedSIP(ctx, a, shared, time.Now().Add(10*parkedSIPKeep)); err != nil {
+		t.Fatal(err)
+	}
+	if _, user := p.accountRoute(a, shared); user != "6002" {
+		t.Fatal("a restored login must come back at any age")
 	}
 }
 
@@ -149,7 +189,7 @@ func TestRemovingTheUnlinkedSlotDeletesOnlyAParkedLogin(t *testing.T) {
 	if err := p.parkAccountSIP(ctx, a, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.activatePairedSIP(ctx, a, shared); err != nil {
+	if err := p.activatePairedSIP(ctx, a, shared, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if err := p.forgetAccountSIP(ctx, "", a); err != nil || p.snapshot().AccountSIP[a].User != "6002" {
@@ -186,7 +226,7 @@ func TestNewLoginReplacesAParkedOneWithTheSameUsername(t *testing.T) {
 	if _, user := p.accountRoute(b, shared); user != "6002" {
 		t.Fatal("the new number did not get the login")
 	}
-	if err := p.activatePairedSIP(ctx, a, shared); err != nil {
+	if err := p.activatePairedSIP(ctx, a, shared, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if _, user := p.accountRoute(a, shared); user != "" {

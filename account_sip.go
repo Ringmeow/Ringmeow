@@ -271,7 +271,7 @@ func (p *adminPasswords) disableRoute(identity string) {
 }
 
 // Restore credentials only after a successful pair for this exact identity.
-func (p *adminPasswords) activatePairedSIP(ctx context.Context, identity string, shared *registrar) error {
+func (p *adminPasswords) activatePairedSIP(ctx context.Context, identity string, shared *registrar, now time.Time) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	saved := p.values.AccountSIP[identity]
@@ -280,6 +280,17 @@ func (p *adminPasswords) activatePairedSIP(ctx context.Context, identity string,
 	}
 	next := p.values
 	next.AccountSIP = maps.Clone(next.AccountSIP)
+	if saved.parked() && now.Sub(saved.ParkedAt) > parkedSIPKeep {
+		// Parked too long: the limit applies even without a restart, so drop
+		// the login rather than bring it back.
+		delete(next.AccountSIP, identity)
+		if err := p.persist(ctx, next); err != nil {
+			return err
+		}
+		p.disableRoute(identity)
+		p.values = next
+		return nil
+	}
 	saved.PendingPair, saved.ParkedAt = false, time.Time{}
 	next.AccountSIP[identity] = saved
 	if err := p.persist(ctx, next); err != nil {
