@@ -1070,7 +1070,7 @@ jobs:
           cat > release-notes.md <<'NOTES'
           ### Going back and forth between pages keeps the minute's wait
 
-          - **Dashboard sign-out:** if the network drops while the Dashboard is waiting to try again, going back and forth between pages no longer makes it try sooner than a minute. Closing the tab, or leaving the page for good, still sends it once.
+          - **Dashboard sign-out:** if the network drops while the Dashboard is waiting to try again, going back and forth between pages no longer makes it try sooner than a minute. Closing the tab, or leaving a page the browser does not keep for coming back to, still sends it once.
           - Nothing else changes.
 
           ### Earlier in 1.0.26: the Dashboard tries again if a click could not be reported
