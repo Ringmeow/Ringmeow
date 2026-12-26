@@ -268,7 +268,7 @@ A shared SIP line can place a call when exactly one linked WhatsApp account uses
 
 ## Disconnect alerts
 
-While a linked WhatsApp account is disconnected, its WhatsApp calls cannot ring your phones. After two minutes, the Dashboard shows a red warning that names the account and says whether Ringmeow is reconnecting or the link was removed on the phone. A removed link stays in the warning until you pair that number again or remove that account.
+While a linked WhatsApp account is disconnected, its WhatsApp calls cannot ring your phones. After two minutes, the Dashboard shows a red warning that names the account and says whether Ringmeow is reconnecting or the link was removed on the phone. A removed link stays in the warning until you pair that number again or remove that account. This also happens when WhatsApp ends the link itself, for example after the phone has been offline for a long time. If the number had its own SIP login, Ringmeow switches it off and keeps it: pair the same number again within 30 days and the login comes back, so the phone needs no new password. Removing the account deletes the login, and so does giving its username or password to another line. A number on the shared line works again as soon as it is paired.
 
 Under **Alerts**, you can also choose **Ring my phones**, **E-mail me**, or both. Both are off by default. Choose how long an account must stay disconnected before an alert is sent: 5, 10 (the default), 30 or 60 minutes. Each alert is sent once per disconnection.
 

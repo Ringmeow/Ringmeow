@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"golang.org/x/crypto/argon2"
+	"maps"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -59,10 +60,32 @@ type passwordValues struct {
 }
 
 type adminPasswords struct {
-	mu              sync.RWMutex
-	db              *sql.DB
-	values          passwordValues
-	routes          map[string]*registrar
+	mu     sync.RWMutex
+	db     *sql.DB
+	values passwordValues
+	routes map[string]*registrar
+	// unlinked holds numbers whose WhatsApp link ended (or was unpaired)
+	// since their last successful pairing or connection here. A dedicated
+	// login cannot be saved for them, so a save that passed the page's
+	// pairing check just before the link ended cannot create a working line.
+	unlinked map[string]bool
+	// pairedAt holds when each number last paired in this run, so a retry
+	// after a failed save counts the 30 days to the pairing.
+	pairedAt map[string]time.Time
+	// unsavedPark holds the latest parking whose save failed, so removing
+	// that unlinked slot still deletes the login it left behind.
+	unsavedPark map[string]parkAttempt
+	// resumed holds, for a number whose live link (a connection after a
+	// restart, with no pairing in this run) could not save turning its
+	// login on yet, the linked device retrying it: that claim protects the
+	// login as a pairing in this run does, until the link ends.
+	resumed map[string]string
+	// linkEnded holds the linked devices whose WhatsApp link ended in this
+	// run (a device's link ends once: pairing again makes a new device).
+	linkEnded map[string]time.Time
+	// activating holds the linked devices with a retry running to turn
+	// their number's login on.
+	activating      map[string]bool
 	learnedDevices  *sipDevices // saved by Add a phone since the service started
 	setupCredential [32]byte
 	setupCodePath   string
@@ -140,7 +163,8 @@ func (v passwordValues) staleSIPLogins() []string {
 		users = append(users, v.SIPUser)
 	}
 	for _, entry := range v.AccountSIP {
-		if entry.User != "" && entry.SHA256 != "" && entry.Realm != sipRealm {
+		// A login waiting for its number to pair cannot be entered again yet.
+		if !entry.PendingPair && entry.User != "" && entry.SHA256 != "" && entry.Realm != sipRealm {
 			users = append(users, entry.User)
 		}
 	}
@@ -176,8 +200,17 @@ func (p *adminPasswords) changePassword(current, replacement, confirmation, sipU
 	if (sip == nil || sipUser == "" || sipUser == next.SIPUser) && sha256.Sum256([]byte(replacement)) == next.SIPFingerprint && (sip == nil || next.SIPRealm == sipRealm) {
 		return errors.New("Choose a new password distinct from the current SIP password.")
 	}
-	for _, route := range next.AccountSIP {
+	next.AccountSIP = maps.Clone(next.AccountSIP)
+	for account, route := range next.AccountSIP {
 		if route.Fingerprint == sha256.Sum256([]byte(replacement)) || (sip != nil && route.User == sipUser) {
+			if route.parked() && sip != nil && !p.claimedLocked(account) {
+				// A login parked for an unlinked number gives way to a new
+				// shared-line login; it has no route. Changing only the admin
+				// password never deletes it, nor does a save once the number
+				// has paired again.
+				delete(next.AccountSIP, account)
+				continue
+			}
 			return errors.New("That username or password is already used by a dedicated SIP line.")
 		}
 	}

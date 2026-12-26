@@ -61,13 +61,13 @@ func TestRemovedAccountReleasesDeviceAndCredentials(t *testing.T) {
 	if len(restored.snapshot().AccountSIP) != 1 || restored.snapshot().AccountSIP[keep].User != "6003" {
 		t.Fatal("removed credentials remain in stored settings")
 	}
-	if err := restored.pruneOrphanSIP(ctx, map[string]bool{keep: true}); err != nil {
+	if err := restored.pruneOrphanSIP(ctx, map[string]bool{keep: true}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if len(restored.snapshot().AccountSIP) != 1 {
 		t.Fatal("linked account was incorrectly pruned")
 	}
-	if err := restored.pruneOrphanSIP(ctx, nil); err != nil {
+	if err := restored.pruneOrphanSIP(ctx, nil, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if len(restored.snapshot().AccountSIP) != 0 {

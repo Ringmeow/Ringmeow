@@ -72,7 +72,7 @@ func TestDashboardShowsLinkWarning(t *testing.T) {
 	for _, part := range []string{
 		`id="link-warning" class="link-warning" role="alert" >`,
 		`<li>Home (&#43;447700900100): disconnected since 08:00. Ringmeow keeps trying to reconnect.</li>`,
-		`<li>WhatsApp account 2 (&#43;447700900101): disconnected since 07:30. The link was removed on the phone. Pair it again. <form class="pair-again" action="/pair" method="post">`,
+		`<li>WhatsApp account 2 (&#43;447700900101): disconnected since 07:30. The link was removed on the phone. Pair it again. If it had its own SIP login, pairing the same number within 30 days brings it back. <form class="pair-again" action="/pair" method="post">`,
 		`<a href="#pairing">Check WhatsApp accounts`,
 	} {
 		if !strings.Contains(html, part) {
@@ -83,8 +83,9 @@ func TestDashboardShowsLinkWarning(t *testing.T) {
 
 // When the phone removes the link, the account is replaced at once by a
 // fresh, unnamed one. The warning must survive that replacement, without
-// carrying any identity or SIP setting, until the number is paired again or
-// the fresh account is cancelled.
+// carrying the identity or any usable SIP setting (only the name of the parked
+// login, so removing the slot can delete it), until the number is paired
+// again or the fresh account is cancelled.
 func TestRemovedLinkWarningSurvivesReplacement(t *testing.T) {
 	newClient := func() *whatsmeow.Client { return whatsmeow.NewClient(&store.Device{}, nil) }
 	accounts := &whatsappAccounts{create: func() *pairing { return &pairing{id: "fresh", client: newClient()} }}
@@ -104,6 +105,9 @@ func TestRemovedLinkWarningSurvivesReplacement(t *testing.T) {
 	}
 	if fresh.sipIdentity() != "" || status.CanSetSIP || fresh.paired {
 		t.Fatal("the replacement must not carry the old identity or SIP settings")
+	}
+	if fresh.unlinkedID != "447700900100@s.whatsapp.net" {
+		t.Fatalf("the replacement must name the parked login to remove: %q", fresh.unlinkedID)
 	}
 	var buf bytes.Buffer
 	rows := []accountStatus{{Number: 1, liveStatus: status}}

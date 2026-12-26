@@ -14,12 +14,17 @@ import (
 )
 
 type pairing struct {
-	stop            context.CancelFunc
-	forgetLocal     func(context.Context) error
-	forgetSIP       func(context.Context) error
+	stop        context.CancelFunc
+	forgetLocal func(context.Context) error
+	forgetSIP   func(context.Context) error
+	parkSIP     func(context.Context) error
+	// linkedElsewhere reports whether another slot holds this number with a
+	// link WhatsApp has not ended; parking then leaves its login alone.
+	linkedElsewhere func() bool
 	id              string
 	name            string
 	identity        string
+	device          string // the WhatsApp linked device (identity with its device number)
 	pendingIdentity string
 	duplicatePair   bool
 	client          *whatsmeow.Client
@@ -35,13 +40,17 @@ type pairing struct {
 	qr              []byte
 	qrVersion       uint64
 	offlineSince    time.Time
-	// unlinked and unlinkedSince keep only the number and time of a link the
-	// phone removed, so the replacement account can still warn about it. No
-	// identity or SIP setting is carried over.
-	unlinked      string
-	unlinkedSince time.Time
-	restart       func()
-	reset         func()
+	// unlinked and unlinkedSince keep the number and time of a link the phone
+	// or WhatsApp removed, so the replacement account can still warn about it.
+	// unlinkedID names that number's parked SIP login, so removing the slot
+	// can delete it; no SIP setting is carried over or made usable.
+	unlinked       string
+	unlinkedID     string
+	unlinkedDevice string    // the linked device whose link ended: owns the parking
+	unlinkedAt     time.Time // when the link ended; the parked login's ParkedAt
+	unlinkedSince  time.Time
+	restart        func()
+	reset          func()
 }
 
 func (p *pairing) sipIdentity() string {
@@ -161,6 +170,69 @@ func (p *pairing) forgetDisconnected(ctx context.Context, fix bool) error {
 	return nil
 }
 
+// useSIPStore connects this account to the saved SIP logins: forgetSIP deletes
+// its login (and, for a slot whose link ended, the login parked then);
+// parkSIP switches its login off until the same number pairs again.
+func (p *pairing) useSIPStore(passwords *adminPasswords) {
+	p.forgetSIP = func(ctx context.Context) error {
+		if p.linkedElsewhere != nil && p.linkedElsewhere() {
+			// Another slot whose link has not ended holds this number (this
+			// one is an old device rebuilt after a restart, not yet told its
+			// link ended): the number's login, and whether it may be turned
+			// on, are that slot's. It is deleted with the number's last slot.
+			return nil
+		}
+		p.mu.Lock()
+		account, unlinked, device := p.identity, p.unlinkedID, p.unlinkedDevice
+		if p.revoked {
+			// A slot whose link WhatsApp ended (still listed because the old
+			// device could not be deleted) deletes only the login parked
+			// then: the same number may already be paired in another slot.
+			account = ""
+		}
+		if account != "" {
+			device = p.device
+		}
+		p.mu.Unlock()
+		return passwords.forgetAccountSIP(ctx, account, unlinked, device)
+	}
+	p.parkSIP = func(ctx context.Context) error {
+		p.mu.Lock()
+		account, device, parkedAt := p.identity, p.unlinkedDevice, p.unlinkedAt
+		p.mu.Unlock()
+		// This device's link is over even if the number's login is left
+		// alone below.
+		passwords.endLink(device, parkedAt)
+		if p.linkedElsewhere != nil && p.linkedElsewhere() {
+			return nil
+		}
+		stored, err := passwords.parkAccountSIP(ctx, account, device, parkedAt)
+		if !stored.IsZero() {
+			// Already parked earlier by this device (before a restart).
+			p.mu.Lock()
+			p.unlinkedAt = stored
+			p.mu.Unlock()
+		}
+		return err
+	}
+}
+
+// releaseSIP runs when this account's link is gone. If WhatsApp or the phone
+// ended it, the number's own login is parked (switched off) for when the same
+// number is paired again; if the admin unpaired it, the login is deleted.
+func (p *pairing) releaseSIP(ctx context.Context) error {
+	p.mu.Lock()
+	revoked := p.revoked
+	p.mu.Unlock()
+	if revoked && p.parkSIP != nil {
+		return p.parkSIP(ctx)
+	}
+	if p.forgetSIP != nil {
+		return p.forgetSIP(ctx)
+	}
+	return nil
+}
+
 func (p *pairing) resetAfterUnpair() {
 	if p.reset != nil {
 		p.reset()
@@ -180,11 +252,22 @@ func (p *pairing) phoneUnpaired(sessionRemoved func(context.Context) bool) {
 	p.paired = false
 	p.qr = nil
 	p.status = "WhatsApp was unpaired from your phone."
-	p.unlinked, p.unlinkedSince = p.name, p.offlineSince
+	p.unlinked, p.unlinkedID, p.unlinkedDevice, p.unlinkedAt, p.unlinkedSince = p.name, p.identity, p.device, time.Now(), p.offlineSince
 	if p.unlinkedSince.IsZero() {
-		p.unlinkedSince = time.Now()
+		p.unlinkedSince = p.unlinkedAt
 	}
 	p.mu.Unlock()
+
+	// Park the number's own SIP login before WhatsApp's saved device is
+	// deleted, so a stop in between cannot leave a login that startup would
+	// treat as orphaned. releaseSIP parks again (a no-op) after deletion.
+	if p.parkSIP != nil {
+		parkCtx, parkCancel := context.WithTimeout(p.root, 5*time.Second)
+		if err := p.parkSIP(parkCtx); err != nil {
+			log.Print("Could not switch off the SIP login of an unlinked WhatsApp account yet; trying again.")
+		}
+		parkCancel()
+	}
 
 	// Whatsmeow emits LoggedOut before deleting the saved device.
 	// Wait for deletion so restart can create a fresh pairing session.

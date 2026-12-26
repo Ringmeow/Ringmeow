@@ -87,7 +87,8 @@ func (a *whatsappAccounts) replace(previous *pairing) *pairing {
 	if previous.unlinked != "" {
 		// The phone removed this link: keep warning on the fresh account
 		// until it is paired again, cancelled or removed.
-		fresh.unlinked, fresh.unlinkedSince, fresh.offlineSince = previous.unlinked, previous.unlinkedSince, previous.unlinkedSince
+		fresh.unlinked, fresh.unlinkedID, fresh.unlinkedDevice, fresh.unlinkedAt = previous.unlinked, previous.unlinkedID, previous.unlinkedDevice, previous.unlinkedAt
+		fresh.unlinkedSince, fresh.offlineSince = previous.unlinkedSince, previous.unlinkedSince
 	}
 	previous.mu.Unlock()
 	a.entries[slot] = fresh
@@ -101,6 +102,32 @@ func (a *whatsappAccounts) remove(previous *pairing) {
 	if slot := slices.Index(a.entries, previous); slot >= 0 {
 		a.entries = slices.Delete(a.entries, slot, slot+1)
 	}
+}
+
+// linkedElsewhere reports whether another slot whose link WhatsApp has not
+// ended holds account's number: a slot kept after its link ended (the old
+// device could not be deleted) must not switch that pairing's login off.
+func (a *whatsappAccounts) linkedElsewhere(account *pairing) bool {
+	account.mu.Lock()
+	key := account.identity
+	account.mu.Unlock()
+	if key == "" {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, other := range a.entries {
+		if other == account {
+			continue
+		}
+		other.mu.Lock()
+		held := !other.revoked && other.identity == key
+		other.mu.Unlock()
+		if held {
+			return true
+		}
+	}
+	return false
 }
 
 const duplicateWhatsAppAccount = "This WhatsApp number is already linked to this installation."

@@ -334,7 +334,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 			linked[device.ID.ToNonAD().String()] = true
 		}
 	}
-	if err := passwords.pruneOrphanSIP(ctx, linked); err != nil {
+	if err := passwords.pruneOrphanSIP(ctx, linked, time.Now()); err != nil {
 		return err
 	}
 
@@ -436,15 +436,14 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		client := whatsmeow.NewClient(device, nil)
 		accountCtx, stop := context.WithCancel(ctx)
 		pair := &pairing{id: rand.Text(), client: client, root: accountCtx, stop: stop, paired: device.ID != nil, restart: restart}
-		pair.forgetSIP = func(cleanup context.Context) error {
-			return passwords.removeAccountSIP(cleanup, pair.sipIdentity())
-		}
+		pair.useSIPStore(passwords)
+		pair.linkedElsewhere = func() bool { return accounts.linkedElsewhere(pair) }
 		var resetOnce sync.Once
 		pair.reset = func() {
 			resetOnce.Do(func() {
 				cleanup, cancel := context.WithTimeout(ctx, 5*time.Second)
 				defer cancel()
-				if err := pair.forgetSIP(cleanup); err != nil {
+				if err := pair.releaseSIP(cleanup); err != nil {
 					// The WhatsApp link is already gone. Reconcile the saved
 					// sessions on restart rather than retaining a stale login.
 					log.Print("Could not remove unpaired account SIP settings; restarting.")
@@ -462,6 +461,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 			identity = *device.ID
 			pair.name = "+" + identity.User
 			pair.identity = identity.ToNonAD().String()
+			pair.device = identity.String()
 		}
 		pair.forgetLocal = func(ctx context.Context) error {
 			identityMu.Lock()
@@ -482,20 +482,49 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		client.AddEventHandler(func(event any) {
 			switch event := event.(type) {
 			case *events.PairSuccess:
-				if err := passwords.activatePairedSIP(ctx, event.ID.ToNonAD().String(), registry); err != nil {
-					log.Print("Could not reactivate restored SIP account. Re-pair to retry.")
-				}
+				// The slot takes its identity before the saved login is
+				// turned on: WhatsApp can report a logout (on another
+				// goroutine) at any moment, and that logout must find the
+				// number to park its login. The pairing time is taken under
+				// the same lock the logout takes to mark the slot revoked, so
+				// a later logout always parks at a later time, and turning
+				// the login on then leaves that parking alone.
+				account := event.ID.ToNonAD().String()
 				identityMu.Lock()
 				identity = event.ID
 				identityMu.Unlock()
 				pair.mu.Lock()
 				pair.name = "+" + event.ID.User
-				pair.identity = event.ID.ToNonAD().String()
+				pair.identity, pair.device = account, event.ID.String()
 				pair.pendingIdentity = ""
-				pair.unlinked = ""
+				revoked := pair.revoked
+				if !revoked {
+					pair.unlinked, pair.unlinkedID, pair.unlinkedDevice, pair.unlinkedAt = "", "", "", time.Time{}
+				}
+				pairedAt := time.Now()
 				pair.mu.Unlock()
+				if !revoked {
+					if err := passwords.activatePairedSIP(ctx, account, event.ID.String(), registry, pairedAt); err != nil {
+						log.Print("Could not turn the saved SIP login back on yet; trying again.")
+						go passwords.keepActivating(pair.root, account, event.ID.String(), registry, 30*time.Second)
+					}
+				}
 				titles.refresh()
 			case *events.Connected:
+				// WhatsApp accepted this link, so it is live: a login still
+				// waiting for this number (turning it on at pairing failed,
+				// or a backup was restored) is turned on now. Not if WhatsApp
+				// has ended the link since: resumeLinkedSIP leaves a login
+				// parked by that logout alone.
+				pair.mu.Lock()
+				account, device, revoked := pair.identity, pair.device, pair.revoked
+				pair.mu.Unlock()
+				if account != "" && !revoked {
+					if err := passwords.resumeLinkedSIP(ctx, account, device, registry, time.Now()); err != nil {
+						log.Print("Could not turn the saved SIP login back on yet; trying again.")
+						go passwords.keepActivating(pair.root, account, device, registry, 30*time.Second)
+					}
+				}
 				log.Printf("%s is connected to WhatsApp.", callLineTitle(accounts, passwords.snapshot(), pair.sipIdentity()))
 			case *events.Disconnected:
 				pair.markOffline(time.Now())

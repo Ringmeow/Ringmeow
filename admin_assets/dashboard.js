@@ -231,7 +231,7 @@ async function refreshStatus() {
           const title = account.FriendlyName || "WhatsApp account " + account.Number;
           const number = account.Name || account.RemovedName;
           item.textContent = title + (number ? " (" + number + ")" : "") + ": disconnected since " + account.OfflineSince + ". " +
-            (account.LinkRemoved ? "The link was removed on the phone. Pair it again." : "Ringmeow keeps trying to reconnect.");
+            (account.LinkRemoved ? "The link was removed on the phone. Pair it again. If it had its own SIP login, pairing the same number within 30 days brings it back." : "Ringmeow keeps trying to reconnect.");
           const token = document.querySelector('input[name="token"]');
           if (account.LinkRemoved && !account.PairingActive && account.WhatsApp === "Disconnected" && token) {
             const form = document.createElement("form");
