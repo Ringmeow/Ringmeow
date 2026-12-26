@@ -139,15 +139,23 @@ func (v passwordValues) matchesAdmin(input string) bool {
 		hash := sha256.Sum256([]byte(input))
 		return subtle.ConstantTimeCompare(hash[:], v.Admin[:]) == 1
 	}
-	key := argon2.IDKey([]byte(input), v.AdminSalt[:], 2, 32*1024, 1, 32)
+	key := argon2.IDKey([]byte(input), v.AdminSalt[:], 2, adminArgon2Memory, 1, 32)
 	return subtle.ConstantTimeCompare(key, v.Admin[:]) == 1
 }
+
+// adminArgon2Memory is the memory, in KiB, of the admin password hash. Only
+// the tests lower it (main_test.go), so hundreds of test logins stay quick
+// under the race detector; a saved hash is always checked with the value it
+// was made with in the same program.
+var adminArgon2Memory = adminArgon2Default
+
+const adminArgon2Default uint32 = 32 * 1024
 
 func (v *passwordValues) setAdmin(input string) error {
 	if _, err := rand.Read(v.AdminSalt[:]); err != nil {
 		return err
 	}
-	copy(v.Admin[:], argon2.IDKey([]byte(input), v.AdminSalt[:], 2, 32*1024, 1, 32))
+	copy(v.Admin[:], argon2.IDKey([]byte(input), v.AdminSalt[:], 2, adminArgon2Memory, 1, 32))
 	return nil
 }
 

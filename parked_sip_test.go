@@ -1854,26 +1854,34 @@ func TestALinkedNumbersLoginOnlyGoesByTheAdminsChoiceForIt(t *testing.T) {
 		states[state](t, f)
 		return f
 	}
+	// Each state and first event runs as its own parallel subtest (each has
+	// its own database), so the whole check stays quick on slower machines.
 	for state := range states {
 		for _, first := range events {
-			for _, second := range events {
-				f := setup(t, state)
-				first.do(t, f)
-				check(t, f, state, first.name)
-				second.do(t, f)
-				check(t, f, state, first.name+", then "+second.name)
-			}
+			t.Run(state+"/"+first.name, func(t *testing.T) {
+				t.Parallel()
+				for _, second := range events {
+					f := setup(t, state)
+					first.do(t, f)
+					check(t, f, state, first.name)
+					second.do(t, f)
+					check(t, f, state, first.name+", then "+second.name)
+				}
+			})
 		}
 		for _, backwards := range []bool{false, true} {
-			f := setup(t, state)
-			for i := range events {
-				event := events[i]
-				if backwards {
-					event = events[len(events)-1-i]
+			t.Run(fmt.Sprintf("%s/all events, backwards %v", state, backwards), func(t *testing.T) {
+				t.Parallel()
+				f := setup(t, state)
+				for i := range events {
+					event := events[i]
+					if backwards {
+						event = events[len(events)-1-i]
+					}
+					event.do(t, f)
+					check(t, f, state, fmt.Sprintf("all events (backwards %v) up to %s", backwards, event.name))
 				}
-				event.do(t, f)
-				check(t, f, state, fmt.Sprintf("all events (backwards %v) up to %s", backwards, event.name))
-			}
+			})
 		}
 	}
 }
