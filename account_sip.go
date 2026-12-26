@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"log"
 	"maps"
 	"net/netip"
 	"time"
@@ -254,19 +255,25 @@ func (p *adminPasswords) parkOwnerLocked(identity string) string {
 
 // Remove stale routes from installations upgraded from older releases, and
 // parked logins whose number was not paired again in time.
+// A stale route that cannot be removed stops startup; an expired parked login
+// that cannot be deleted does not (it has no route, a pairing never turns it
+// back on, and the next start tries again).
 func (p *adminPasswords) pruneOrphanSIP(ctx context.Context, linked map[string]bool, now time.Time) error {
-	return p.pruneAccountSIP(ctx, func(identity string) bool {
+	if err := p.pruneAccountSIP(ctx, func(identity string) bool {
 		saved := p.values.AccountSIP[identity]
-		if saved.parked() {
-			// The 30-day limit holds even if WhatsApp's revoked device is
-			// still saved here.
-			return now.Sub(saved.ParkedAt) > parkedSIPKeep
-		}
-		if linked[identity] {
-			return false
-		}
-		return !saved.PendingPair
-	})
+		return !saved.parked() && !linked[identity] && !saved.PendingPair
+	}); err != nil {
+		return err
+	}
+	if err := p.pruneAccountSIP(ctx, func(identity string) bool {
+		// The 30-day limit holds even if WhatsApp's revoked device is still
+		// saved here.
+		saved := p.values.AccountSIP[identity]
+		return saved.parked() && now.Sub(saved.ParkedAt) > parkedSIPKeep
+	}); err != nil {
+		log.Printf("Could not delete a SIP login kept for more than 30 days for a WhatsApp number that was not paired again (%v). It stays switched off; Ringmeow tries again at the next start.", err)
+	}
+	return nil
 }
 
 // parkAccountSIP switches off the login of a number whose WhatsApp link (on
@@ -381,6 +388,13 @@ func (p *adminPasswords) claimLocked(identity, device string) {
 		p.claims[identity] = make(map[string]bool)
 	}
 	p.claims[identity][device] = true
+}
+
+// liveClaimLocked reports whether linked device (whose link has not ended)
+// claims identity's login. p.mu must be held.
+func (p *adminPasswords) liveClaimLocked(identity, device string) bool {
+	_, ended := p.linkEnded[device]
+	return device != "" && !ended && p.claims[identity][device]
 }
 
 // claimedLocked reports whether a linked device of identity whose link has
@@ -533,7 +547,10 @@ func (p *adminPasswords) keepActivating(ctx context.Context, identity, device st
 func (p *adminPasswords) resumeLinkedSIP(ctx context.Context, identity, device string, shared *registrar, now time.Time) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.unlinked[identity] {
+	if p.unlinked[identity] && !p.liveClaimLocked(identity, device) {
+		// The number's link ended. A device whose own link is still live and
+		// that claims the login (its turning it on is waiting for a save)
+		// keeps retrying: another device's logout does not end it.
 		return nil
 	}
 	if paired, ok := p.pairedAt[identity]; ok {

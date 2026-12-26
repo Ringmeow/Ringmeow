@@ -18,6 +18,8 @@ type pairing struct {
 	forgetLocal func(context.Context) error
 	forgetSIP   func(context.Context) error
 	parkSIP     func(context.Context) error
+	// endDevice records that the slot's linked device was deleted here.
+	endDevice func()
 	// linkedElsewhere reports whether another slot holds this number with a
 	// link WhatsApp has not ended; parking then leaves its login alone.
 	linkedElsewhere func() bool
@@ -158,6 +160,9 @@ func (p *pairing) forgetDisconnected(ctx context.Context, fix bool) error {
 		p.mu.Unlock()
 		return errors.New("Could not remove the saved link. Try again.")
 	}
+	if p.endDevice != nil {
+		p.endDevice()
+	}
 	if !fix && p.forgetSIP != nil {
 		if err := p.forgetSIP(ctx); err != nil {
 			p.mu.Lock()
@@ -174,13 +179,15 @@ func (p *pairing) forgetDisconnected(ctx context.Context, fix bool) error {
 // its login (and, for a slot whose link ended, the login parked then);
 // parkSIP switches its login off until the same number pairs again.
 func (p *pairing) useSIPStore(passwords *adminPasswords) {
-	p.forgetSIP = func(ctx context.Context) error {
+	p.endDevice = func() {
 		p.mu.Lock()
 		removed := p.device
 		p.mu.Unlock()
-		// The slot's linked device is deleted: its link is over, and with
-		// it any claim it held on the number's login.
+		// The slot's linked device is deleted (Remove or Fix): its link is
+		// over, and with it any claim it held on the number's login.
 		passwords.endLink(removed, time.Now())
+	}
+	p.forgetSIP = func(ctx context.Context) error {
 		if p.linkedElsewhere != nil && p.linkedElsewhere() {
 			// Another slot whose link has not ended holds this number (this
 			// one is an old device rebuilt after a restart, not yet told its

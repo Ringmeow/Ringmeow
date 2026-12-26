@@ -1478,3 +1478,81 @@ func TestRemovedSlotsClaimEnds(t *testing.T) {
 		t.Fatalf("the removed slot's device still claims the login: %v", err)
 	}
 }
+
+// A live device whose turning the login on waits for a save keeps retrying
+// even if another device's logout marks the number unlinked meanwhile.
+func TestLiveClaimSurvivesAnotherDevicesLogout(t *testing.T) {
+	ctx, p, shared, _, a, _, _, reload := parkedSIPFixture(t)
+	if _, err := p.parkAccountSIP(ctx, a, devA, time.Now().Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	p = reload()
+	ended, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := p.resumeLinkedSIP(ended, a, devA2, shared, time.Now()); err == nil {
+		t.Fatal("the test needs turning the login on to fail")
+	}
+	// devA's logout is reported again (the parking stays devA's).
+	if _, err := p.parkAccountSIP(ctx, a, devA, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.resumeLinkedSIP(ctx, a, devA2, shared, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, user := p.accountRoute(a, shared); user != "6002" {
+		t.Fatal("the live device's retry was abandoned: the login stays off")
+	}
+}
+
+// Fix deletes the slot's linked device too: its claim ends, so removing the
+// number's later slot still deletes the login that slot parked.
+func TestFixEndsTheDevicesClaim(t *testing.T) {
+	ctx, p, shared, _, a, _, _, reload := parkedSIPFixture(t)
+	if _, err := p.parkAccountSIP(ctx, a, devA, time.Now().Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	p = reload()
+	ended, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := p.resumeLinkedSIP(ended, a, devA2, shared, time.Now()); err == nil {
+		t.Fatal("the test needs turning the login on to fail")
+	}
+	fixed := &pairing{id: rand.Text(), client: whatsmeow.NewClient(&store.Device{}, nil), root: t.Context(), restart: func() {}}
+	fixed.identity, fixed.device, fixed.name, fixed.paired = a, devA2, "+447700900100", true
+	fixed.useSIPStore(p)
+	fixed.forgetLocal = func(context.Context) error { return nil }
+	if err := fixed.forgetDisconnected(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	// The later slot (devA3) pairs, logs out and parks; then it is removed.
+	if err := p.activatePairedSIP(ctx, a, devA3, shared, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.parkAccountSIP(ctx, a, devA3, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.forgetAccountSIP(ctx, "", a, devA3); err != nil {
+		t.Fatal(err)
+	}
+	if _, kept := p.snapshot().AccountSIP[a]; kept {
+		t.Fatal("the Fixed slot's old claim kept a login Remove should delete")
+	}
+}
+
+// An expired parked login that cannot be deleted at startup does not stop
+// Ringmeow from starting; it stays switched off.
+func TestExpiredLoginDeletionFailureDoesNotStopStartup(t *testing.T) {
+	ctx, p, shared, _, a, _, _, reload := parkedSIPFixture(t)
+	if _, err := p.parkAccountSIP(ctx, a, devA, time.Now().Add(-parkedSIPKeep-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	p = reload()
+	ended, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := p.pruneOrphanSIP(ended, nil, time.Now()); err != nil {
+		t.Fatalf("startup stopped: %v", err)
+	}
+	if _, user := p.accountRoute(a, shared); user != "" {
+		t.Fatal("the expired login routes")
+	}
+}
