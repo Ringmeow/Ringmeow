@@ -506,7 +506,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 				if !revoked {
 					if err := passwords.activatePairedSIP(ctx, account, event.ID.String(), registry, pairedAt); err != nil {
 						log.Print("Could not turn the saved SIP login back on yet; trying again.")
-						go passwords.keepActivating(pair.root, account, registry, 30*time.Second)
+						go passwords.keepActivating(pair.root, account, event.ID.String(), registry, 30*time.Second)
 					}
 				}
 				titles.refresh()
@@ -517,12 +517,12 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 				// has ended the link since: resumeLinkedSIP leaves a login
 				// parked by that logout alone.
 				pair.mu.Lock()
-				account, revoked := pair.identity, pair.revoked
+				account, device, revoked := pair.identity, pair.device, pair.revoked
 				pair.mu.Unlock()
 				if account != "" && !revoked {
-					if err := passwords.resumeLinkedSIP(ctx, account, registry, time.Now()); err != nil {
+					if err := passwords.resumeLinkedSIP(ctx, account, device, registry, time.Now()); err != nil {
 						log.Print("Could not turn the saved SIP login back on yet; trying again.")
-						go passwords.keepActivating(pair.root, account, registry, 30*time.Second)
+						go passwords.keepActivating(pair.root, account, device, registry, 30*time.Second)
 					}
 				}
 				log.Printf("%s is connected to WhatsApp.", callLineTitle(accounts, passwords.snapshot(), pair.sipIdentity()))

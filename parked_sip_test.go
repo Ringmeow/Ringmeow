@@ -375,10 +375,10 @@ func TestConnectedTurnsAWaitingLoginOn(t *testing.T) {
 	text := string(source)
 	connected := text[strings.Index(text, "case *events.Connected:"):]
 	connected = connected[:strings.Index(connected, "case *events.Disconnected:")]
-	if !strings.Contains(connected, "passwords.resumeLinkedSIP(ctx, account, registry, time.Now())") {
+	if !strings.Contains(connected, "passwords.resumeLinkedSIP(ctx, account, device, registry, time.Now())") {
 		t.Fatal("Connected must turn a waiting login on")
 	}
-	if !strings.Contains(connected, "go passwords.keepActivating(pair.root, account, registry, 30*time.Second)") {
+	if !strings.Contains(connected, "go passwords.keepActivating(pair.root, account, device, registry, 30*time.Second)") {
 		t.Fatal("Connected must keep trying when turning the login on fails")
 	}
 	if strings.Contains(text, "activateLinkedSIP") {
@@ -617,7 +617,7 @@ func TestConnectionCannotUndoAParking(t *testing.T) {
 	if _, err := p.parkAccountSIP(ctx, a, devA, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.resumeLinkedSIP(ctx, a, shared, time.Now()); err != nil {
+	if err := p.resumeLinkedSIP(ctx, a, devA2, shared, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if _, user := p.accountRoute(a, shared); user != "" || !p.snapshot().AccountSIP[a].parked() {
@@ -635,7 +635,7 @@ func TestConnectionCannotUndoAParking(t *testing.T) {
 		t.Fatal(err)
 	}
 	fresh := reload()
-	if err := fresh.resumeLinkedSIP(ctx, a, shared, time.Now()); err != nil {
+	if err := fresh.resumeLinkedSIP(ctx, a, devA2, shared, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if _, user := fresh.accountRoute(a, shared); user != "6002" {
@@ -698,7 +698,7 @@ func TestRetryAfterAFailedPairingSaveCountsFromThePairing(t *testing.T) {
 		t.Fatal("the failed save was not reported")
 	}
 	// The retry comes after the 30 days; the login is still brought back.
-	if err := p.resumeLinkedSIP(ctx, a, shared, time.Now().Add(2*time.Hour)); err != nil {
+	if err := p.resumeLinkedSIP(ctx, a, devA2, shared, time.Now().Add(2*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	if _, user := p.accountRoute(a, shared); user != "6002" || p.snapshot().AccountSIP[a].PendingPair {
@@ -712,7 +712,7 @@ func TestRetryAfterAFailedPairingSaveCountsFromThePairing(t *testing.T) {
 		t.Fatal("the failed save was not reported")
 	}
 	done := make(chan struct{})
-	go func() { p.keepActivating(ctx, a, shared, time.Millisecond); close(done) }()
+	go func() { p.keepActivating(ctx, a, devA2, shared, time.Millisecond); close(done) }()
 	select {
 	case <-done:
 	case <-time.After(5 * time.Second):
@@ -835,7 +835,7 @@ func TestOneActivationRetryPerNumber(t *testing.T) {
 	p.mu.Unlock()
 	done := make(chan struct{})
 	go func() {
-		p.keepActivating(t.Context(), a, shared, time.Hour)
+		p.keepActivating(t.Context(), a, devA2, shared, time.Hour)
 		close(done)
 	}()
 	select {
@@ -980,7 +980,7 @@ func TestNewerSlotTakesTheActivationRetryOver(t *testing.T) {
 	p.activating = map[string]context.Context{a: oldSlot}
 	p.mu.Unlock()
 	done := make(chan struct{})
-	go func() { p.keepActivating(ctx, a, shared, time.Millisecond); close(done) }()
+	go func() { p.keepActivating(ctx, a, devA2, shared, time.Millisecond); close(done) }()
 	stopOld()
 	select {
 	case <-done:
@@ -1013,7 +1013,7 @@ func TestPairingCannotUndoALaterLogout(t *testing.T) {
 	if _, user := p.accountRoute(a, shared); user != "" || !p.snapshot().AccountSIP[a].parked() {
 		t.Fatal("the pairing turned on a login its own later logout parked")
 	}
-	if err := p.resumeLinkedSIP(ctx, a, shared, time.Now()); err != nil {
+	if err := p.resumeLinkedSIP(ctx, a, devA2, shared, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if _, user := p.accountRoute(a, shared); user != "" {
@@ -1060,7 +1060,7 @@ func TestLateActivationOfAnEndedLinkLeavesAnEarlierParking(t *testing.T) {
 	if err := p.activatePairedSIP(ctx, a, devA2, shared, pairedAt); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.resumeLinkedSIP(ctx, a, shared, time.Now()); err != nil {
+	if err := p.resumeLinkedSIP(ctx, a, devA2, shared, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if _, user := p.accountRoute(a, shared); user != "" || !p.snapshot().AccountSIP[a].parked() {
@@ -1118,10 +1118,46 @@ func TestLatePairingCannotRestartTheThirtyDays(t *testing.T) {
 	if _, err := p.parkAccountSIP(ctx, a, devA2, now.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.resumeLinkedSIP(ctx, a, shared, now.Add(2*time.Minute)); err != nil {
+	if err := p.resumeLinkedSIP(ctx, a, devA2, shared, now.Add(2*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	if _, kept := reload().snapshot().AccountSIP[a]; kept {
 		t.Fatal("the retry did not delete the expired login")
+	}
+}
+
+// A parked the login; B paired but turning it on could not be saved; then a
+// restart (no PairSuccess after it), so nothing in memory says B paired. B's
+// Connected is delayed past B's logout, which leaves A's parking alone: the
+// delayed Connected and B's retry must not turn the revoked line on.
+func TestEndedDeviceCannotTurnTheLoginOnAfterARestart(t *testing.T) {
+	ctx, p, shared, _, a, _, _, reload := parkedSIPFixture(t)
+	if _, err := p.parkAccountSIP(ctx, a, devA, time.Now().Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	ended, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := p.activatePairedSIP(ended, a, devA2, shared, time.Now()); err == nil {
+		t.Fatal("the test needs turning the login on to fail")
+	}
+	fresh := reload()
+	if stored, err := fresh.parkAccountSIP(ctx, a, devA2, time.Now()); err != nil || !stored.IsZero() {
+		t.Fatalf("B's logout after the restart took A's parking: %v %v", stored, err)
+	}
+	if err := fresh.resumeLinkedSIP(ctx, a, devA2, shared, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() { fresh.keepActivating(ctx, a, devA2, shared, time.Millisecond); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("B's retry kept running")
+	}
+	if _, user := fresh.accountRoute(a, shared); user != "" || !fresh.snapshot().AccountSIP[a].parked() {
+		t.Fatal("an ended device turned the login on after a restart")
+	}
+	if !reload().snapshot().AccountSIP[a].parked() {
+		t.Fatal("the saved login is no longer parked")
 	}
 }

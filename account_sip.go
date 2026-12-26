@@ -422,7 +422,7 @@ func (p *adminPasswords) activatePairedSIP(ctx context.Context, identity, device
 // per number: a request from the same slot is dropped, and one from another
 // slot (the number paired again elsewhere) takes the retry over, so it
 // does not end with the old slot.
-func (p *adminPasswords) keepActivating(ctx context.Context, identity string, shared *registrar, every time.Duration) {
+func (p *adminPasswords) keepActivating(ctx context.Context, identity, device string, shared *registrar, every time.Duration) {
 	p.mu.Lock()
 	if p.activating[identity] == ctx {
 		p.mu.Unlock()
@@ -455,7 +455,7 @@ func (p *adminPasswords) keepActivating(ctx context.Context, identity string, sh
 			if !owner() {
 				return
 			}
-			if p.resumeLinkedSIP(ctx, identity, shared, time.Now()) == nil {
+			if p.resumeLinkedSIP(ctx, identity, device, shared, time.Now()) == nil {
 				return
 			}
 		}
@@ -467,7 +467,7 @@ func (p *adminPasswords) keepActivating(ctx context.Context, identity string, sh
 // pairing here: a connection reported just before WhatsApp's logout must not
 // undo the parking that logout made. Checked under p.mu, the same lock the
 // parking takes, so the two cannot interleave.
-func (p *adminPasswords) resumeLinkedSIP(ctx context.Context, identity string, shared *registrar, now time.Time) error {
+func (p *adminPasswords) resumeLinkedSIP(ctx context.Context, identity, device string, shared *registrar, now time.Time) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.unlinked[identity] {
@@ -478,7 +478,35 @@ func (p *adminPasswords) resumeLinkedSIP(ctx context.Context, identity string, s
 		// that pairing, not to this attempt.
 		now = paired
 	}
+	if _, ended := p.linkEnded[device]; ended {
+		// This device's link has ended since (its logout may have left the
+		// parking to the link that owns it, and after a restart nothing else
+		// records it): never turn the login on, but a login past the 30 days
+		// is still deleted.
+		_, err := p.dropExpiredLocked(ctx, identity, now)
+		return err
+	}
 	return p.activateLocked(ctx, identity, shared, now)
+}
+
+// dropExpiredLocked deletes identity's login if it has been parked for longer
+// than parkedSIPKeep at now (the limit applies even without a restart); it
+// reports whether the login was past the limit. p.mu must be held.
+func (p *adminPasswords) dropExpiredLocked(ctx context.Context, identity string, now time.Time) (bool, error) {
+	saved := p.values.AccountSIP[identity]
+	if !saved.parked() || now.Sub(saved.ParkedAt) <= parkedSIPKeep {
+		return false, nil
+	}
+	next := p.values
+	next.AccountSIP = maps.Clone(next.AccountSIP)
+	delete(next.AccountSIP, identity)
+	if err := p.persist(ctx, next); err != nil {
+		return true, err
+	}
+	p.disableRoute(identity)
+	delete(p.unsavedPark, identity)
+	p.values = next
+	return true, nil
 }
 
 // activateLocked turns on identity's waiting login; p.mu must be held.
@@ -492,20 +520,11 @@ func (p *adminPasswords) activateLocked(ctx context.Context, identity string, sh
 		delete(p.unsavedPark, identity)
 		return nil
 	}
+	if dropped, err := p.dropExpiredLocked(ctx, identity, now); dropped {
+		return err
+	}
 	next := p.values
 	next.AccountSIP = maps.Clone(next.AccountSIP)
-	if saved.parked() && now.Sub(saved.ParkedAt) > parkedSIPKeep {
-		// Parked too long: the limit applies even without a restart, so drop
-		// the login rather than bring it back.
-		delete(next.AccountSIP, identity)
-		if err := p.persist(ctx, next); err != nil {
-			return err
-		}
-		p.disableRoute(identity)
-		delete(p.unsavedPark, identity)
-		p.values = next
-		return nil
-	}
 	saved.PendingPair, saved.ParkedAt, saved.ParkedBy = false, time.Time{}, ""
 	next.AccountSIP[identity] = saved
 	if err := p.persist(ctx, next); err != nil {
