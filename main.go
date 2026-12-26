@@ -461,6 +461,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 			identity = *device.ID
 			pair.name = "+" + identity.User
 			pair.identity = identity.ToNonAD().String()
+			pair.device = identity.String()
 		}
 		pair.forgetLocal = func(ctx context.Context) error {
 			identityMu.Lock()
@@ -481,19 +482,33 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		client.AddEventHandler(func(event any) {
 			switch event := event.(type) {
 			case *events.PairSuccess:
-				if err := passwords.activatePairedSIP(ctx, event.ID.ToNonAD().String(), registry, time.Now()); err != nil {
-					log.Print("Could not turn the saved SIP login back on yet; trying again.")
-					go passwords.keepActivating(pair.root, event.ID.ToNonAD().String(), registry, 30*time.Second)
-				}
+				// The slot takes its identity before the saved login is
+				// turned on: WhatsApp can report a logout (on another
+				// goroutine) at any moment, and that logout must find the
+				// number to park its login. The pairing time is taken under
+				// the same lock the logout takes to mark the slot revoked, so
+				// a later logout always parks at a later time, and turning
+				// the login on then leaves that parking alone.
+				account := event.ID.ToNonAD().String()
 				identityMu.Lock()
 				identity = event.ID
 				identityMu.Unlock()
 				pair.mu.Lock()
 				pair.name = "+" + event.ID.User
-				pair.identity = event.ID.ToNonAD().String()
+				pair.identity, pair.device = account, event.ID.String()
 				pair.pendingIdentity = ""
-				pair.unlinked, pair.unlinkedID, pair.unlinkedAt = "", "", time.Time{}
+				revoked := pair.revoked
+				if !revoked {
+					pair.unlinked, pair.unlinkedID, pair.unlinkedDevice, pair.unlinkedAt = "", "", "", time.Time{}
+				}
+				pairedAt := time.Now()
 				pair.mu.Unlock()
+				if !revoked {
+					if err := passwords.activatePairedSIP(ctx, account, registry, pairedAt); err != nil {
+						log.Print("Could not turn the saved SIP login back on yet; trying again.")
+						go passwords.keepActivating(pair.root, account, registry, 30*time.Second)
+					}
+				}
 				titles.refresh()
 			case *events.Connected:
 				// WhatsApp accepted this link, so it is live: a login still

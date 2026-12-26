@@ -72,11 +72,12 @@ type adminPasswords struct {
 	// pairedAt holds when each number last paired in this run, so a retry
 	// after a failed save counts the 30 days to the pairing.
 	pairedAt map[string]time.Time
-	// unsavedPark holds when a parking whose save failed was tried, so
-	// removing that unlinked slot still deletes the login it left behind.
-	unsavedPark map[string]time.Time
-	// activating holds numbers with a retry running to turn their login on.
-	activating      map[string]bool
+	// unsavedPark holds the latest parking whose save failed, so removing
+	// that unlinked slot still deletes the login it left behind.
+	unsavedPark map[string]parkAttempt
+	// activating holds, for each number with a retry running to turn its
+	// login on, the context of the slot it retries for.
+	activating      map[string]context.Context
 	learnedDevices  *sipDevices // saved by Add a phone since the service started
 	setupCredential [32]byte
 	setupCodePath   string

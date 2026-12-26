@@ -24,6 +24,7 @@ type pairing struct {
 	id              string
 	name            string
 	identity        string
+	device          string // the WhatsApp linked device (identity with its device number)
 	pendingIdentity string
 	duplicatePair   bool
 	client          *whatsmeow.Client
@@ -43,12 +44,13 @@ type pairing struct {
 	// or WhatsApp removed, so the replacement account can still warn about it.
 	// unlinkedID names that number's parked SIP login, so removing the slot
 	// can delete it; no SIP setting is carried over or made usable.
-	unlinked      string
-	unlinkedID    string
-	unlinkedAt    time.Time // when the link ended; the parked login's ParkedAt
-	unlinkedSince time.Time
-	restart       func()
-	reset         func()
+	unlinked       string
+	unlinkedID     string
+	unlinkedDevice string    // the linked device whose link ended: owns the parking
+	unlinkedAt     time.Time // when the link ended; the parked login's ParkedAt
+	unlinkedSince  time.Time
+	restart        func()
+	reset          func()
 }
 
 func (p *pairing) sipIdentity() string {
@@ -174,7 +176,7 @@ func (p *pairing) forgetDisconnected(ctx context.Context, fix bool) error {
 func (p *pairing) useSIPStore(passwords *adminPasswords) {
 	p.forgetSIP = func(ctx context.Context) error {
 		p.mu.Lock()
-		account, unlinked, parkedAt := p.identity, p.unlinkedID, p.unlinkedAt
+		account, unlinked, device := p.identity, p.unlinkedID, p.unlinkedDevice
 		if p.revoked {
 			// A slot whose link WhatsApp ended (still listed because the old
 			// device could not be deleted) deletes only the login parked
@@ -182,19 +184,18 @@ func (p *pairing) useSIPStore(passwords *adminPasswords) {
 			account = ""
 		}
 		p.mu.Unlock()
-		return passwords.forgetAccountSIP(ctx, account, unlinked, parkedAt)
+		return passwords.forgetAccountSIP(ctx, account, unlinked, device)
 	}
 	p.parkSIP = func(ctx context.Context) error {
 		if p.linkedElsewhere != nil && p.linkedElsewhere() {
 			return nil
 		}
 		p.mu.Lock()
-		account, parkedAt := p.identity, p.unlinkedAt
+		account, device, parkedAt := p.identity, p.unlinkedDevice, p.unlinkedAt
 		p.mu.Unlock()
-		stored, err := passwords.parkAccountSIP(ctx, account, parkedAt)
+		stored, err := passwords.parkAccountSIP(ctx, account, device, parkedAt)
 		if !stored.IsZero() {
-			// Already parked earlier (before a restart): the slot names that
-			// parking, so removing it deletes the right login.
+			// Already parked earlier by this device (before a restart).
 			p.mu.Lock()
 			p.unlinkedAt = stored
 			p.mu.Unlock()
@@ -238,7 +239,7 @@ func (p *pairing) phoneUnpaired(sessionRemoved func(context.Context) bool) {
 	p.paired = false
 	p.qr = nil
 	p.status = "WhatsApp was unpaired from your phone."
-	p.unlinked, p.unlinkedID, p.unlinkedAt, p.unlinkedSince = p.name, p.identity, time.Now(), p.offlineSince
+	p.unlinked, p.unlinkedID, p.unlinkedDevice, p.unlinkedAt, p.unlinkedSince = p.name, p.identity, p.device, time.Now(), p.offlineSince
 	if p.unlinkedSince.IsZero() {
 		p.unlinkedSince = p.unlinkedAt
 	}
