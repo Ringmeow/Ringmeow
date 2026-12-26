@@ -78,9 +78,9 @@ type adminPasswords struct {
 	// linkEnded holds the linked devices whose WhatsApp link ended in this
 	// run (a device's link ends once: pairing again makes a new device).
 	linkEnded map[string]time.Time
-	// activating holds, for each number with a retry running to turn its
-	// login on, the context of the slot it retries for.
-	activating      map[string]context.Context
+	// activating holds the linked devices with a retry running to turn
+	// their number's login on.
+	activating      map[string]bool
 	learnedDevices  *sipDevices // saved by Add a phone since the service started
 	setupCredential [32]byte
 	setupCodePath   string
@@ -198,10 +198,11 @@ func (p *adminPasswords) changePassword(current, replacement, confirmation, sipU
 	next.AccountSIP = maps.Clone(next.AccountSIP)
 	for account, route := range next.AccountSIP {
 		if route.Fingerprint == sha256.Sum256([]byte(replacement)) || (sip != nil && route.User == sipUser) {
-			if route.parked() && sip != nil {
+			if route.parked() && sip != nil && !p.claimedLocked(account) {
 				// A login parked for an unlinked number gives way to a new
 				// shared-line login; it has no route. Changing only the admin
-				// password never deletes it.
+				// password never deletes it, nor does a save once the number
+				// has paired again.
 				delete(next.AccountSIP, account)
 				continue
 			}

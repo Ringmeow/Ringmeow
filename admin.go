@@ -183,16 +183,22 @@ func (p *pairing) useSIPStore(passwords *adminPasswords) {
 			// then: the same number may already be paired in another slot.
 			account = ""
 		}
+		if account != "" {
+			device = p.device
+		}
 		p.mu.Unlock()
 		return passwords.forgetAccountSIP(ctx, account, unlinked, device)
 	}
 	p.parkSIP = func(ctx context.Context) error {
-		if p.linkedElsewhere != nil && p.linkedElsewhere() {
-			return nil
-		}
 		p.mu.Lock()
 		account, device, parkedAt := p.identity, p.unlinkedDevice, p.unlinkedAt
 		p.mu.Unlock()
+		// This device's link is over even if the number's login is left
+		// alone below.
+		passwords.endLink(device, parkedAt)
+		if p.linkedElsewhere != nil && p.linkedElsewhere() {
+			return nil
+		}
 		stored, err := passwords.parkAccountSIP(ctx, account, device, parkedAt)
 		if !stored.IsZero() {
 			// Already parked earlier by this device (before a restart).

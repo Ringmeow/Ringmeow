@@ -159,9 +159,11 @@ func (p *adminPasswords) changeAccountSIP(ctx context.Context, shared *registrar
 		}
 		for key, entry := range next.AccountSIP {
 			if key != account && (username == entry.User || fingerprint == entry.Fingerprint) {
-				if entry.parked() {
+				if entry.parked() && !p.claimedLocked(key) {
 					// The admin's new choice wins over a login parked for a
-					// number that is no longer linked; it has no route.
+					// number that is no longer linked; it has no route. Not
+					// once that number has paired again (turning the login
+					// back on may still wait for a save).
 					delete(next.AccountSIP, key)
 					continue
 				}
@@ -214,7 +216,10 @@ func (p *adminPasswords) forgetAccountSIP(ctx context.Context, account, unlinked
 			return false
 		}
 		if identity == account {
-			return true
+			// The slot's own number: its login, unless another linked device
+			// of the number parked it (a slot rebuilt after a restart from an
+			// old device, removed before WhatsApp ends its link again).
+			return device == "" || p.parkOwnerLocked(identity) == "" || p.parkOwnerLocked(identity) == device
 		}
 		// Only the login this slot's device parked: not one the number's
 		// later pairing owns, even if turning it on or parking it again could
@@ -222,18 +227,26 @@ func (p *adminPasswords) forgetAccountSIP(ctx context.Context, account, unlinked
 		if identity != unlinked || device == "" {
 			return false
 		}
-		if _, paired := p.pairedAt[identity]; paired {
+		if p.claimedLocked(identity) {
 			// The number paired again since (its login may still wait to
 			// be turned on): that pairing's login.
 			return false
 		}
-		if tried, ok := p.unsavedPark[identity]; ok {
-			// The latest parking could not be saved: it decides.
-			return tried.device == device
-		}
-		saved := p.values.AccountSIP[identity]
-		return saved.parked() && saved.ParkedBy == device
+		return p.parkOwnerLocked(identity) == device
 	})
+}
+
+// parkOwnerLocked names the linked device whose parking of identity's login
+// is the latest (the saved one, or a later attempt whose save failed), or ""
+// if it is not parked. p.mu must be held.
+func (p *adminPasswords) parkOwnerLocked(identity string) string {
+	if tried, ok := p.unsavedPark[identity]; ok {
+		return tried.device
+	}
+	if saved := p.values.AccountSIP[identity]; saved.parked() {
+		return saved.ParkedBy
+	}
+	return ""
 }
 
 // Remove stale routes from installations upgraded from older releases, and
@@ -265,15 +278,7 @@ func (p *adminPasswords) parkAccountSIP(ctx context.Context, account, device str
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if device != "" {
-		// Whatever happens to the login below, this device's link is over:
-		// a pairing or connection of it still being handled must not turn
-		// the login on.
-		if p.linkEnded == nil {
-			p.linkEnded = make(map[string]time.Time)
-		}
-		p.linkEnded[device] = now
-	}
+	p.endLinkLocked(device, now)
 	paired, pairedHere := p.pairedAt[account]
 	if pairedHere && paired.After(now) {
 		// The number paired again after this link ended (in another slot,
@@ -332,6 +337,34 @@ func (p *adminPasswords) parkAccountSIP(ctx context.Context, account, device str
 	delete(p.unsavedPark, account)
 	p.values = next
 	return now, nil
+}
+
+// endLink records that linked device's WhatsApp link ended at at, whatever
+// happens to the number's login: a pairing, connection or retry of that
+// device still being handled must not turn the login on.
+func (p *adminPasswords) endLink(device string, at time.Time) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.endLinkLocked(device, at)
+}
+
+// endLinkLocked is endLink with p.mu held.
+func (p *adminPasswords) endLinkLocked(device string, at time.Time) {
+	if device == "" {
+		return
+	}
+	if p.linkEnded == nil {
+		p.linkEnded = make(map[string]time.Time)
+	}
+	p.linkEnded[device] = at
+}
+
+// claimedLocked reports whether identity paired in this run (and its link
+// has not ended since): its login belongs to that pairing even while turning
+// it on waits for a save. p.mu must be held.
+func (p *adminPasswords) claimedLocked(identity string) bool {
+	_, paired := p.pairedAt[identity]
+	return paired
 }
 
 // parkAttempt is a parking whose save failed: which linked device's link end
@@ -417,32 +450,29 @@ func (p *adminPasswords) activatePairedSIP(ctx context.Context, identity, device
 }
 
 // keepActivating retries turning on identity's login after a pairing or
-// connection whose save failed, until it works, the link ends again
-// (resumeLinkedSIP then does nothing) or ctx (the slot's) ends. One retry runs
-// per number: a request from the same slot is dropped, and one from another
-// slot (the number paired again elsewhere) takes the retry over, so it
-// does not end with the old slot.
+// connection of linked device device whose save failed, until it works, the
+// link ends (resumeLinkedSIP then does nothing more) or ctx (the slot's) ends.
+// One retry runs per linked device: a repeat request for the same device is
+// dropped, and a newer pairing of the number (a new device) runs its own, so
+// neither can stop the other's.
 func (p *adminPasswords) keepActivating(ctx context.Context, identity, device string, shared *registrar, every time.Duration) {
+	key := device
+	if key == "" {
+		key = identity
+	}
 	p.mu.Lock()
-	if p.activating[identity] == ctx {
+	if p.activating[key] || ctx.Err() != nil {
 		p.mu.Unlock()
 		return
 	}
 	if p.activating == nil {
-		p.activating = make(map[string]context.Context)
+		p.activating = make(map[string]bool)
 	}
-	p.activating[identity] = ctx
+	p.activating[key] = true
 	p.mu.Unlock()
-	owner := func() bool {
-		p.mu.RLock()
-		defer p.mu.RUnlock()
-		return p.activating[identity] == ctx
-	}
 	defer func() {
 		p.mu.Lock()
-		if p.activating[identity] == ctx {
-			delete(p.activating, identity)
-		}
+		delete(p.activating, key)
 		p.mu.Unlock()
 	}()
 	ticker := time.NewTicker(every)
@@ -452,9 +482,6 @@ func (p *adminPasswords) keepActivating(ctx context.Context, identity, device st
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if !owner() {
-				return
-			}
 			if p.resumeLinkedSIP(ctx, identity, device, shared, time.Now()) == nil {
 				return
 			}
@@ -493,8 +520,17 @@ func (p *adminPasswords) resumeLinkedSIP(ctx context.Context, identity, device s
 // than parkedSIPKeep at now (the limit applies even without a restart); it
 // reports whether the login was past the limit. p.mu must be held.
 func (p *adminPasswords) dropExpiredLocked(ctx context.Context, identity string, now time.Time) (bool, error) {
-	saved := p.values.AccountSIP[identity]
-	if !saved.parked() || now.Sub(saved.ParkedAt) <= parkedSIPKeep {
+	saved, ok := p.values.AccountSIP[identity]
+	var at time.Time
+	if saved.parked() {
+		at = saved.ParkedAt
+	}
+	if tried, failed := p.unsavedPark[identity]; failed {
+		// A later parking whose save failed: the login has been switched
+		// off since then.
+		at = tried.at
+	}
+	if !ok || at.IsZero() || now.Sub(at) <= parkedSIPKeep {
 		return false, nil
 	}
 	next := p.values
@@ -511,6 +547,9 @@ func (p *adminPasswords) dropExpiredLocked(ctx context.Context, identity string,
 
 // activateLocked turns on identity's waiting login; p.mu must be held.
 func (p *adminPasswords) activateLocked(ctx context.Context, identity string, shared *registrar, now time.Time) error {
+	if dropped, err := p.dropExpiredLocked(ctx, identity, now); dropped {
+		return err
+	}
 	saved, ok := p.values.AccountSIP[identity]
 	if !saved.PendingPair {
 		if ok && p.routes[identity] == nil {
@@ -519,9 +558,6 @@ func (p *adminPasswords) activateLocked(ctx context.Context, identity string, sh
 		}
 		delete(p.unsavedPark, identity)
 		return nil
-	}
-	if dropped, err := p.dropExpiredLocked(ctx, identity, now); dropped {
-		return err
 	}
 	next := p.values
 	next.AccountSIP = maps.Clone(next.AccountSIP)

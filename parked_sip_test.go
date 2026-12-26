@@ -827,11 +827,11 @@ func TestRemovingAStaleSlotDeletesALoginWhoseParkingWasNotSaved(t *testing.T) {
 	}
 }
 
-// Only one retry runs per number, however often WhatsApp connects.
-func TestOneActivationRetryPerNumber(t *testing.T) {
+// Only one retry runs per linked device, however often WhatsApp connects.
+func TestOneActivationRetryPerDevice(t *testing.T) {
 	_, p, shared, _, a, _, _, _ := parkedSIPFixture(t)
 	p.mu.Lock()
-	p.activating = map[string]context.Context{a: t.Context()}
+	p.activating = map[string]bool{devA2: true}
 	p.mu.Unlock()
 	done := make(chan struct{})
 	go func() {
@@ -962,10 +962,11 @@ func TestRebuiltOldDeviceDoesNotAdoptAnotherDevicesParking(t *testing.T) {
 	}
 }
 
-// A retry started for an old slot must not swallow the retry of the number's
-// newer pairing: when the old slot ends, the newer slot's retry carries on
-// and turns the login on.
-func TestNewerSlotTakesTheActivationRetryOver(t *testing.T) {
+// A retry for an old pairing (a running one, or one whose request starts
+// only after its slot ended) must not stop the retry of the number's newer
+// pairing: each linked device has its own, and the newer one turns the login
+// on once saving works.
+func TestNewerPairingKeepsItsOwnActivationRetry(t *testing.T) {
 	ctx, p, shared, _, a, _, _, _ := parkedSIPFixture(t)
 	if _, err := p.parkAccountSIP(ctx, a, devA, time.Now()); err != nil {
 		t.Fatal(err)
@@ -975,25 +976,37 @@ func TestNewerSlotTakesTheActivationRetryOver(t *testing.T) {
 	if err := p.activatePairedSIP(ended, a, devA2, shared, time.Now()); err == nil {
 		t.Fatal("the test needs turning the login on to fail")
 	}
+	// The old pairing's retry is running.
 	oldSlot, stopOld := context.WithCancel(ctx)
-	p.mu.Lock()
-	p.activating = map[string]context.Context{a: oldSlot}
-	p.mu.Unlock()
+	oldDone := make(chan struct{})
+	go func() { p.keepActivating(oldSlot, a, devA, shared, time.Hour); close(oldDone) }()
+	for running := false; !running; time.Sleep(time.Millisecond) {
+		p.mu.RLock()
+		running = len(p.activating) > 0
+		p.mu.RUnlock()
+	}
+	// The newer pairing's retry runs and finishes while the old one runs.
 	done := make(chan struct{})
 	go func() { p.keepActivating(ctx, a, devA2, shared, time.Millisecond); close(done) }()
-	stopOld()
 	select {
 	case <-done:
 	case <-time.After(5 * time.Second):
-		t.Fatal("the newer slot's retry did not finish")
+		t.Fatal("the newer pairing's retry did not finish")
 	}
+	if _, user := p.accountRoute(a, shared); user != "6002" {
+		t.Fatal("the old pairing's retry blocked the newer one: the login stays off")
+	}
+	// The old slot ends; a late request from it changes nothing.
+	stopOld()
+	p.keepActivating(oldSlot, a, devA, shared, time.Millisecond)
+	<-oldDone
 	if _, user := p.accountRoute(a, shared); user != "6002" || p.snapshot().AccountSIP[a].PendingPair {
-		t.Fatal("the newer slot's retry was dropped: the login stays off")
+		t.Fatal("the newer pairing's retry was dropped: the login stays off")
 	}
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	if _, running := p.activating[a]; running {
-		t.Fatal("the finished retry is still recorded")
+	if len(p.activating) != 0 {
+		t.Fatalf("finished retries still recorded: %v", p.activating)
 	}
 }
 
@@ -1159,5 +1172,113 @@ func TestEndedDeviceCannotTurnTheLoginOnAfterARestart(t *testing.T) {
 	}
 	if !reload().snapshot().AccountSIP[a].parked() {
 		t.Fatal("the saved login is no longer parked")
+	}
+}
+
+// A parking whose save failed leaves the saved login looking active. A
+// pairing more than 30 days later must not turn it back on.
+func TestUnsavedParkingStillExpires(t *testing.T) {
+	ctx, p, shared, _, a, _, _, reload := parkedSIPFixture(t)
+	ended, cancel := context.WithCancel(ctx)
+	cancel()
+	parkedAt := time.Now().Add(-parkedSIPKeep - time.Hour)
+	if _, err := p.parkAccountSIP(ended, a, devA, parkedAt); err == nil {
+		t.Fatal("the test needs the parking's save to fail")
+	}
+	if err := p.activatePairedSIP(ctx, a, devA2, shared, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, user := p.accountRoute(a, shared); user != "" {
+		t.Fatal("a pairing after the 30 days turned the login back on")
+	}
+	if _, kept := reload().snapshot().AccountSIP[a]; kept {
+		t.Fatal("the expired login was kept")
+	}
+}
+
+// A device whose link ends while the same number is linked in another slot
+// leaves that slot's login alone, but its link end is still recorded: its own
+// pending activation or retry never turns the login on later.
+func TestLinkEndIsRecordedWhenAnotherSlotHoldsTheNumber(t *testing.T) {
+	ctx, p, shared, _, a, _, _, reload := parkedSIPFixture(t)
+	if _, err := p.parkAccountSIP(ctx, a, devA, time.Now().Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	// After a restart nothing in memory says the number's link ended.
+	p = reload()
+	ended := &pairing{id: rand.Text(), client: whatsmeow.NewClient(&store.Device{}, nil), root: t.Context(), restart: func() {}}
+	ended.identity, ended.device, ended.revoked = a, devA2, true
+	ended.unlinkedID, ended.unlinkedDevice, ended.unlinkedAt = a, devA2, time.Now()
+	ended.useSIPStore(p)
+	ended.linkedElsewhere = func() bool { return true }
+	if err := ended.parkSIP(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.resumeLinkedSIP(ctx, a, devA2, shared, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, user := p.accountRoute(a, shared); user != "" || !p.snapshot().AccountSIP[a].parked() {
+		t.Fatal("the ended device's retry turned the login on")
+	}
+}
+
+// After a restart, a slot rebuilt from an old device is listed (not yet told
+// its link ended). Removing it must not delete a login that a later pairing
+// (another device) parked; its own parking is still deleted.
+func TestRemovingARebuiltOldSlotKeepsAnotherDevicesParking(t *testing.T) {
+	for _, own := range []bool{false, true} {
+		ctx, p, _, _, a, _, _, reload := parkedSIPFixture(t)
+		parker := devA2
+		if own {
+			parker = devA
+		}
+		if _, err := p.parkAccountSIP(ctx, a, parker, time.Now().Add(-time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		p = reload()
+		rebuilt := &pairing{id: rand.Text(), client: whatsmeow.NewClient(&store.Device{}, nil), root: t.Context(), restart: func() {}}
+		rebuilt.identity, rebuilt.device, rebuilt.paired = a, devA, true
+		rebuilt.useSIPStore(p)
+		rebuilt.forgetLocal = func(context.Context) error { return nil }
+		if err := rebuilt.forgetDisconnected(ctx, false); err != nil {
+			t.Fatal(err)
+		}
+		if _, kept := reload().snapshot().AccountSIP[a]; kept == own {
+			t.Fatalf("own parking %v: login kept %v", own, kept)
+		}
+	}
+}
+
+// Saving another line (another number's own line, or the shared line) with
+// the same username or password replaces a parked login, but not once its
+// number has paired again and turning the login back on waits for a save.
+func TestAnotherLinesSaveKeepsALoginClaimedByANewPairing(t *testing.T) {
+	for _, claimed := range []bool{false, true} {
+		for _, shared := range []bool{false, true} {
+			ctx, p, sharedLine, admin, a, b, password, _ := parkedSIPFixture(t)
+			if _, err := p.parkAccountSIP(ctx, a, devA, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			if claimed {
+				ended, cancel := context.WithCancel(ctx)
+				cancel()
+				if err := p.activatePairedSIP(ended, a, devA2, sharedLine, time.Now()); err == nil {
+					t.Fatal("the test needs turning the login on to fail")
+				}
+			}
+			var err error
+			if shared {
+				err = p.change(admin, password, password, "6002", sharedLine)
+			} else {
+				if err := p.activatePairedSIP(ctx, b, devB, sharedLine, time.Now()); err != nil {
+					t.Fatal(err)
+				}
+				err = p.changeAccountSIP(ctx, sharedLine, b, admin, "6002", password, password, "", false)
+			}
+			_, kept := p.snapshot().AccountSIP[a]
+			if claimed && (err == nil || !kept) || !claimed && (err != nil || kept) {
+				t.Fatalf("claimed %v, shared line %v: save error %v, login kept %v", claimed, shared, err, kept)
+			}
+		}
 	}
 }
