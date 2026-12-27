@@ -73,7 +73,37 @@ type phoneState struct {
 	emailed      bool // the "offline" e-mail was sent
 	gaveUp       bool // it failed alertMailTries times
 	failures     int
-	backFailures int // tries of the "back online" e-mail that failed
+	backFailures int       // tries of the "back online" e-mail that failed
+	backSince    time.Time // when the phone was first seen back while that e-mail is due
+	offlineUsers []string  // the logins that were offline when the "offline" e-mail went
+}
+
+// loggedIn reports whether every login in users is registered on device.
+func loggedIn(device sipDeviceStatus, users []string) bool {
+	for _, user := range users {
+		found := false
+		for _, ext := range device.Extensions {
+			if ext.User == user && ext.State == "Registered" {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
+}
+
+// offlineLogins lists the logins on device waiting to register.
+func offlineLogins(device sipDeviceStatus) []string {
+	var users []string
+	for _, ext := range device.Extensions {
+		if ext.State == "Waiting for registration" {
+			users = append(users, ext.User)
+		}
+	}
+	return users
 }
 
 // check sends the phone e-mails due now. It returns what it did, for tests.
@@ -99,8 +129,16 @@ func (w *phoneWatch) check(ctx context.Context, settings alertSettings, devices 
 		}
 		switch device.State {
 		case "Registered":
+			if st.emailed && !loggedIn(device, st.offlineUsers) {
+				// Another phone at this address logged in; the one the
+				// e-mail was about is still offline.
+				continue
+			}
 			if st.emailed && mail {
-				subject, text := phoneBackMail(device, st.offlineSince, now, zone)
+				if st.backSince.IsZero() {
+					st.backSince = now
+				}
+				subject, text := phoneBackMail(device, st.offlineSince, st.backSince, zone)
 				if err := w.send(ctx, settings, subject, text); err != nil {
 					log.Print("A phone e-mail could not be sent: ", err)
 					// Kept, so the next checks try again, up to
@@ -118,6 +156,11 @@ func (w *phoneWatch) check(ctx context.Context, settings alertSettings, devices 
 			if !st.seenOnline {
 				continue
 			}
+			if !st.backSince.IsZero() {
+				// It came back and went again before the "back online"
+				// e-mail could be sent: a new time offline starts now.
+				*st = phoneState{seenOnline: true, emailed: true, offlineSince: now, offlineUsers: st.offlineUsers}
+			}
 			if st.offlineSince.IsZero() {
 				st.offlineSince = now
 			}
@@ -132,6 +175,7 @@ func (w *phoneWatch) check(ctx context.Context, settings alertSettings, devices 
 				continue
 			}
 			st.emailed = true
+			st.offlineUsers = offlineLogins(device)
 			did = append(did, "offline "+device.IP)
 		default:
 			// No number or turned off: nothing to watch.

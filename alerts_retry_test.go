@@ -275,3 +275,68 @@ func TestLineTitlesByAccountNeverWait(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestLineTitleForAccountKeepsTheFirstMatch(t *testing.T) {
+	// A revoked account still listed shares its number with the account
+	// that paired it again; the line is the first one, as callLineTitle
+	// gives it.
+	id := "447700900123@s.whatsapp.net"
+	accounts := &whatsappAccounts{entries: []*pairing{{identity: id}, {identity: id}}}
+	l := &lineTitles{accounts: accounts, settings: func() passwordValues { return passwordValues{} }}
+	l.refresh()
+	if got, want := l.forAccount(id), callLineTitle(accounts, passwordValues{}, id); got != want {
+		t.Fatalf("forAccount %q, callLineTitle %q", got, want)
+	}
+}
+
+func TestPhoneBackMailIsAboutThePhoneThatWentOffline(t *testing.T) {
+	var sent []string
+	fail := false
+	w := &phoneWatch{zone: time.UTC, send: func(_ context.Context, _ alertSettings, subject, text string) error {
+		if fail {
+			return errors.New("mail server away")
+		}
+		sent = append(sent, subject+"\n"+text)
+		return nil
+	}}
+	s := mailOK
+	s.PhoneOffline = true
+	row := func(state string, exts ...sipExtensionStatus) []sipDeviceStatus {
+		return []sipDeviceStatus{{IP: "192.168.1.50", State: state, Extensions: exts}}
+	}
+	start := time.Date(2026, 12, 27, 20, 0, 0, 0, time.UTC)
+	at := func(minutes int) time.Time { return start.Add(time.Duration(minutes) * time.Minute) }
+	ctx := t.Context()
+	w.check(ctx, s, row("Registered", sipExtensionStatus{"6001", "Registered"}), at(0))
+	w.check(ctx, s, row("Waiting for registration", sipExtensionStatus{"6001", "Waiting for registration"}), at(1))
+	w.check(ctx, s, row("Waiting for registration", sipExtensionStatus{"6001", "Waiting for registration"}), at(12))
+	if len(sent) != 1 {
+		t.Fatalf("offline e-mail: %q", sent)
+	}
+	// Another phone takes the address and logs in with its own login.
+	other := row("Registered", sipExtensionStatus{"6001", "Waiting for registration"}, sipExtensionStatus{"6002", "Registered"})
+	w.check(ctx, s, other, at(13))
+	if len(sent) != 1 {
+		t.Fatalf("another phone confirmed this one: %q", sent)
+	}
+	// It comes back at 14, the e-mail fails, and goes again before a retry.
+	fail = true
+	w.check(ctx, s, row("Registered", sipExtensionStatus{"6001", "Registered"}), at(14))
+	fail = false
+	w.check(ctx, s, row("Waiting for registration", sipExtensionStatus{"6001", "Waiting for registration"}), at(15))
+	w.check(ctx, s, row("Registered", sipExtensionStatus{"6001", "Registered"}), at(16))
+	w.check(ctx, s, row("Registered", sipExtensionStatus{"6001", "Registered"}), at(17))
+	if len(sent) != 2 || !strings.Contains(sent[1], "again at 20:16") || !strings.Contains(sent[1], "offline since 20:15") {
+		t.Fatalf("new time offline: %q", sent)
+	}
+	// A retry gives the time it first came back.
+	w.check(ctx, s, row("Waiting for registration", sipExtensionStatus{"6001", "Waiting for registration"}), at(20))
+	w.check(ctx, s, row("Waiting for registration", sipExtensionStatus{"6001", "Waiting for registration"}), at(31))
+	fail = true
+	w.check(ctx, s, row("Registered", sipExtensionStatus{"6001", "Registered"}), at(32))
+	fail = false
+	w.check(ctx, s, row("Registered", sipExtensionStatus{"6001", "Registered"}), at(33))
+	if len(sent) != 4 || !strings.Contains(sent[3], "again at 20:32") {
+		t.Fatalf("retry: %q", sent)
+	}
+}

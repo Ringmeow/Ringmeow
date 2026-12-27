@@ -661,7 +661,11 @@ func (l *lineTitles) refresh() {
 	for i, pair := range l.accounts.list() {
 		title := accountTitle(accountStatus{Number: i + 1, FriendlyName: settings.AccountNames[pair.sipIdentity()]})
 		titles[pair] = title
-		byID[pair.sipIdentity()] = title
+		// The first account with this identity, as callLineTitle picks it:
+		// a revoked account still listed must not take over its name.
+		if _, seen := byID[pair.sipIdentity()]; !seen {
+			byID[pair.sipIdentity()] = title
+		}
 	}
 	l.titles.Store(&titles)
 	l.byID.Store(&byID)

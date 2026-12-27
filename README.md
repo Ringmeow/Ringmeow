@@ -286,7 +286,7 @@ The connection is always encrypted and the mail server's certificate is checked;
 - **Daily call list**: yesterday's calls at the time you choose (08:00 by default).
 - **Weekly call list**: the 7 days before, on the day and at the time you choose (Monday 08:00 by default). It ends with a **Ringmeow health** check: each phone and WhatsApp account, online or not, and the free storage, with a warning when less than a tenth is free.
 
-The lists come from Call history, oldest call first, with missed calls listed separately at the top and how long each answered call lasted. Without **Send the lists even when there were no calls**, a day or week without calls sends nothing. A list is sent once, even if Ringmeow restarts; if it cannot be sent, Ringmeow tries again every 15 minutes. Call history keeps the last 200 calls, and a list says so if earlier calls may be missing. E-mails are sent in the background and never hold up a call.
+The lists come from Call history, oldest call first, with missed calls listed separately at the top and how long each answered call lasted. Without **Send the lists even when there were no calls**, a day or week without calls sends nothing. Each list sent is noted, so a restart does not send it again; if it cannot be sent, Ringmeow tries again every 15 minutes. Call history keeps the last 200 calls, and a list says so if earlier calls may be missing. E-mails are sent in the background and never hold up a call.
 
 ### Phones and updates
 
