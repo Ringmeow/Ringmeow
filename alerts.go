@@ -45,6 +45,15 @@ type alertSettings struct {
 	Minutes  int    `json:",omitempty"`
 	// RingSeconds is how long an alert call rings; 0 means the default.
 	RingSeconds int `json:",omitempty"`
+	// Call history e-mails (from 1.0.35), sent with the same e-mail settings.
+	Missed         bool   `json:",omitempty"` // an e-mail for each missed call
+	MissedSilenced bool   `json:",omitempty"` // also calls silenced by Do Not Disturb
+	Daily          bool   `json:",omitempty"` // a daily list of calls
+	DailyAt        string `json:",omitempty"` // its time, "HH:MM"; "" means 08:00
+	Weekly         bool   `json:",omitempty"` // a weekly list of calls
+	WeeklyOn       string `json:",omitempty"` // its day, such as "Monday"; "" means Monday
+	WeeklyAt       string `json:",omitempty"` // its time, "HH:MM"; "" means 08:00
+	QuietDays      bool   `json:",omitempty"` // send the lists also when there were no calls
 }
 
 var alertDelays = []int{5, 10, 30, 60}
@@ -85,8 +94,14 @@ func (s alertSettings) ringDuration() time.Duration {
 	return time.Duration(s.RingLength()) * time.Second
 }
 
+// mailReady reports whether e-mail settings are saved. ready reports whether
+// disconnect e-mails are switched on as well.
+func (s alertSettings) mailReady() bool {
+	return s.To != "" && s.From != "" && s.Host != "" && s.Port != 0
+}
+
 func (s alertSettings) ready() bool {
-	return s.Enabled && s.To != "" && s.From != "" && s.Host != "" && s.Port != 0
+	return s.Enabled && s.mailReady()
 }
 
 func plainAddress(value string) (string, error) {
@@ -113,10 +128,29 @@ func (s alertSettings) validate() (alertSettings, error) {
 	if s.RingSeconds != 0 && !slices.Contains(alertRingLengths, s.RingSeconds) {
 		return s, errors.New("Choose how long the phones should ring.")
 	}
-	if !s.Enabled && strings.TrimSpace(s.To+s.From+s.Host+s.Username) == "" {
-		return alertSettings{Ring: s.Ring, Minutes: s.Minutes, RingSeconds: s.RingSeconds}, nil
+	if s.DailyAt == defaultCallListTime {
+		s.DailyAt = ""
+	}
+	if s.WeeklyAt == defaultCallListTime {
+		s.WeeklyAt = ""
+	}
+	if s.WeeklyOn == defaultCallListDay {
+		s.WeeklyOn = ""
+	}
+	if (s.DailyAt != "" && !callListTime.MatchString(s.DailyAt)) || (s.WeeklyAt != "" && !callListTime.MatchString(s.WeeklyAt)) {
+		return s, errors.New("Choose a time for the call list, such as 08:00.")
+	}
+	if s.WeeklyOn != "" && !slices.Contains(callListDays, s.WeeklyOn) {
+		return s, errors.New("Choose a day for the weekly call list.")
+	}
+	if !s.Enabled && !s.callMails() && strings.TrimSpace(s.To+s.From+s.Host+s.Username) == "" {
+		return alertSettings{Ring: s.Ring, Minutes: s.Minutes, RingSeconds: s.RingSeconds,
+			MissedSilenced: s.MissedSilenced, DailyAt: s.DailyAt, WeeklyOn: s.WeeklyOn, WeeklyAt: s.WeeklyAt, QuietDays: s.QuietDays}, nil
 	}
 	var err error
+	if strings.TrimSpace(s.To+s.From+s.Host) == "" {
+		return s, errors.New("Fill in the e-mail settings first: Ringmeow sends its e-mails with them.")
+	}
 	if s.To, err = plainAddress(s.To); err != nil {
 		return s, errors.New("Enter the e-mail address that should receive alerts, such as you@example.com.")
 	}
@@ -195,7 +229,7 @@ var sendAlertEmail = func(ctx context.Context, s alertSettings, subject, text st
 	// before opening any connection.
 	check := s
 	check.Minutes = defaultAlertMinutes
-	if _, err := check.validate(); err != nil || !s.Enabled || (s.Security != "tls" && s.Security != "starttls") {
+	if _, err := check.validate(); err != nil || !s.mailReady() || (s.Security != "tls" && s.Security != "starttls") {
 		return errors.New("The saved e-mail settings are not valid. Open Alerts, check them and save them again.")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)

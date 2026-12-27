@@ -241,7 +241,7 @@ func TestSavedCallsGoToTheWebhookAndSettingsPersist(t *testing.T) {
 	}
 	var seen []callLogEntry
 	var addresses []webhookSettings
-	restored.onCall = func(entry callLogEntry, saved webhookSettings) {
+	restored.onCall = func(entry callLogEntry, saved webhookSettings, _ alertSettings) {
 		seen, addresses = append(seen, entry), append(addresses, saved)
 	}
 	if err := restored.noteCall(t.Context(), callLogEntry{At: time.Now(), Account: "441", Caller: "Mum", Outcome: callAnswered}); err != nil {

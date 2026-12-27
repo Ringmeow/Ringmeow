@@ -109,7 +109,7 @@ func TestWebhookEventChoicesAreSaved(t *testing.T) {
 	}
 	var got []webhookSettings
 	var ids []string
-	restored.onCall = func(entry callLogEntry, saved webhookSettings) { got, ids = append(got, saved), append(ids, entry.ID) }
+	restored.onCall = func(entry callLogEntry, saved webhookSettings, _ alertSettings) { got, ids = append(got, saved), append(ids, entry.ID) }
 	if err := restored.noteCall(t.Context(), callLogEntry{At: time.Now(), Caller: "Mum", Outcome: callAnswered, ID: "call-7"}); err != nil {
 		t.Fatal(err)
 	}

@@ -106,6 +106,7 @@ type dashboardView struct {
 	AlertPasswordSaved     bool
 	AlertDelays            []int
 	AlertRingLengths       []int
+	CallListDays           []string
 	ShowAlerts             bool
 	WebhookURLs            string
 	WebhookRinging         bool
@@ -471,8 +472,12 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		if view.Alerts.Security == "" {
 			view.Alerts.Security = "starttls"
 		}
+		view.Alerts.DailyAt = view.Alerts.dailyAt()
+		view.Alerts.WeeklyAt = view.Alerts.weeklyAt()
+		view.Alerts.WeeklyOn = view.Alerts.weeklyOn()
 		view.AlertDelays = alertDelays
 		view.AlertRingLengths = alertRingLengths
+		view.CallListDays = callListDays
 		view.ShowAlerts = r.URL.Path == "/alerts"
 		view.WebhookURLs = strings.Join(settings.Webhook.URLs, "\n")
 		view.WebhookRinging = settings.Webhook.sends(webhookRinging)
@@ -1031,6 +1036,15 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			Password:    r.PostForm.Get("alert-password"),
 			Minutes:     minutes,
 			RingSeconds: ringSeconds,
+			// Call history e-mails.
+			Missed:         r.PostForm.Get("call-missed") == "yes",
+			MissedSilenced: r.PostForm.Get("call-missed-silenced") == "yes",
+			Daily:          r.PostForm.Get("call-daily") == "yes",
+			DailyAt:        strings.TrimSpace(r.PostForm.Get("call-daily-at")),
+			Weekly:         r.PostForm.Get("call-weekly") == "yes",
+			WeeklyOn:       r.PostForm.Get("call-weekly-on"),
+			WeeklyAt:       strings.TrimSpace(r.PostForm.Get("call-weekly-at")),
+			QuietDays:      r.PostForm.Get("call-quiet-days") == "yes",
 		}
 		if err := passwords.saveAlerts(r.Context(), requested, r.PostForm.Get("password")); err != nil {
 			render(w, r, http.StatusBadRequest, err.Error(), false)
@@ -1039,15 +1053,15 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		saved := passwords.snapshot().Alerts
 		message := "Alert settings saved."
 		if r.PostForm.Get("action") == "test" {
-			if !saved.Ring && !saved.Enabled {
-				render(w, r, http.StatusBadRequest, "Settings saved. Turn on ringing or e-mail before sending a test.", false)
+			if !saved.Ring && !saved.mailReady() {
+				render(w, r, http.StatusBadRequest, "Settings saved. Fill in the e-mail settings or tick Ring my phones before sending a test.", false)
 				return
 			}
 			// Test each chosen channel on its own and report each result.
 			var tested []string
 			status := http.StatusOK
-			if saved.Enabled {
-				if err := sendAlertEmail(r.Context(), saved, "Ringmeow: test e-mail", "This is a test e-mail from Ringmeow.\n\nIf a linked WhatsApp account stays disconnected, Ringmeow sends an alert to this address, and another e-mail when it connects again.\n\nThis message was sent by Ringmeow."); err != nil {
+			if saved.mailReady() {
+				if err := sendAlertEmail(r.Context(), saved, "Ringmeow: test e-mail", "This is a test e-mail from Ringmeow.\n\nThe e-mails you ticked under Alerts in the Ringmeow Dashboard come to this address.\n\nThis message was sent by Ringmeow."); err != nil {
 					status = http.StatusBadGateway
 					tested = append(tested, "The test e-mail could not be sent. "+err.Error())
 				} else {

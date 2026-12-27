@@ -638,27 +638,16 @@
         <button>Save outgoing call settings</button>
       </form>
     </details>
-    <details class="panel settings-view" id="alerts" data-dashboard-view="alerts" data-title="Alerts" data-description="Choose how to hear about a WhatsApp disconnection." {{if .ShowAlerts}}open{{end}}>
-      <summary class="password-summary"><h2>Disconnect alerts</h2></summary>
+    <details class="panel settings-view" id="alerts" data-dashboard-view="alerts" data-title="Alerts" data-description="Choose how to hear about missed calls, your calls and WhatsApp disconnections." {{if .ShowAlerts}}open{{end}}>
+      <summary class="password-summary"><h2>Alerts</h2></summary>
       <form class="add" action="/alerts" method="post">
         <input type="hidden" name="token" value="{{.FormToken}}">
-        <p class="lead">While a linked WhatsApp account is disconnected, its calls cannot ring your phones. The Dashboard always shows a warning; choose one or both alerts as well. Each is sent once per disconnection.</p>
+        <p class="lead">Ringmeow can ring your phones when WhatsApp disconnects and send you e-mails about missed calls and your calls. Tick what you would like.</p>
         <div class="option-card">
-        <label class="inline-choice option-title"><input type="checkbox" name="alert-ring" value="yes" {{if .Alerts.Ring}}checked{{end}}> Ring my phones</label>
-        <p class="detail">Rings that account's SIP phones, showing <strong>WhatsApp offline</strong> as the caller. If you answer, it hangs up. Nothing rings while Do Not Disturb is on, and your phone system may stop sooner, for example if it sends unanswered calls to voicemail.</p>
-        <div class="fields" data-alert-reveal="alert-ring">
-          <label>Ring for
-            <select name="alert-ring-seconds">
-              {{range .AlertRingLengths}}<option value="{{.}}" {{if eq . $.Alerts.RingLength}}selected{{end}}>{{.}} seconds</option>{{end}}
-            </select>
-          </label>
-        </div>
-        </div>
-        <div class="option-card">
-        <label class="inline-choice option-title"><input type="checkbox" name="alerts" value="yes" {{if .Alerts.Enabled}}checked{{end}}> E-mail me</label>
-        <p class="detail">Sends an e-mail when an account disconnects and another when it connects again, using the outgoing mail (SMTP) details from your e-mail provider. Many, such as Gmail and Outlook, need an app password instead of your normal password. The connection is always encrypted.</p>
-        <div class="fields" data-alert-reveal="alerts">
-          <label>Send alerts to<input type="email" name="alert-to" value="{{.Alerts.To}}" maxlength="254" autocomplete="email"></label>
+        <h3 class="option-title">E-mail settings</h3>
+        <p class="detail">Every e-mail from Ringmeow is sent with these: the outgoing mail (SMTP) details from your e-mail provider. Many, such as Gmail and Outlook, need an app password instead of your normal password. The connection is always encrypted.</p>
+        <div class="fields">
+          <label>Send e-mails to<input type="email" name="alert-to" value="{{.Alerts.To}}" maxlength="254" autocomplete="email"></label>
           <label>Send from<input type="email" name="alert-from" value="{{.Alerts.From}}" maxlength="254"></label>
           <label>SMTP server<input name="alert-host" value="{{.Alerts.Host}}" maxlength="253" placeholder="smtp.example.com" autocapitalize="none" spellcheck="false"></label>
           <label>SMTP username<input name="alert-username" value="{{.Alerts.Username}}" maxlength="256" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
@@ -674,12 +663,60 @@
           </div></details>
         </div>
         </div>
-        <div class="fields form-footer">
-          <label>Send an alert after
+        <div class="option-card">
+        <h3 class="option-title">Call history</h3>
+        <p class="detail">E-mails about your calls, from the same list as Call history.</p>
+        <label class="inline-choice option-choice"><input type="checkbox" name="call-missed" value="yes" {{if .Alerts.Missed}}checked{{end}}> E-mail me about each missed call</label>
+        <div class="option-sub" data-alert-reveal="call-missed">
+          <p class="detail">Straight after an incoming call that nobody answered: who called, on which line, when and why it was missed. Blocked callers never send one.</p>
+          <label class="inline-choice"><input type="checkbox" name="call-missed-silenced" value="yes" {{if .Alerts.MissedSilenced}}checked{{end}}> Also calls silenced by Do Not Disturb</label>
+        </div>
+        <label class="inline-choice option-choice"><input type="checkbox" name="call-daily" value="yes" {{if .Alerts.Daily}}checked{{end}}> Daily call list</label>
+        <div class="option-sub" data-alert-reveal="call-daily">
+          <p class="detail">Yesterday's calls, missed calls first, with how long each answered call lasted.</p>
+          <div class="fields"><label>Send it at<input type="time" name="call-daily-at" value="{{.Alerts.DailyAt}}" step="300"></label></div>
+        </div>
+        <label class="inline-choice option-choice"><input type="checkbox" name="call-weekly" value="yes" {{if .Alerts.Weekly}}checked{{end}}> Weekly call list</label>
+        <div class="option-sub" data-alert-reveal="call-weekly">
+          <p class="detail">The calls of the 7 days before, missed calls first.</p>
+          <div class="fields">
+          <label>Send it on
+            <select name="call-weekly-on">
+              {{range .CallListDays}}<option value="{{.}}" {{if eq . $.Alerts.WeeklyOn}}selected{{end}}>{{.}}</option>{{end}}
+            </select>
+          </label>
+          <label>at<input type="time" name="call-weekly-at" value="{{.Alerts.WeeklyAt}}" step="300"></label>
+          </div>
+        </div>
+        <label class="inline-choice option-choice"><input type="checkbox" name="call-quiet-days" value="yes" {{if .Alerts.QuietDays}}checked{{end}}> Send the lists even when there were no calls</label>
+        </div>
+        <div class="option-card">
+        <h3 class="option-title">WhatsApp disconnected</h3>
+        <p class="detail">While a linked WhatsApp account is disconnected, its calls cannot ring your phones. The Dashboard always shows a warning; choose one or both alerts as well. Each is sent once per disconnection.</p>
+        <label class="inline-choice option-choice"><input type="checkbox" name="alert-ring" value="yes" {{if .Alerts.Ring}}checked{{end}}> Ring my phones</label>
+        <div class="option-sub" data-alert-reveal="alert-ring">
+          <p class="detail">Rings that account's SIP phones, showing <strong>WhatsApp offline</strong> as the caller. If you answer, it hangs up. Nothing rings while Do Not Disturb is on, and your phone system may stop sooner, for example if it sends unanswered calls to voicemail.</p>
+          <div class="fields">
+          <label>Ring for
+            <select name="alert-ring-seconds">
+              {{range .AlertRingLengths}}<option value="{{.}}" {{if eq . $.Alerts.RingLength}}selected{{end}}>{{.}} seconds</option>{{end}}
+            </select>
+          </label>
+          </div>
+        </div>
+        <label class="inline-choice option-choice"><input type="checkbox" name="alerts" value="yes" {{if .Alerts.Enabled}}checked{{end}}> E-mail me</label>
+        <div class="option-sub" data-alert-reveal="alerts">
+          <p class="detail">An e-mail when an account disconnects and another when it connects again.</p>
+        </div>
+        <div class="fields">
+          <label>Alert after
             <select name="alert-minutes">
               {{range .AlertDelays}}<option value="{{.}}" {{if eq . $.Alerts.Minutes}}selected{{end}}>{{.}} minutes disconnected</option>{{end}}
             </select>
           </label>
+        </div>
+        </div>
+        <div class="fields form-footer">
           <label>Current admin password<input type="password" name="password" autocomplete="current-password" maxlength="128" required></label>
         </div>
         <div class="form-actions"><button name="action" value="save">Save alerts</button>

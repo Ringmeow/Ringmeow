@@ -686,12 +686,21 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		}()
 	}
 	go webhooks.run(ctx)
-	passwords.onCall = func(entry callLogEntry, saved webhookSettings) {
+	callMails := newCallMailer()
+	go callMails.run(ctx)
+	passwords.onCall = func(entry callLogEntry, saved webhookSettings, alerts alertSettings) {
+		line := callLineTitle(accounts, passwords.snapshot(), entry.Account)
+		callMails.missedCallNotice(alerts, entry, line, time.Local)
 		if !saved.sends(webhookEnded) {
 			return
 		}
-		webhooks.add(newWebhookEvent(entry, callLineTitle(accounts, passwords.snapshot(), entry.Account), time.Local), saved)
+		webhooks.add(newWebhookEvent(entry, line, time.Local), saved)
 	}
+	listTicker := time.NewTicker(time.Minute)
+	defer listTicker.Stop()
+	go sendCallLists(ctx, passwords, func(settings passwordValues, account string) string {
+		return callLineTitle(accounts, settings, account)
+	}, sendAlertEmail, time.Now, listTicker.C)
 	for _, account := range accounts.list() {
 		account.reconnect()
 	}

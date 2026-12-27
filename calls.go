@@ -91,6 +91,7 @@ func (p *adminPasswords) update(ctx context.Context, change func(*passwordValues
 func (p *adminPasswords) noteCall(ctx context.Context, entry callLogEntry) error {
 	entry.At = entry.At.UTC()
 	var saved webhookSettings
+	var alerts alertSettings
 	err := p.update(ctx, func(v *passwordValues) {
 		calls := v.RecentCalls
 		if len(calls) >= maxRecentCalls {
@@ -100,13 +101,14 @@ func (p *adminPasswords) noteCall(ctx context.Context, entry callLogEntry) error
 		// Read under the same lock as the call is recorded, so a webhook
 		// change saved afterwards cannot apply to this call.
 		saved = p.webhookStateLocked()
+		alerts = v.Alerts
 	})
 	// Only calls that are in Call history go to the webhook.
 	if err != nil {
 		return err
 	}
 	if p.onCall != nil {
-		p.onCall(entry, saved)
+		p.onCall(entry, saved, alerts)
 	}
 	return nil
 }

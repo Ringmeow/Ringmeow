@@ -40,6 +40,7 @@ type passwordValues struct {
 	OutgoingRegion        string          `json:",omitempty"`
 	AllowAllCalls         bool            `json:",omitempty"`
 	Alerts                alertSettings   `json:",omitempty"`
+	CallListsSent         callListsSent   `json:",omitempty"`
 	Webhook               webhookSettings `json:",omitempty"`
 	Admin                 [32]byte
 	AdminSalt             [16]byte
@@ -94,9 +95,9 @@ type adminPasswords struct {
 	setupCredential [32]byte
 	setupCodePath   string
 	// onCall, when set, is told about every call added to Call history, with
-	// the webhook addresses saved at that moment, for the call webhook. It
-	// must not wait.
-	onCall func(callLogEntry, webhookSettings)
+	// the webhook addresses and alert settings saved at that moment, for the
+	// call webhook and missed-call e-mails. It must not wait.
+	onCall func(callLogEntry, webhookSettings, alertSettings)
 	// webhookGeneration goes up whenever a saved webhook address is removed;
 	// see webhookSettings.Generation. Guarded by mu.
 	webhookGeneration uint64

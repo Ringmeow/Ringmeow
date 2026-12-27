@@ -1,0 +1,353 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+)
+
+// Call history e-mails (Alerts): one for each missed call, and a daily and a
+// weekly list of calls. They use the e-mail settings in Alerts and are sent
+// in the background: nothing here runs on a call's path or makes it wait.
+
+// callListTime is a time of day for the lists, "HH:MM" in local time.
+var callListTime = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
+
+const defaultCallListTime = "08:00"
+
+// callListDays are the days the weekly list can be sent on, Monday first.
+var callListDays = []string{"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"}
+
+const defaultCallListDay = "Monday"
+
+// callListsSent remembers, for each list, the local date it was last sent on
+// (as 2006-01-02), so a restart never sends the same list twice.
+type callListsSent struct {
+	Daily  string `json:",omitempty"`
+	Weekly string `json:",omitempty"`
+}
+
+func (s alertSettings) dailyAt() string {
+	if s.DailyAt == "" {
+		return defaultCallListTime
+	}
+	return s.DailyAt
+}
+
+func (s alertSettings) weeklyAt() string {
+	if s.WeeklyAt == "" {
+		return defaultCallListTime
+	}
+	return s.WeeklyAt
+}
+
+func (s alertSettings) weeklyOn() string {
+	if s.WeeklyOn == "" {
+		return defaultCallListDay
+	}
+	return s.WeeklyOn
+}
+
+// callMails reports whether any call history e-mail is switched on.
+func (s alertSettings) callMails() bool {
+	return s.Missed || s.Daily || s.Weekly
+}
+
+// missedCall reports whether a call counts as missed: an incoming call that
+// nobody answered and that was not blocked. A call silenced by Do Not
+// Disturb counts only when that box is ticked.
+func (s alertSettings) missedCall(entry callLogEntry) bool {
+	if entry.Outgoing {
+		return false
+	}
+	switch entry.Outcome {
+	case callNotAnswered, callHungUp, callNoPhone, callBusy, callVideo:
+		return true
+	case callSilenced:
+		return s.MissedSilenced
+	}
+	return false
+}
+
+// missedReason says in words why a call was missed.
+func missedReason(outcome string) string {
+	switch outcome {
+	case callHungUp:
+		return "The caller hung up before anyone answered."
+	case callNoPhone:
+		return "No home phone was online to ring."
+	case callBusy:
+		return "The line was busy with another call."
+	case callVideo:
+		return "It was a video call, which Ringmeow cannot take yet."
+	case callSilenced:
+		return "Do Not Disturb silenced it."
+	}
+	return "Nobody answered."
+}
+
+// callWho is the caller as e-mails show it: the name with the number, or
+// the number alone.
+func callWho(entry callLogEntry) string {
+	if entry.Number != "" && entry.Caller != entry.Number {
+		return entry.Caller + " (" + entry.Number + ")"
+	}
+	return entry.Caller
+}
+
+// talkTime is how long an answered call lasted, in words.
+func talkTime(seconds int) string {
+	d := time.Duration(seconds) * time.Second
+	switch {
+	case d >= time.Hour:
+		return fmt.Sprintf("%d h %d min", int(d/time.Hour), int(d%time.Hour/time.Minute))
+	case d >= time.Minute:
+		return fmt.Sprintf("%d min %d s", int(d/time.Minute), int(d%time.Minute/time.Second))
+	}
+	return fmt.Sprintf("%d s", seconds)
+}
+
+func missedCallMail(entry callLogEntry, line string, zone *time.Location) (subject, text string) {
+	at := entry.At.In(zone)
+	subject = "Ringmeow: missed call from " + entry.Caller
+	var b strings.Builder
+	fmt.Fprintf(&b, "Missed call from %s\n\n", callWho(entry))
+	fmt.Fprintf(&b, "When: %s\n", at.Format("Monday 2 January at 15:04"))
+	fmt.Fprintf(&b, "Line: %s\n", line)
+	fmt.Fprintf(&b, "Why: %s\n\n", missedReason(entry.Outcome))
+	b.WriteString("Every call is in Call history in the Ringmeow Dashboard.\n\n")
+	b.WriteString("You get this e-mail because Missed calls is ticked under Alerts in the Ringmeow Dashboard.\n")
+	return subject, b.String()
+}
+
+// callListMail is the daily or weekly list of the calls from `from` up to
+// (not including) `to`. calls is Call history, newest first; lines names
+// each line. full says Call history was full, so calls before its oldest
+// one may be missing.
+func callListMail(s alertSettings, calls []callLogEntry, from, to time.Time, weekly bool, line func(string) string) (subject, text string, any bool) {
+	var listed []callLogEntry
+	for _, call := range calls {
+		if !call.At.Before(from) && call.At.Before(to) {
+			listed = append(listed, call)
+		}
+	}
+	// Oldest first, as a list for a day reads best.
+	slices.Reverse(listed)
+	var missed, answered, outgoing int
+	for _, call := range listed {
+		switch {
+		case call.Outgoing:
+			outgoing++
+		case s.missedCall(call):
+			missed++
+		case call.Outcome == callAnswered:
+			answered++
+		}
+	}
+	last := to.Add(-time.Nanosecond)
+	period := "on " + from.Format("Monday 2 January")
+	if weekly {
+		period = "from " + from.Format("Monday 2 January") + " to " + last.Format("Monday 2 January")
+	}
+	if len(listed) == 0 {
+		subject = "Ringmeow: no calls " + period
+		text = "There were no calls " + period + ".\n\nYou get this e-mail because the " + listName(weekly) + " is ticked under Alerts in the Ringmeow Dashboard.\n"
+		return subject, text, false
+	}
+	plural := func(n int, one string) string {
+		if n == 1 {
+			return "1 " + one
+		}
+		return fmt.Sprintf("%d %ss", n, one)
+	}
+	subject = fmt.Sprintf("Ringmeow: %s %s", plural(len(listed), "call"), period)
+	if missed > 0 {
+		subject += fmt.Sprintf(", %d missed", missed)
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "Calls %s: %d missed, %d answered, %d outgoing", period, missed, answered, outgoing)
+	if other := len(listed) - missed - answered - outgoing; other > 0 {
+		fmt.Fprintf(&b, ", %d other", other)
+	}
+	b.WriteString("\n")
+	stamp := "15:04"
+	if weekly {
+		stamp = "Mon 2 Jan 15:04"
+	}
+	row := func(call callLogEntry, direction bool) string {
+		parts := []string{call.At.In(from.Location()).Format(stamp)}
+		if direction {
+			if call.Outgoing {
+				parts = append(parts, "Outgoing")
+			} else {
+				parts = append(parts, "Incoming")
+			}
+		}
+		outcome := call.Outcome
+		if call.Seconds > 0 {
+			outcome += ", " + talkTime(call.Seconds)
+		}
+		parts = append(parts, callWho(call), line(call.Account), outcome)
+		return "  " + strings.Join(parts, "  ") + "\n"
+	}
+	if missed > 0 {
+		b.WriteString("\nMissed calls\n")
+		for _, call := range listed {
+			if s.missedCall(call) {
+				b.WriteString(row(call, false))
+			}
+		}
+	}
+	b.WriteString("\nAll calls\n")
+	for _, call := range listed {
+		b.WriteString(row(call, true))
+	}
+	if len(calls) >= maxRecentCalls && calls[len(calls)-1].At.After(from) {
+		fmt.Fprintf(&b, "\nCall history keeps the last %d calls, so earlier calls in this period are not listed.\n", maxRecentCalls)
+	}
+	b.WriteString("\nYou get this e-mail because the " + listName(weekly) + " is ticked under Alerts in the Ringmeow Dashboard.\n")
+	return subject, b.String(), true
+}
+
+func listName(weekly bool) string {
+	if weekly {
+		return "weekly call list"
+	}
+	return "daily call list"
+}
+
+// callMail is one e-mail waiting to be sent, with the settings saved when
+// it was made.
+type callMail struct {
+	settings      alertSettings
+	subject, text string
+}
+
+// callMailer sends missed-call e-mails one after another. add never waits:
+// when too many are waiting, the new one is dropped and logged.
+type callMailer struct {
+	queue chan callMail
+	send  func(context.Context, alertSettings, string, string) error
+	// retryWaits are the pauses before each new try of an e-mail that
+	// could not be sent. Tests shorten them.
+	retryWaits []time.Duration
+}
+
+func newCallMailer() *callMailer {
+	return &callMailer{queue: make(chan callMail, 20), send: sendAlertEmail, retryWaits: []time.Duration{time.Minute, 5 * time.Minute}}
+}
+
+func (m *callMailer) add(mail callMail) {
+	select {
+	case m.queue <- mail:
+	default:
+		log.Print("Too many missed-call e-mails are waiting to be sent, so one was not sent.")
+	}
+}
+
+func (m *callMailer) run(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case mail := <-m.queue:
+			err := m.send(ctx, mail.settings, mail.subject, mail.text)
+			for _, wait := range m.retryWaits {
+				if err == nil || ctx.Err() != nil {
+					break
+				}
+				select {
+				case <-ctx.Done():
+				case <-time.After(wait):
+					err = m.send(ctx, mail.settings, mail.subject, mail.text)
+				}
+			}
+			if err != nil && ctx.Err() == nil {
+				log.Print("A missed-call e-mail could not be sent: ", err)
+			}
+		}
+	}
+}
+
+// missedCallNotice queues the missed-call e-mail for a call just added to
+// Call history, if Missed calls is ticked. It never waits.
+func (m *callMailer) missedCallNotice(settings alertSettings, entry callLogEntry, line string, zone *time.Location) {
+	if !settings.Missed || !settings.mailReady() || !settings.missedCall(entry) {
+		return
+	}
+	subject, text := missedCallMail(entry, line, zone)
+	m.add(callMail{settings: settings, subject: subject, text: text})
+}
+
+// callListDue says which list, if any, is due at now: the daily list once a
+// day from its time, the weekly list on its day from its time. from and to
+// are the local midnights the list covers.
+func callListDue(s alertSettings, sent callListsSent, now time.Time) (weekly bool, from, to time.Time, due bool) {
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	date := today.Format(time.DateOnly)
+	reached := func(at string) bool {
+		var hour, minute int
+		if _, err := fmt.Sscanf(at, "%d:%d", &hour, &minute); err != nil {
+			return false
+		}
+		return !now.Before(today.Add(time.Duration(hour)*time.Hour + time.Duration(minute)*time.Minute))
+	}
+	if s.Daily && sent.Daily != date && reached(s.dailyAt()) {
+		return false, today.AddDate(0, 0, -1), today, true
+	}
+	if s.Weekly && sent.Weekly != date && now.Weekday().String() == s.weeklyOn() && reached(s.weeklyAt()) {
+		return true, today.AddDate(0, 0, -7), today, true
+	}
+	return false, time.Time{}, time.Time{}, false
+}
+
+// noteCallListSent records the date a list was sent on.
+func (p *adminPasswords) noteCallListSent(ctx context.Context, weekly bool, date string) error {
+	return p.update(ctx, func(v *passwordValues) {
+		if weekly {
+			v.CallListsSent.Weekly = date
+		} else {
+			v.CallListsSent.Daily = date
+		}
+	})
+}
+
+// sendCallLists checks every minute whether a list is due and sends it. A
+// list that cannot be sent is tried again every 15 minutes the same day.
+func sendCallLists(ctx context.Context, passwords *adminPasswords, line func(passwordValues, string) string, send func(context.Context, alertSettings, string, string) error, now func() time.Time, tick <-chan time.Time) {
+	failed := map[bool]time.Time{}
+	for {
+		for {
+			settings := passwords.snapshot()
+			alerts := settings.Alerts
+			current := now()
+			weekly, from, to, due := callListDue(alerts, settings.CallListsSent, current)
+			if !due || !alerts.mailReady() || current.Sub(failed[weekly]) < 15*time.Minute {
+				break
+			}
+			date := to.Format(time.DateOnly)
+			subject, text, any := callListMail(alerts, settings.RecentCalls, from, to, weekly, func(account string) string { return line(settings, account) })
+			if any || alerts.QuietDays {
+				if err := send(ctx, alerts, subject, text); err != nil {
+					failed[weekly] = current
+					log.Printf("The %s could not be sent: %v", listName(weekly), err)
+					break
+				}
+			}
+			if err := passwords.noteCallListSent(ctx, weekly, date); err != nil {
+				log.Printf("The %s was sent, but could not be noted as sent.", listName(weekly))
+				failed[weekly] = current
+				break
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick:
+		}
+	}
+}
