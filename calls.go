@@ -158,6 +158,7 @@ const backupReminderAge = 90 * 24 * time.Hour
 // an entry get a plain "updated" note with a link to the release notes.
 func whatsNew(version string) string {
 	notes := map[string]string{
+		"1.0.34": "Ringmeow now checks the call details a home phone or PBX sends: it ignores incomplete details while a phone rings and rejects an incomplete call offer or answer, so a phone sending one can no longer disrupt Ringmeow. Nothing else changes.",
 		"1.0.33": "Clearer messages: before any phone is set up, the Dashboard now says so instead of naming this server's own address, and the Software updates page explains in plain words when an update could not be installed. Ringmeow is now also tested on Debian 13, and the setup guide explains what happens when Fail2Ban blocks a device after wrong passwords. Nothing else changes.",
 		"1.0.32": "After an update installs and you sign in again, the Dashboard now opens on its main page, where What's new says what changed, instead of Software updates. If an update did not install, it still opens Software updates, which says why. Nothing else changes.",
 		"1.0.31": "On iPhone, the Dashboard now really stops the page showing between the clock and the top bar when you scroll; 1.0.30's change didn't on a real iPhone. On phones, the Menu button now opens the menu just under the top bar even after you scroll down, instead of off the screen at the top of the page. Nothing else changes.",
@@ -223,7 +224,7 @@ func whatsNewSince(seen, version string) string {
 }
 
 // noteVersions lists the versions with a note, newest first.
-var noteVersions = []string{"1.0.33", "1.0.32", "1.0.31", "1.0.30", "1.0.29", "1.0.28", "1.0.27", "1.0.26", "1.0.25", "1.0.24", "1.0.23", "1.0.22", "1.0.21", "1.0.20", "1.0.19", "1.0.18", "1.0.17", "1.0.16", "1.0.15", "1.0.14", "1.0.13", "1.0.12", "1.0.11", "1.0.10", "1.0.9", "1.0.8", "1.0.7", "1.0.6", "1.0.5", "1.0.4", "1.0.3", "1.0.2", "1.0.1", "1.0.0"}
+var noteVersions = []string{"1.0.34", "1.0.33", "1.0.32", "1.0.31", "1.0.30", "1.0.29", "1.0.28", "1.0.27", "1.0.26", "1.0.25", "1.0.24", "1.0.23", "1.0.22", "1.0.21", "1.0.20", "1.0.19", "1.0.18", "1.0.17", "1.0.16", "1.0.15", "1.0.14", "1.0.13", "1.0.12", "1.0.11", "1.0.10", "1.0.9", "1.0.8", "1.0.7", "1.0.6", "1.0.5", "1.0.4", "1.0.3", "1.0.2", "1.0.1", "1.0.0"}
 
 func compareVersions(a, b string) int {
 	as, bs := strings.Split(a, "."), strings.Split(b, ".")

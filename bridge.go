@@ -309,6 +309,10 @@ func (b *bridge) forward(parent context.Context, call *meowcaller.Call, id strin
 			if setting("SIP_DIAGNOSTICS") == "1" {
 				log.Printf("Call: SIP device SIP response %d", response.StatusCode)
 			}
+			if body, safe := guardSDPResponse(response.StatusCode, response.Body()); !safe {
+				response.SetBody(body)
+				return nil
+			}
 			// Normalize the final SDP before diago initializes RTP from it.
 			// The registered peer remains the only permitted media destination.
 			if response.IsSuccess() {
@@ -521,6 +525,9 @@ func toNarrowband(frame []float32) (pcm [sipSamples * 2]byte) {
 }
 
 func validAnswer(body []byte, peer netip.Addr, secure bool) bool {
+	if !sdpConnectionsComplete(body) {
+		return false
+	}
 	session := make(sdp.SessionDescription)
 	if sdp.Unmarshal(body, &session) != nil {
 		return false

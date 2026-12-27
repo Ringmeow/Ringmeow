@@ -126,6 +126,14 @@ func (p *sipDialogPeers) middleware(next sipgo.RequestHandler) sipgo.RequestHand
 			return
 		}
 		source := addr.Addr().Unmap()
+		// Session descriptions with an incomplete connection line are refused (sdp_guard.go).
+		// Unknown senders still get no reply at all.
+		if !sdpConnectionsComplete(req.Body()) {
+			if req.Method != sip.ACK && p.registrar.permitsPeer(source) {
+				_ = tx.Respond(sip.NewResponseFromRequest(req, 400, "Bad Request", nil))
+			}
+			return
+		}
 		if req.Method == sip.INVITE {
 			if p.registrar.permitsPeer(source) {
 				if p.outgoing != nil {

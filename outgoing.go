@@ -263,7 +263,7 @@ func (p *adminPasswords) outgoingRegistrar(username string, shared *registrar) *
 // normalizeSIPAudioSDP uses the authenticated SIP peer as the UDP media destination
 // when a VPN client advertises a different private IPv4 address.
 func normalizeSIPAudioSDP(body []byte, peer netip.Addr, secure bool) ([]byte, bool) {
-	if len(body) > 8192 {
+	if len(body) > 8192 || !sdpConnectionsComplete(body) {
 		return nil, false
 	}
 	description := make(sdp.SessionDescription)

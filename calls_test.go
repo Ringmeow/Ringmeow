@@ -75,6 +75,9 @@ func TestRecentCallRowsNameAccounts(t *testing.T) {
 }
 
 func TestWhatsNewNote(t *testing.T) {
+	if note := whatsNew("1.0.34-1"); !strings.Contains(note, "rejects an incomplete call offer or answer") || !strings.Contains(note, "Nothing else changes") {
+		t.Fatalf("1.0.34 note = %q", note)
+	}
 	if note := whatsNew("0.1.84-1"); !strings.Contains(note, "short tone") {
 		t.Fatalf("0.1.84 note: %q", note)
 	}

@@ -119,3 +119,24 @@ func FuzzVersionNumbers(f *testing.F) {
 		}
 	})
 }
+
+// Incomplete connection lines are refused; complete ones and other bodies
+// are not.
+func TestSDPGuard(t *testing.T) {
+	for _, body := range []string{"v=0\r\nc=IN\r\n", "v=0\nc=IN IP4\nm=audio 4000 RTP/AVP 0\n", "c="} {
+		if sdpConnectionsComplete([]byte(body)) || validAnswer([]byte(body), fuzzPeer, false) {
+			t.Fatalf("broken connection line accepted: %q", body)
+		}
+		if out, safe := guardSDPResponse(200, []byte(body)); safe || out == nil || len(out) != 0 {
+			t.Fatalf("final answer %q not emptied", body)
+		}
+		if out, safe := guardSDPResponse(183, []byte(body)); safe || out != nil {
+			t.Fatalf("early media %q not dropped", body)
+		}
+	}
+	for _, body := range []string{"", fuzzSDP, "Signal=1\r\nDuration=160\r\n", "v=0\nc=IN IP4 192.168.1.20/127\n"} {
+		if !sdpConnectionsComplete([]byte(body)) {
+			t.Fatalf("safe body refused: %q", body)
+		}
+	}
+}

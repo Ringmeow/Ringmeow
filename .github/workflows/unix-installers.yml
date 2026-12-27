@@ -1071,7 +1071,12 @@ jobs:
           (cd dist && printf '%s  Ringmeow.deb\n' "$(cat Ringmeow.deb.sha256)" | sha256sum -c -)
           tag="v$(dpkg-deb -f dist/Ringmeow.deb Version)"
           cat > release-notes.md <<'NOTES'
-          ### Clearer messages, and tested on Debian 13
+          ### Incomplete call details from a phone are refused
+
+          - **Calls:** Ringmeow now checks the call details (the session description) a home phone, FRITZ!Box or PBX sends. It ignores incomplete details (an incomplete connection line) while a phone rings, which only loses any early ringing audio, and rejects an incomplete call offer or final answer before passing it on. A phone sending one can no longer disrupt Ringmeow, and other calls carry on.
+          - Nothing else changes: no settings, calls or saved data are touched.
+
+          ### Earlier in 1.0.33: clearer messages, and tested on Debian 13
 
           - **Before any phone is set up:** the Dashboard's main page now says "No phone is set up yet. Add one under Phones." instead of naming this server's own address (such as 127.0.0.1). A phone whose line is turned off now says it can't ring and where to turn the line on.
           - **Software updates:** when an update can't be installed, the page now says in plain words where to see which version is running and what to check, instead of pointing to the update service journal. An uploaded update file now says it was received and is being checked. The technical details stay in the system log.
