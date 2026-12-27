@@ -93,7 +93,9 @@ func TestMissedCallMailSaysWhoAndWhy(t *testing.T) {
 func TestCallListMail(t *testing.T) {
 	zone := time.FixedZone("test", 3600)
 	day := time.Date(2026, 12, 26, 0, 0, 0, 0, zone)
-	at := func(h, m int) time.Time { return day.Add(time.Duration(h)*time.Hour + time.Duration(m)*time.Minute).UTC() }
+	at := func(h, m int) time.Time {
+		return day.Add(time.Duration(h)*time.Hour + time.Duration(m)*time.Minute).UTC()
+	}
 	// Newest first, as Call history keeps them; the first and last are outside the day.
 	calls := []callLogEntry{
 		{At: day.AddDate(0, 0, 1).Add(time.Minute).UTC(), Caller: "Tomorrow", Outcome: callAnswered, Account: "a"},
