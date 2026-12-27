@@ -56,7 +56,7 @@ func TestCallNoticeQueuesOnlyTickedEmails(t *testing.T) {
 		if c.name != "no mail settings" {
 			s.To, s.From, s.Host, s.Port, s.Security = mailOK.To, mailOK.From, mailOK.Host, mailOK.Port, mailOK.Security
 		}
-		m.callNotice(s, c.entry, "Home", time.UTC)
+		m.callNotice(s, c.entry, func() string { return "Home" }, time.UTC)
 		select {
 		case mail := <-m.queue:
 			if mail.subject != c.subject {
@@ -318,7 +318,9 @@ func TestCallMailerNeverWaitsAndRetries(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	go m.run(ctx)
-	m.add(callMail{subject: "missed"})
+	ticked := mailOK
+	ticked.Missed = true
+	m.add(callMail{settings: ticked, subject: "missed"})
 	select {
 	case <-sent:
 	case <-time.After(5 * time.Second):

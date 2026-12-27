@@ -73,6 +73,7 @@ type phoneState struct {
 	emailed      bool // the "offline" e-mail was sent
 	gaveUp       bool // it failed alertMailTries times
 	failures     int
+	backFailures int // tries of the "back online" e-mail that failed
 }
 
 // check sends the phone e-mails due now. It returns what it did, for tests.
@@ -102,6 +103,12 @@ func (w *phoneWatch) check(ctx context.Context, settings alertSettings, devices 
 				subject, text := phoneBackMail(device, st.offlineSince, now, zone)
 				if err := w.send(ctx, settings, subject, text); err != nil {
 					log.Print("A phone e-mail could not be sent: ", err)
+					// Kept, so the next checks try again, up to
+					// alertMailTries times in all.
+					st.backFailures++
+					if st.backFailures < alertMailTries {
+						continue
+					}
 				} else {
 					did = append(did, "back "+device.IP)
 				}
@@ -166,12 +173,18 @@ func (p *adminPasswords) noteUpdateMailVersion(ctx context.Context, version stri
 	return p.update(ctx, func(v *passwordValues) { v.UpdateMailVersion = version })
 }
 
+// updateMailSettle is how long Ringmeow runs before the update e-mail.
+// The updater checks the Dashboard answers for up to about 90 seconds after
+// an update and puts the previous version back if not, which stops this
+// one, so no e-mail claims an update that was undone.
+const updateMailSettle = 5 * time.Minute
+
 // sendUpdateMail runs once at start. After an update, and with update
-// e-mails ticked, it sends what's new, trying again after each wait. The
-// version is noted once sent, or straight away when nothing is to be sent,
-// so each update sends one e-mail and ticking the box later sends none
-// for an older update.
-func sendUpdateMail(ctx context.Context, passwords *adminPasswords, version string, send func(context.Context, alertSettings, string, string) error, waits []time.Duration) {
+// e-mails ticked, it waits settle and then sends what's new, trying again
+// after each wait. The version is noted once sent, or straight away when
+// nothing is to be sent, so each update sends one e-mail and ticking the
+// box later sends none for an older update.
+func sendUpdateMail(ctx context.Context, passwords *adminPasswords, version string, send func(context.Context, alertSettings, string, string) error, settle time.Duration, waits []time.Duration) {
 	settings := passwords.snapshot()
 	previous := settings.UpdateMailVersion
 	if previous == version {
@@ -185,17 +198,48 @@ func sendUpdateMail(ctx context.Context, passwords *adminPasswords, version stri
 		return
 	}
 	subject, text := updateMail(previous, version)
+	select {
+	case <-ctx.Done():
+		return
+	case <-time.After(settle):
+	}
 	for try := 0; ; try++ {
+		// Each try uses the settings saved now, and stops if update
+		// e-mails were unticked meanwhile.
+		alerts = passwords.snapshot().Alerts
+		if !alerts.Updates || !alerts.mailReady() {
+			noteUpdateMailSent(ctx, passwords, version, waits)
+			return
+		}
 		err := send(ctx, alerts, subject, text)
 		if err == nil {
-			if err := passwords.noteUpdateMailVersion(ctx, version); err != nil {
-				log.Print("The update e-mail was sent, but could not be noted as sent: ", err)
-			}
+			noteUpdateMailSent(ctx, passwords, version, waits)
 			return
 		}
 		log.Print("The update e-mail could not be sent: ", err)
 		if try >= len(waits) {
 			return // tried again at the next start
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(waits[try]):
+		}
+	}
+}
+
+// noteUpdateMailSent notes version as done with, trying again after each
+// wait if that fails, so an update e-mail that was sent is not sent again
+// at the next start. It never sends anything itself.
+func noteUpdateMailSent(ctx context.Context, passwords *adminPasswords, version string, waits []time.Duration) {
+	for try := 0; ; try++ {
+		err := passwords.noteUpdateMailVersion(ctx, version)
+		if err == nil {
+			return
+		}
+		if try >= len(waits) {
+			log.Print("The update e-mail was sent, but could not be noted as sent: ", err)
+			return
 		}
 		select {
 		case <-ctx.Done():

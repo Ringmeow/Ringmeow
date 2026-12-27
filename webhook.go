@@ -649,6 +649,7 @@ type lineTitles struct {
 	settings func() passwordValues
 	mu       sync.Mutex // one refresh at a time, so an older one never wins
 	titles   atomic.Pointer[map[*pairing]string]
+	byID     atomic.Pointer[map[string]string] // the same names, by SIP identity
 }
 
 func (l *lineTitles) refresh() {
@@ -656,10 +657,25 @@ func (l *lineTitles) refresh() {
 	defer l.mu.Unlock()
 	settings := l.settings()
 	titles := make(map[*pairing]string)
+	byID := make(map[string]string)
 	for i, pair := range l.accounts.list() {
-		titles[pair] = accountTitle(accountStatus{Number: i + 1, FriendlyName: settings.AccountNames[pair.sipIdentity()]})
+		title := accountTitle(accountStatus{Number: i + 1, FriendlyName: settings.AccountNames[pair.sipIdentity()]})
+		titles[pair] = title
+		byID[pair.sipIdentity()] = title
 	}
 	l.titles.Store(&titles)
+	l.byID.Store(&byID)
+}
+
+// forAccount is the name of the line with SIP identity id as last
+// published. It never waits.
+func (l *lineTitles) forAccount(id string) string {
+	if titles := l.byID.Load(); titles != nil {
+		if title, ok := (*titles)[id]; ok {
+			return title
+		}
+	}
+	return "Removed account"
 }
 
 // now is the name of pair's line as last published. It never waits.

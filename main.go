@@ -687,14 +687,17 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 	}
 	go webhooks.run(ctx)
 	callMails := newCallMailer()
+	callMails.current = func() alertSettings { return passwords.snapshot().Alerts }
 	go callMails.run(ctx)
+	// The line's name is read without waiting (lineTitles), and only when
+	// an e-mail or the webhook needs it.
 	passwords.onCall = func(entry callLogEntry, saved webhookSettings, alerts alertSettings) {
-		line := callLineTitle(accounts, passwords.snapshot(), entry.Account)
+		line := func() string { return titles.forAccount(entry.Account) }
 		callMails.callNotice(alerts, entry, line, time.Local)
 		if !saved.sends(webhookEnded) {
 			return
 		}
-		webhooks.add(newWebhookEvent(entry, line, time.Local), saved)
+		webhooks.add(newWebhookEvent(entry, line(), time.Local), saved)
 	}
 	listTicker := time.NewTicker(time.Minute)
 	defer listTicker.Stop()
@@ -702,7 +705,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		return callLineTitle(accounts, settings, account)
 	}, func() string { return ringmeowHealth(accounts, passwords, registry) }, sendAlertEmail, time.Now, listTicker.C)
 	go watchPhones(ctx, passwords, registry)
-	go sendUpdateMail(ctx, passwords, appVersion, sendAlertEmail, []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute, time.Hour})
+	go sendUpdateMail(ctx, passwords, appVersion, sendAlertEmail, updateMailSettle, []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute, time.Hour})
 	for _, account := range accounts.list() {
 		account.reconnect()
 	}

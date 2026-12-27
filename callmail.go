@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -239,14 +240,22 @@ func listName(weekly bool) string {
 // it was made.
 type callMail struct {
 	settings      alertSettings
+	blocked       bool // a blocked-call e-mail, not a missed-call one
 	subject, text string
 }
 
-// callMailer sends missed-call and blocked-call e-mails one after another. add never waits:
-// when too many are waiting, the new one is dropped and logged.
+// callMailer sends missed-call and blocked-call e-mails one after another.
+// add never waits, not even to log: when too many are waiting, the new one
+// is dropped and counted, and the worker logs that.
 type callMailer struct {
-	queue chan callMail
-	send  func(context.Context, alertSettings, string, string) error
+	queue   chan callMail
+	dropped atomic.Uint64
+	send    func(context.Context, alertSettings, string, string) error
+	// current, when set, gives the alert settings saved now. Before each
+	// try the e-mail is sent with them, and only while its box is still
+	// ticked, so unticking it or changing the address stops e-mails
+	// already waiting from going to the old one.
+	current func() alertSettings
 	// retryWaits are the pauses before each new try of an e-mail that
 	// could not be sent. Tests shorten them.
 	retryWaits []time.Duration
@@ -260,8 +269,31 @@ func (m *callMailer) add(mail callMail) {
 	select {
 	case m.queue <- mail:
 	default:
-		log.Print("Too many call e-mails are waiting to be sent, so one was not sent.")
+		m.dropped.Add(1)
 	}
+}
+
+// reportDropped logs how many e-mails were dropped since it last ran.
+func (m *callMailer) reportDropped() {
+	switch n := m.dropped.Swap(0); {
+	case n == 1:
+		log.Print("Too many call e-mails were waiting to be sent, so one was not sent.")
+	case n > 1:
+		log.Printf("Too many call e-mails were waiting to be sent, so %d were not sent.", n)
+	}
+}
+
+// try sends mail once, with the settings saved now. It reports false
+// without sending when its box is no longer ticked.
+func (m *callMailer) try(ctx context.Context, mail callMail) (bool, error) {
+	settings := mail.settings
+	if m.current != nil {
+		settings = m.current()
+	}
+	if !settings.mailReady() || (mail.blocked && !settings.Blocked) || (!mail.blocked && !settings.Missed) {
+		return false, nil
+	}
+	return true, m.send(ctx, settings, mail.subject, mail.text)
 }
 
 func (m *callMailer) run(ctx context.Context) {
@@ -270,41 +302,46 @@ func (m *callMailer) run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case mail := <-m.queue:
-			err := m.send(ctx, mail.settings, mail.subject, mail.text)
+			m.reportDropped()
+			wanted, err := m.try(ctx, mail)
 			for _, wait := range m.retryWaits {
-				if err == nil || ctx.Err() != nil {
+				if !wanted || err == nil || ctx.Err() != nil {
 					break
 				}
 				select {
 				case <-ctx.Done():
 				case <-time.After(wait):
-					err = m.send(ctx, mail.settings, mail.subject, mail.text)
+					wanted, err = m.try(ctx, mail)
 				}
 			}
-			if err != nil && ctx.Err() == nil {
+			if wanted && err != nil && ctx.Err() == nil {
 				log.Print("A call e-mail could not be sent: ", err)
 			}
+			m.reportDropped()
 		}
 	}
 }
 
 // callNotice queues the e-mail for a call just added to Call history: a
 // missed call when Missed calls is ticked, a blocked call when Blocked
-// callers is. It never waits.
-func (m *callMailer) callNotice(settings alertSettings, entry callLogEntry, line string, zone *time.Location) {
+// callers is. It never waits, and line (which must not wait either) is
+// asked only when an e-mail is queued.
+func (m *callMailer) callNotice(settings alertSettings, entry callLogEntry, line func() string, zone *time.Location) {
 	if !settings.mailReady() || entry.Outgoing {
 		return
 	}
 	var subject, text string
+	blocked := false
 	switch {
 	case settings.Missed && settings.missedCall(entry):
-		subject, text = missedCallMail(entry, line, zone)
+		subject, text = missedCallMail(entry, line(), zone)
 	case settings.Blocked && entry.Outcome == callBlocked:
-		subject, text = blockedCallMail(entry, line, zone)
+		subject, text = blockedCallMail(entry, line(), zone)
+		blocked = true
 	default:
 		return
 	}
-	m.add(callMail{settings: settings, subject: subject, text: text})
+	m.add(callMail{settings: settings, blocked: blocked, subject: subject, text: text})
 }
 
 // callListDue says whether the daily (weekly false) or weekly list is due at
@@ -346,8 +383,11 @@ func (p *adminPasswords) noteCallListSent(ctx context.Context, weekly bool, date
 // sendCallLists checks every minute whether a list is due and sends it. The
 // daily and weekly lists are checked separately: a list that cannot be sent
 // is tried again every 15 minutes the same day, without holding up the other.
+// A list that was sent but could not be noted as sent is not sent again:
+// only noting it is tried again.
 func sendCallLists(ctx context.Context, passwords *adminPasswords, line func(passwordValues, string) string, health func() string, send func(context.Context, alertSettings, string, string) error, now func() time.Time, tick <-chan time.Time) {
 	failed := map[bool]time.Time{}
+	sentOn := map[bool]string{} // the date of a list sent but not yet noted
 	for {
 		for _, weekly := range []bool{false, true} {
 			settings := passwords.snapshot()
@@ -358,22 +398,27 @@ func sendCallLists(ctx context.Context, passwords *adminPasswords, line func(pas
 				continue
 			}
 			date := to.Format(time.DateOnly)
-			report := ""
-			if weekly && health != nil {
-				report = health()
-			}
-			subject, text, any := callListMail(alerts, settings.RecentCalls, from, to, weekly, func(account string) string { return line(settings, account) }, report)
-			if any || alerts.QuietDays {
-				if err := send(ctx, alerts, subject, text); err != nil {
-					failed[weekly] = current
-					log.Printf("The %s could not be sent: %v", listName(weekly), err)
-					continue
+			if sentOn[weekly] != date {
+				report := ""
+				if weekly && health != nil {
+					report = health()
 				}
+				subject, text, any := callListMail(alerts, settings.RecentCalls, from, to, weekly, func(account string) string { return line(settings, account) }, report)
+				if any || alerts.QuietDays {
+					if err := send(ctx, alerts, subject, text); err != nil {
+						failed[weekly] = current
+						log.Printf("The %s could not be sent: %v", listName(weekly), err)
+						continue
+					}
+				}
+				sentOn[weekly] = date
 			}
 			if err := passwords.noteCallListSent(ctx, weekly, date); err != nil {
 				log.Printf("The %s was sent, but could not be noted as sent.", listName(weekly))
 				failed[weekly] = current
+				continue
 			}
+			delete(sentOn, weekly)
 		}
 		select {
 		case <-ctx.Done():

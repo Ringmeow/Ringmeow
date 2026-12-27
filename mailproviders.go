@@ -6,36 +6,37 @@ import "strings"
 // service, so the Alerts page can fill them in. Each entry was checked
 // against the provider's own help pages; keep Link on the provider's site.
 type mailProvider struct {
-	ID         string
-	Name       string
-	Host       string
-	Port       int
-	Security   string // "starttls" or "tls"
-	Username   string // set only when every account uses the same username
-	UserHint   string // what to type as the username
-	AccessHint string // what to type as the password
-	Tip        string // anything else worth knowing
-	Link       string // the provider's own page about the password
-	LinkText   string
+	ID          string
+	Name        string
+	Host        string
+	Port        int
+	Security    string // "starttls" or "tls"
+	Username    string // set only when every account uses the same username
+	UserHint    string // what to type as the username
+	AccessHint  string // what to type as the password
+	AppPassword bool   // the password is an app password made for Ringmeow
+	Tip         string // anything else worth knowing
+	Link        string // the provider's own page about the password
+	LinkText    string
 }
 
 // appPasswordNote explains app passwords for providers that need one.
 const appPasswordNote = "An app password is a separate password made just for Ringmeow. Your normal password stays private, and you can delete the app password at any time to stop Ringmeow sending."
 
 var mailProviders = []mailProvider{
-	{ID: "gmail", Name: "Gmail", Host: "smtp.gmail.com", Port: 587, Security: "starttls",
+	{ID: "gmail", AppPassword: true, Name: "Gmail", Host: "smtp.gmail.com", Port: 587, Security: "starttls",
 		UserHint:   "your full Gmail address",
 		AccessHint: "a Google app password, 16 letters long. You can only make one once 2-Step Verification is on in your Google Account. Changing your Google password deletes your app passwords, so make a new one then.",
 		Link:       "https://support.google.com/accounts/answer/185833", LinkText: "Google: sign in with app passwords"},
-	{ID: "icloud", Name: "iCloud Mail", Host: "smtp.mail.me.com", Port: 587, Security: "starttls",
+	{ID: "icloud", AppPassword: true, Name: "iCloud Mail", Host: "smtp.mail.me.com", Port: 587, Security: "starttls",
 		UserHint:   "your full iCloud Mail address, such as name@icloud.com",
 		AccessHint: "an app-specific password from your Apple Account. It needs two-factor authentication. Changing your Apple Account password deletes your app-specific passwords, so make a new one then.",
 		Link:       "https://support.apple.com/en-us/102654", LinkText: "Apple: app-specific passwords"},
-	{ID: "yahoo", Name: "Yahoo Mail", Host: "smtp.mail.yahoo.com", Port: 465, Security: "tls",
+	{ID: "yahoo", AppPassword: true, Name: "Yahoo Mail", Host: "smtp.mail.yahoo.com", Port: 465, Security: "tls",
 		UserHint:   "your full Yahoo address",
 		AccessHint: "a Yahoo app password, made on your Account Security page. It keeps working when you change your Yahoo password, so delete it there when you no longer need it.",
 		Link:       "https://help.yahoo.com/kb/SLN15241.html", LinkText: "Yahoo: app passwords"},
-	{ID: "aol", Name: "AOL Mail", Host: "smtp.aol.com", Port: 465, Security: "tls",
+	{ID: "aol", AppPassword: true, Name: "AOL Mail", Host: "smtp.aol.com", Port: 465, Security: "tls",
 		UserHint:   "your full AOL address",
 		AccessHint: "an AOL app password, made on your Account Security page. It keeps working when you change your AOL password, so delete it there when you no longer need it.",
 		Link:       "https://help.aol.com/articles/create-and-manage-app-password", LinkText: "AOL: app passwords"},
@@ -67,11 +68,6 @@ var mailProviders = []mailProvider{
 		UserHint:   "the username of an SMTP user from Sending, SMTP Users in SMTP2GO (not your SMTP2GO login)",
 		AccessHint: "that SMTP user's password.",
 		Link:       "https://support.smtp2go.com/hc/en-gb/articles/223087627", LinkText: "SMTP2GO: SMTP settings"},
-}
-
-// AppPassword reports whether the provider's password is an app password.
-func (p mailProvider) AppPassword() bool {
-	return strings.Contains(p.AccessHint, "app password") || strings.Contains(p.AccessHint, "app-specific password")
 }
 
 // mailProviderByID finds a listed provider; "other" and "" are not listed.

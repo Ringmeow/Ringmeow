@@ -1,0 +1,255 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// blockSettingsWrites makes every save of the settings fail until the
+// returned function is called.
+func blockSettingsWrites(t *testing.T, p *adminPasswords) func() {
+	t.Helper()
+	if _, err := p.db.ExecContext(t.Context(), `CREATE TRIGGER test_no_write BEFORE UPDATE ON ringmeow_credentials BEGIN SELECT RAISE(ABORT, 'disk away'); END`); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		if _, err := p.db.ExecContext(context.Background(), `DROP TRIGGER test_no_write`); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+func testPasswords(t *testing.T) (*adminPasswords, string) {
+	t.Helper()
+	db, err := openSessionDB(filepath.Join(t.TempDir(), "state.db"), strings.Repeat("a1", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	admin := "admin password for review test"
+	p, err := loadAdminPasswords(t.Context(), db, "", "6001", admin, "shared SIP password for review test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p, admin
+}
+
+func TestCallMailerCountsDroppedMails(t *testing.T) {
+	m := &callMailer{queue: make(chan callMail, 1)}
+	for range 3 {
+		m.add(callMail{subject: "missed"})
+	}
+	if n := m.dropped.Load(); n != 2 {
+		t.Fatalf("dropped %d, want 2", n)
+	}
+	m.reportDropped()
+	if n := m.dropped.Load(); n != 0 {
+		t.Fatal("the count was not reset once logged")
+	}
+}
+
+func TestCallMailerUsesTheSettingsSavedNow(t *testing.T) {
+	var mu sync.Mutex
+	current := mailOK
+	current.Missed = true
+	var sentTo []string
+	m := &callMailer{queue: make(chan callMail, 4),
+		current: func() alertSettings { mu.Lock(); defer mu.Unlock(); return current },
+		send: func(_ context.Context, s alertSettings, _, _ string) error {
+			mu.Lock()
+			defer mu.Unlock()
+			sentTo = append(sentTo, s.To)
+			return nil
+		}}
+	old := current
+	// The address changed after the call: the e-mail goes to the new one.
+	mu.Lock()
+	current.To = "new@example.com"
+	mu.Unlock()
+	if wanted, err := m.try(t.Context(), callMail{settings: old, subject: "missed"}); !wanted || err != nil {
+		t.Fatal(wanted, err)
+	}
+	// Unticked after the call: nothing is sent.
+	mu.Lock()
+	current.Missed = false
+	mu.Unlock()
+	if wanted, _ := m.try(t.Context(), callMail{settings: old, subject: "missed"}); wanted {
+		t.Fatal("an unticked e-mail was still sent")
+	}
+	// A blocked-call e-mail needs Blocked callers ticked.
+	if wanted, _ := m.try(t.Context(), callMail{settings: old, blocked: true, subject: "blocked"}); wanted {
+		t.Fatal("a blocked-call e-mail was sent without its box ticked")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(sentTo) != 1 || sentTo[0] != "new@example.com" {
+		t.Fatalf("sent to %v", sentTo)
+	}
+}
+
+func TestCallListSentButNotNotedIsNotSentAgain(t *testing.T) {
+	p, admin := testPasswords(t)
+	s := mailOK
+	s.Daily, s.DailyAt, s.QuietDays = true, "08:00", true
+	if err := p.saveAlerts(t.Context(), s, admin); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	sent := 0
+	send := func(context.Context, alertSettings, string, string) error {
+		mu.Lock()
+		defer mu.Unlock()
+		sent++
+		return nil
+	}
+	now := time.Date(2026, 12, 27, 8, 0, 0, 0, time.Local)
+	clock := func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+	tick := make(chan time.Time)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	unblock := blockSettingsWrites(t, p)
+	go sendCallLists(ctx, p, func(passwordValues, string) string { return "Home" }, nil, send, clock, tick)
+	step := func(at time.Time) {
+		mu.Lock()
+		now = at
+		mu.Unlock()
+		tick <- at
+		tick <- at
+	}
+	step(now)
+	step(now.Add(16 * time.Minute))
+	if mu.Lock(); sent != 1 {
+		mu.Unlock()
+		t.Fatalf("sent %d times while it could not be noted", sent)
+	}
+	mu.Unlock()
+	if p.snapshot().CallListsSent.Daily != "" {
+		t.Fatal("noted while saving failed")
+	}
+	unblock()
+	step(now.Add(32 * time.Minute))
+	mu.Lock()
+	defer mu.Unlock()
+	if sent != 1 || p.snapshot().CallListsSent.Daily != "2026-12-27" {
+		t.Fatalf("sent %d, noted %q", sent, p.snapshot().CallListsSent.Daily)
+	}
+}
+
+func TestPhoneBackMailIsTriedAgain(t *testing.T) {
+	var sent []string
+	fail := false
+	w := &phoneWatch{zone: time.UTC, send: func(_ context.Context, _ alertSettings, subject, _ string) error {
+		if fail {
+			return errors.New("mail server away")
+		}
+		sent = append(sent, subject)
+		return nil
+	}}
+	s := mailOK
+	s.PhoneOffline = true
+	box := func(state string) []sipDeviceStatus {
+		return []sipDeviceStatus{{IP: "192.168.1.1", Name: "FRITZ!Box", State: state}}
+	}
+	start := time.Date(2026, 12, 27, 20, 0, 0, 0, time.UTC)
+	at := func(minutes int) time.Time { return start.Add(time.Duration(minutes) * time.Minute) }
+	ctx := t.Context()
+	w.check(ctx, s, box("Registered"), at(0))
+	w.check(ctx, s, box("Waiting for registration"), at(1))
+	w.check(ctx, s, box("Waiting for registration"), at(12))
+	fail = true
+	w.check(ctx, s, box("Registered"), at(13))
+	fail = false
+	w.check(ctx, s, box("Registered"), at(14))
+	w.check(ctx, s, box("Registered"), at(15))
+	if len(sent) != 2 || !strings.HasSuffix(sent[1], "is back online") {
+		t.Fatalf("sent %q", sent)
+	}
+	// It gives up after alertMailTries failures.
+	w.check(ctx, s, box("Waiting for registration"), at(20))
+	w.check(ctx, s, box("Waiting for registration"), at(31))
+	fail = true
+	for i := range alertMailTries + 2 {
+		w.check(ctx, s, box("Registered"), at(32+i))
+	}
+	if st := w.state["192.168.1.1"]; st == nil || st.emailed {
+		t.Fatalf("kept trying after alertMailTries: %+v", st)
+	}
+}
+
+func TestUpdateMailNotedAgainWithoutSendingAgain(t *testing.T) {
+	p, admin := testPasswords(t)
+	s := mailOK
+	s.Updates = true
+	if err := p.saveAlerts(t.Context(), s, admin); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.noteUpdateMailVersion(t.Context(), "1.0.34-1"); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	sent := 0
+	unblock := blockSettingsWrites(t, p)
+	send := func(context.Context, alertSettings, string, string) error {
+		mu.Lock()
+		defer mu.Unlock()
+		sent++
+		go func() { time.Sleep(50 * time.Millisecond); unblock() }()
+		return nil
+	}
+	sendUpdateMail(t.Context(), p, "1.0.35-1", send, 0, []time.Duration{20 * time.Millisecond, 50 * time.Millisecond, 100 * time.Millisecond, time.Second})
+	mu.Lock()
+	defer mu.Unlock()
+	if sent != 1 || p.snapshot().UpdateMailVersion != "1.0.35-1" {
+		t.Fatalf("sent %d, noted %q", sent, p.snapshot().UpdateMailVersion)
+	}
+}
+
+func TestUpdateMailStopsWhenUnticked(t *testing.T) {
+	p, admin := testPasswords(t)
+	s := mailOK
+	s.Updates = true
+	if err := p.saveAlerts(t.Context(), s, admin); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.noteUpdateMailVersion(t.Context(), "1.0.34-1"); err != nil {
+		t.Fatal(err)
+	}
+	tries := 0
+	send := func(context.Context, alertSettings, string, string) error {
+		tries++
+		s.Updates = false
+		if err := p.saveAlerts(t.Context(), s, admin); err != nil {
+			t.Error(err)
+		}
+		return errors.New("mail server away")
+	}
+	sendUpdateMail(t.Context(), p, "1.0.35-1", send, 0, []time.Duration{time.Millisecond, time.Millisecond})
+	if tries != 1 || p.snapshot().UpdateMailVersion != "1.0.35-1" {
+		t.Fatalf("tries %d, noted %q", tries, p.snapshot().UpdateMailVersion)
+	}
+}
+
+func TestAppPasswordNoteOnlyForAppPasswordProviders(t *testing.T) {
+	want := map[string]bool{"gmail": true, "icloud": true, "yahoo": true, "aol": true}
+	for _, provider := range mailProviders {
+		if provider.AppPassword != want[provider.ID] {
+			t.Errorf("%s: AppPassword %v", provider.ID, provider.AppPassword)
+		}
+	}
+}
+
+func TestLineTitlesByAccountNeverWait(t *testing.T) {
+	l := &lineTitles{accounts: &whatsappAccounts{}, settings: func() passwordValues { return passwordValues{} }}
+	if got := l.forAccount("nobody"); got != "Removed account" {
+		t.Fatal(got)
+	}
+	l.refresh()
+	if got := l.forAccount("nobody"); got != "Removed account" {
+		t.Fatal(got)
+	}
+}

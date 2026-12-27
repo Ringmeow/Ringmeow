@@ -291,7 +291,7 @@ The lists come from Call history, oldest call first, with missed calls listed se
 ### Phones and updates
 
 - **E-mail me when a phone goes offline**: when a phone that was online has not logged in to Ringmeow for 10 minutes, and again when it is back. Ringmeow sees whatever logs in to it: with a phone system such as a FRITZ!Box or a PBX, this is the box itself, not a handset behind it. The e-mail uses the name you gave the phone on the Phones page.
-- **E-mail me when Ringmeow updates**: after an update is installed, the new version and what's new. One e-mail per update.
+- **E-mail me when Ringmeow updates**: a few minutes after an update is installed and running, the new version and what's new. One e-mail per update.
 
 ### WhatsApp disconnected
 

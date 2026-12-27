@@ -108,12 +108,12 @@ func TestSendUpdateMail(t *testing.T) {
 	}
 	ctx := t.Context()
 	// The first start with update e-mails notes the version and sends nothing.
-	sendUpdateMail(ctx, p, "1.0.33-1", send, nil)
+	sendUpdateMail(ctx, p, "1.0.33-1", send, 0, nil)
 	if len(subjects) != 0 || p.snapshot().UpdateMailVersion != "1.0.33-1" {
 		t.Fatal("first start sent an e-mail or did not note the version")
 	}
 	// Not ticked: the update is noted without an e-mail.
-	sendUpdateMail(ctx, p, "1.0.34-1", send, nil)
+	sendUpdateMail(ctx, p, "1.0.34-1", send, 0, nil)
 	if len(subjects) != 0 || p.snapshot().UpdateMailVersion != "1.0.34-1" {
 		t.Fatal("an update sent an e-mail without the box ticked")
 	}
@@ -124,16 +124,16 @@ func TestSendUpdateMail(t *testing.T) {
 	}
 	// Ticked, but sending fails: not noted, so the next start tries again.
 	failing = true
-	sendUpdateMail(ctx, p, "1.0.35-1", send, []time.Duration{time.Millisecond})
+	sendUpdateMail(ctx, p, "1.0.35-1", send, 0, []time.Duration{time.Millisecond})
 	if p.snapshot().UpdateMailVersion != "1.0.34-1" {
 		t.Fatal("a failed update e-mail was noted as sent")
 	}
 	failing = false
-	sendUpdateMail(ctx, p, "1.0.35-1", send, nil)
+	sendUpdateMail(ctx, p, "1.0.35-1", send, 0, nil)
 	if len(subjects) != 1 || subjects[0] != "Ringmeow: updated to version 1.0.35-1" || !strings.Contains(texts[0], "from version 1.0.34-1 to 1.0.35-1") || !strings.Contains(texts[0], "What's new:") {
 		t.Fatalf("update e-mail: %q %q", subjects, texts)
 	}
-	sendUpdateMail(ctx, p, "1.0.35-1", send, nil)
+	sendUpdateMail(ctx, p, "1.0.35-1", send, 0, nil)
 	if len(subjects) != 1 || p.snapshot().UpdateMailVersion != "1.0.35-1" {
 		t.Fatal("the same update was e-mailed twice")
 	}
@@ -183,7 +183,7 @@ func TestSampleMails(t *testing.T) {
 		if !ok || subject != want[kind] || !strings.HasPrefix(text, testMailNote) {
 			t.Errorf("%s: %v %q\n%s", kind, ok, subject, text)
 		}
-		if kind == "update" && strings.Contains(text, " to "+appVersion+" to ") {
+		if kind == "update" && strings.Contains(text, "from version "+appVersion+" to "+appVersion) {
 			t.Errorf("update test names the same version twice:\n%s", text)
 		}
 		if (kind == "weekly") != strings.Contains(text, "Ringmeow health") {
