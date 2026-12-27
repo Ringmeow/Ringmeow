@@ -670,6 +670,10 @@ html.christmas .dashboard-sidebar { border-right: 2px solid var(--rm-navy); }
 .option-card .option-choice input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--rm-teal-dark); }
 .option-card .option-sub { margin: 2px 0 6px 26px; }
 .option-card .option-sub > .fields { margin-top: 6px; }
+.option-card .provider-tip { margin-top: 12px; padding: 12px 14px; border-radius: 12px; background: #fff; border: 1px solid var(--rm-line, #d8e0ea); color: var(--rm-muted, #4a5a6e); line-height: 1.5; }
+.option-card .provider-tip p { margin: 0 0 6px; }
+.option-card .provider-tip p:last-child { margin-bottom: 0; }
+.option-card .provider-tip strong { color: var(--rm-navy); }
 .option-card textarea { width: 100%; min-height: 96px; margin: 6px 0 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .92rem; }
 .points { margin: 0; padding-left: 20px; max-width: 78ch; color: var(--muted); line-height: 1.55; }
 .points li { margin: 4px 0; }

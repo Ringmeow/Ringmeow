@@ -107,6 +107,9 @@ type dashboardView struct {
 	AlertDelays            []int
 	AlertRingLengths       []int
 	CallListDays           []string
+	MailProviders          []mailProvider
+	MailProvider           string
+	AppPasswordNote        string
 	ShowAlerts             bool
 	WebhookURLs            string
 	WebhookRinging         bool
@@ -478,6 +481,9 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		view.AlertDelays = alertDelays
 		view.AlertRingLengths = alertRingLengths
 		view.CallListDays = callListDays
+		view.MailProviders = mailProviders
+		view.MailProvider = mailProviderFor(view.Alerts)
+		view.AppPasswordNote = appPasswordNote
 		view.ShowAlerts = r.URL.Path == "/alerts"
 		view.WebhookURLs = strings.Join(settings.Webhook.URLs, "\n")
 		view.WebhookRinging = settings.Webhook.sends(webhookRinging)
@@ -1047,6 +1053,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			WeeklyAt:       strings.TrimSpace(r.PostForm.Get("call-weekly-at")),
 			QuietDays:      r.PostForm.Get("call-quiet-days") == "yes",
 		}
+		requested = useMailProvider(requested, r.PostForm.Get("alert-provider"))
 		if err := passwords.saveAlerts(r.Context(), requested, r.PostForm.Get("password")); err != nil {
 			render(w, r, http.StatusBadRequest, err.Error(), false)
 			return

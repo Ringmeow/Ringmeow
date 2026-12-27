@@ -801,6 +801,29 @@ for (const fields of document.querySelectorAll("[data-alert-reveal]")) {
   update();
 }
 
+// Alerts: the e-mail provider list fills in the server details, shows the
+// provider's tips, and shows the typed details only for Other. Without this
+// script the saved provider's tips and the server fields stay as sent.
+const provider = document.querySelector('select[name="alert-provider"]');
+if (provider) {
+  const form = provider.closest("form");
+  const field = name => form.querySelector('[name="' + name + '"]');
+  const update = fill => {
+    const choice = provider.value;
+    for (const tip of form.querySelectorAll("[data-provider-tip]")) tip.hidden = tip.dataset.providerTip !== choice;
+    const manual = form.querySelector("[data-provider-manual]");
+    if (manual) manual.hidden = choice !== "other" && choice !== "";
+    const option = provider.selectedOptions[0];
+    if (!fill || !option || !option.dataset.host) return;
+    field("alert-host").value = option.dataset.host;
+    field("alert-port").value = option.dataset.port;
+    field("alert-security").value = option.dataset.security;
+    if (option.dataset.username) field("alert-username").value = option.dataset.username;
+  };
+  provider.addEventListener("change", () => update(true));
+  update(false);
+}
+
 // Overview headline: what stops calls from reaching the phones. Keep the
 // wording in step with healthItems in dashboard_health.go.
 function showHealth(status) {

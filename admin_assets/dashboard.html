@@ -645,14 +645,35 @@
         <p class="lead">Ringmeow can ring your phones when WhatsApp disconnects and send you e-mails about missed calls and your calls. Tick what you would like.</p>
         <div class="option-card">
         <h3 class="option-title">E-mail settings</h3>
-        <p class="detail">Every e-mail from Ringmeow is sent with these: the outgoing mail (SMTP) details from your e-mail provider. Many, such as Gmail and Outlook, need an app password instead of your normal password. The connection is always encrypted.</p>
+        <p class="detail">Every e-mail from Ringmeow is sent through your own e-mail account, straight from this Ringmeow. Choose your provider and Ringmeow fills in its server details, or choose Other to type them. The connection is always encrypted.</p>
+        <div class="fields">
+          <label>E-mail provider
+            <select name="alert-provider">
+              <option value="" {{if eq .MailProvider ""}}selected{{end}}>Choose your provider</option>
+              {{range .MailProviders}}<option value="{{.ID}}" data-host="{{.Host}}" data-port="{{.Port}}" data-security="{{.Security}}" data-username="{{.Username}}" {{if eq .ID $.MailProvider}}selected{{end}}>{{.Name}}</option>{{end}}
+              <option value="other" {{if eq .MailProvider "other"}}selected{{end}}>Other (type the details)</option>
+            </select>
+          </label>
+        </div>
+        {{range .MailProviders}}<div class="provider-tip" data-provider-tip="{{.ID}}" {{if ne .ID $.MailProvider}}hidden{{end}}>
+          <p><strong>Username:</strong> {{.Login}}</p>
+          <p><strong>Password:</strong> {{.Password}}</p>
+          {{if .AppPassword}}<p>{{$.AppPasswordNote}}</p>{{end}}
+          {{if .Tip}}<p>{{.Tip}}</p>{{end}}
+          <p><a href="{{.Link}}" target="_blank" rel="noopener noreferrer">{{.LinkText}} <span aria-hidden="true">↗</span></a></p>
+        </div>{{end}}
+        <div class="provider-tip" data-provider-tip="other" {{if ne .MailProvider "other"}}hidden{{end}}>
+          <p>Type the outgoing mail (SMTP) details from your provider's help pages. Many providers want an app password: a separate password made just for Ringmeow, which you can delete at any time without changing your normal password.</p>
+          <p>Outlook.com, Hotmail and Live addresses cannot be used: Microsoft no longer lets apps like Ringmeow send with a password. Work Microsoft 365 accounts work only if your administrator allows SMTP sending.</p>
+        </div>
         <div class="fields">
           <label>Send e-mails to<input type="email" name="alert-to" value="{{.Alerts.To}}" maxlength="254" autocomplete="email"></label>
           <label>Send from<input type="email" name="alert-from" value="{{.Alerts.From}}" maxlength="254"></label>
-          <label>SMTP server<input name="alert-host" value="{{.Alerts.Host}}" maxlength="253" placeholder="smtp.example.com" autocapitalize="none" spellcheck="false"></label>
           <label>SMTP username<input name="alert-username" value="{{.Alerts.Username}}" maxlength="256" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
           <label>SMTP password<input type="password" name="alert-password" maxlength="256" autocomplete="new-password"{{if .AlertPasswordSaved}} placeholder="Saved. Leave blank to keep it."{{end}}></label>
-          <details class="advanced"><summary>Advanced mail settings</summary><div class="fields">
+        </div>
+        <div class="fields" data-provider-manual {{if and (ne .MailProvider "other") (ne .MailProvider "")}}hidden{{end}}>
+          <label>SMTP server<input name="alert-host" value="{{.Alerts.Host}}" maxlength="253" placeholder="smtp.example.com" autocapitalize="none" spellcheck="false"></label>
           <label>SMTP port<input name="alert-port" value="{{if .Alerts.Port}}{{.Alerts.Port}}{{else}}587{{end}}" inputmode="numeric" pattern="[0-9]{1,5}" maxlength="5"></label>
           <label>Connection
             <select name="alert-security">
@@ -660,7 +681,6 @@
               <option value="tls" {{if eq .Alerts.Security "tls"}}selected{{end}}>TLS (usually port 465)</option>
             </select>
           </label>
-          </div></details>
         </div>
         </div>
         <div class="option-card">
