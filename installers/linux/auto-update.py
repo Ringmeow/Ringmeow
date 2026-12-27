@@ -416,7 +416,7 @@ def main():
                 return
         except Exception:
             upload = SCHEDULE.parent / "local-update"
-            report("Local upgrade failed. See the Ringmeow update service journal.")
+            report("The update file could not be installed, so Ringmeow kept your current version. Check that you uploaded the file for your version and try again.")
             if upload.is_dir() and not upload.is_symlink():
                 shutil.rmtree(upload)
             raise
@@ -501,7 +501,7 @@ def main():
                 report("Verified online upgrade installed.")
                 finished()
         except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError):
-            report("Update failed. Check the Ringmeow update service journal before retrying.")
+            report("The update could not be installed, so Ringmeow kept your current version. It will try again later. If this keeps happening, check the internet connection.")
             failures += 1
             if failures >= 4:
                 finished()

@@ -107,13 +107,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # The package is built on Debian 12 (above) and tested on 12 and 13.
+        debian: ["12", "13"]
+        arch: [amd64, arm64]
         include:
           - arch: amd64
             runner: ubuntu-24.04
           - arch: arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
-    container: debian:12
+    container: debian:${{ matrix.debian }}
     timeout-minutes: 40
     steps:
       - name: Install test dependencies
@@ -1068,7 +1071,14 @@ jobs:
           (cd dist && printf '%s  Ringmeow.deb\n' "$(cat Ringmeow.deb.sha256)" | sha256sum -c -)
           tag="v$(dpkg-deb -f dist/Ringmeow.deb Version)"
           cat > release-notes.md <<'NOTES'
-          ### After an update, the Dashboard opens on its main page
+          ### Clearer messages, and tested on Debian 13
+
+          - **Before any phone is set up:** the Dashboard's main page now says "No phone is set up yet. Add one under Phones." instead of naming this server's own address (such as 127.0.0.1). A phone whose line is turned off now says it can't ring and where to turn the line on.
+          - **Software updates:** when an update can't be installed, the page now says in plain words that your current version was kept and what to check, instead of pointing to the update service journal. An uploaded update file now says it was received and is being checked. The technical details stay in the system log.
+          - **Debian 13:** the release's install tests now run on Debian 12 and Debian 13, on both Intel/AMD and ARM.
+          - Nothing else changes: no settings, calls or saved data are touched.
+
+          ### Earlier in 1.0.32: after an update, the Dashboard opens on its main page
 
           - **Signing in after an update:** an update restarts Ringmeow, which signs you out. When you sign in again, the Dashboard now opens on its main page, where What's new says what changed, instead of Software updates.
           - If the update did not install (for example a call was in progress, or a check failed and your current version was kept), it still opens Software updates, which says why.

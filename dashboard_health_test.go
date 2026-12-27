@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -123,5 +124,70 @@ func TestStartPhoneTestRingsEachLineOnce(t *testing.T) {
 	}
 	if testCallerName == "" || len(testCallerName) > 20 {
 		t.Fatalf("caller name %q must fit phone displays", testCallerName)
+	}
+}
+
+// A new installation's placeholder phone (this server's own address, with no
+// name) says no phone is set up yet; a real phone on a line that is turned off
+// says it can't ring and where to fix it (John, 1.0.33). dashboard.js shows the
+// same wording when the health list refreshes.
+func TestHealthWordingForPlaceholderAndTurnedOffLine(t *testing.T) {
+	for _, tc := range []struct {
+		device sipDeviceStatus
+		want   string
+	}{
+		{sipDeviceStatus{IP: "127.0.0.1", State: "Disabled"}, "No phone is set up yet. Add one under Phones."},
+		{sipDeviceStatus{IP: "127.0.0.1", State: "Waiting for registration"}, "No phone is set up yet. Add one under Phones."},
+		{sipDeviceStatus{IP: "::1", State: "Disabled"}, "No phone is set up yet. Add one under Phones."},
+		{sipDeviceStatus{IP: "127.0.0.1", State: "Registered"}, ""},
+		{sipDeviceStatus{IP: "127.0.0.1", Name: "Softphone", State: "Disabled"}, "Softphone can't ring: its line is turned off. Turn it on under Phones."},
+		{sipDeviceStatus{IP: "192.168.50.40", State: "Disabled"}, "192.168.50.40 can't ring: its line is turned off. Turn it on under Phones."},
+		{sipDeviceStatus{IP: "192.168.50.20", State: "Waiting for registration"}, "192.168.50.20 is offline. Check the phone's settings."},
+	} {
+		if got, _ := deviceHealth(tc.device); got != tc.want {
+			t.Errorf("%+v: %q, want %q", tc.device, got, tc.want)
+		}
+	}
+	js, err := os.ReadFile("admin_assets/dashboard.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"No phone is set up yet. Add one under Phones."`, `" can't ring: its line is turned off. Turn it on under Phones."`, `/^(127\.|::1$)/.test(device.IP || "")`} {
+		if !strings.Contains(string(js), want) {
+			t.Errorf("dashboard.js is missing %s", want)
+		}
+	}
+	if strings.Contains(string(js), "is on a line that is turned off") {
+		t.Error("dashboard.js still has the old wording")
+	}
+}
+
+// Messages on the Software updates page are for home users: they say what
+// happened and what to check, and leave the journal to the system log
+// (John, 1.0.33).
+func TestUpdateMessagesArePlain(t *testing.T) {
+	updater, err := os.ReadFile("installers/linux/auto-update.py")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dashboard, err := os.ReadFile("dashboard.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(string(updater), "\n") {
+		if strings.Contains(line, "report(") && strings.Contains(strings.ToLower(line), "journal") {
+			t.Errorf("auto-update.py shows the journal to the admin: %s", strings.TrimSpace(line))
+		}
+	}
+	for _, want := range []string{
+		`report("The update could not be installed, so Ringmeow kept your current version. It will try again later. If this keeps happening, check the internet connection.")`,
+		`report("The update file could not be installed, so Ringmeow kept your current version. Check that you uploaded the file for your version and try again.")`,
+	} {
+		if !strings.Contains(string(updater), want) {
+			t.Errorf("auto-update.py is missing %s", want)
+		}
+	}
+	if !strings.Contains(string(dashboard), `"Update file received. Ringmeow checks that it is genuine and newer, then installs it. Reload this page to see the result."`) || strings.Contains(string(dashboard), "Check the update service journal") {
+		t.Error("dashboard.go: the uploaded update file message is not the plain one")
 	}
 }

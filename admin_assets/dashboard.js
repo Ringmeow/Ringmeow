@@ -818,7 +818,8 @@ function showHealth(status) {
     const name = device.Name || device.IP;
     if (device.State === "Registered") continue;
     if (device.State === "No SIP extension assigned") items.push([name + " has no number assigned.", "#pairing"]);
-    else if (device.State === "Disabled") items.push([name + " is on a line that is turned off.", "#sip-setup"]);
+    else if (!device.Name && /^(127\.|::1$)/.test(device.IP || "")) items.push(["No phone is set up yet. Add one under Phones.", "#sip-setup"]);
+    else if (device.State === "Disabled") items.push([name + " can't ring: its line is turned off. Turn it on under Phones.", "#sip-setup"]);
     else items.push([name + " is offline. Check the phone's settings.", "#sip-setup"]);
   }
   const rows = Array.from(list.querySelectorAll("li[data-static]"));

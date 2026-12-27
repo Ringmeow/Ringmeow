@@ -1,6 +1,9 @@
 package main
 
-import "strconv"
+import (
+	"net/netip"
+	"strconv"
+)
 
 // healthItem is one line of the overview's "needs attention" list. Static
 // items come from settings and stay until the page reloads; the others are
@@ -47,7 +50,10 @@ func accountTitle(account accountStatus) string {
 	return "WhatsApp account " + strconv.Itoa(account.Number)
 }
 
-// deviceHealth says what is wrong with one phone, if anything.
+// deviceHealth says what is wrong with one phone, if anything. A new
+// installation lists this server's own address (such as 127.0.0.1) as a
+// placeholder phone until a real one is added, so that says no phone is set
+// up yet instead of naming an address the admin never entered.
 func deviceHealth(device sipDeviceStatus) (text, link string) {
 	name := device.Name
 	if name == "" {
@@ -58,8 +64,12 @@ func deviceHealth(device sipDeviceStatus) (text, link string) {
 		return "", ""
 	case "No SIP extension assigned":
 		return name + " has no number assigned.", "#pairing"
-	case "Disabled":
-		return name + " is on a line that is turned off.", "#sip-setup"
+	}
+	if address, err := netip.ParseAddr(device.IP); device.Name == "" && err == nil && address.IsLoopback() {
+		return "No phone is set up yet. Add one under Phones.", "#sip-setup"
+	}
+	if device.State == "Disabled" {
+		return name + " can't ring: its line is turned off. Turn it on under Phones.", "#sip-setup"
 	}
 	return name + " is offline. Check the phone's settings.", "#sip-setup"
 }
