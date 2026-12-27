@@ -5,7 +5,7 @@
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/18394/badge)](https://www.bestpractices.dev/projects/18394)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Ringmeow/Ringmeow/badge)](https://scorecard.dev/viewer/?uri=github.com/Ringmeow/Ringmeow)
 
-Ringmeow is an open-source, experimental bridge for incoming WhatsApp voice calls. It runs on your own computer and rings a compatible SIP phone, softphone, or PBX when an allowed caller calls your linked WhatsApp account. Ringmeow waits for the SIP phone to answer before answering the WhatsApp call.
+Ringmeow is an open-source, experimental bridge for incoming and outgoing WhatsApp voice calls. It runs on your own computer and rings a compatible SIP phone, softphone, or PBX when an allowed caller calls your linked WhatsApp account. Ringmeow waits for the SIP phone to answer before answering the WhatsApp call.
 
 Use the web Dashboard to link your WhatsApp account, set up your SIP device, and choose which callers can ring through. The project uses an unofficial WhatsApp linked-device integration and is independent of WhatsApp and Meta.
 
@@ -262,7 +262,7 @@ Open **Software updates**, select **Check for updates**, then choose **Install u
 
 ## Outgoing WhatsApp calls
 
-Outgoing voice calls are experimental and enabled on new installations. The shared SIP line starts disabled. Upgrades and restores preserve both preferences. In the Dashboard, open **Outgoing WhatsApp calls**, review the setting, and enter your current admin password. Select a dialling country to use full national numbers, including the area code where needed. For example, **United Kingdom** accepts UK numbers such as `07400123456`, and **United States** accepts 10-digit numbers such as `2025550143`. International numbers starting with `+` or `00` work with any selection. Have the approved SIP device register with its Ringmeow credentials before calling. Configure the SIP phone or PBX to select the Ringmeow line for that call.
+Outgoing voice calls are enabled on new installations. The shared SIP line starts disabled. Upgrades and restores preserve both preferences. In the Dashboard, open **Outgoing WhatsApp calls**, review the setting, and enter your current admin password. Select a dialling country to use full national numbers, including the area code where needed. For example, **United Kingdom** accepts UK numbers such as `07400123456`, and **United States** accepts 10-digit numbers such as `2025550143`. International numbers starting with `+` or `00` work with any selection. Have the approved SIP device register with its Ringmeow credentials before calling. Configure the SIP phone or PBX to select the Ringmeow line for that call.
 
 A shared SIP line can place a call when exactly one linked WhatsApp account uses it. If several linked accounts share the line, configure a dedicated SIP login for the account you want to call from. Ringmeow uses WhatsApp voice calling for this route. Keep your normal phone service for emergency calls.
 
@@ -321,7 +321,7 @@ To restore, choose the backup, enter its passphrase and your current admin passw
 
 ## Testing and technical notes
 
-Live PBX tests confirmed inbound ringing, two-way audio, hangup from either end, and recovery after restarting Ringmeow. A live group voice test also passed with an allowed caller starting the call. Outgoing WhatsApp voice calls are experimental and require further physical-device validation. Video calls are outside the current scope.
+Live PBX tests confirmed inbound ringing, two-way audio, hangup from either end, and recovery after restarting Ringmeow. A live group voice test also passed with an allowed caller starting the call. Outgoing WhatsApp voice calls are supported. Video calls are outside the current scope.
 
 [Installer test workflows](.github/workflows) · [Historical test and dependency notes](https://github.com/Ringmeow/Ringmeow/blob/97add2d71339e47eefe6d9fd18171fd90543a7b5/README.md#upstream-api-and-license-verification)
 

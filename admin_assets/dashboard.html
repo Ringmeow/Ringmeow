@@ -626,7 +626,7 @@
       <form class="add" action="/outgoing" method="post">
         <input type="hidden" name="token" value="{{.FormToken}}">
         <label class="inline-choice"><input type="checkbox" name="outgoing-calls" value="yes" {{if .OutgoingCalls}}checked{{end}}> Enable outgoing calls from SIP</label>
-        <p class="detail">Experimental. Dial from an approved, registered SIP device. Select a country to accept full national numbers, including the area code where needed. International numbers starting with + or 00 also work. Use a dedicated SIP login if several linked accounts share the same line.</p>
+        <p class="detail">Dial from an approved, registered SIP device. Select a country to accept full national numbers, including the area code where needed. International numbers starting with + or 00 also work. Use a dedicated SIP login if several linked accounts share the same line.</p>
         <div class="fields">
           <label>Dialling country
             <select name="outgoing-region">

@@ -178,7 +178,7 @@ Call the linked WhatsApp number from another authorised WhatsApp account. Your S
 
 ## 8. Enable outgoing WhatsApp calls
 
-Outgoing calling is experimental and enabled by default on new installations. Restores and upgrades preserve saved preferences.
+Outgoing calling is enabled by default on new installations. Restores and upgrades preserve saved preferences.
 
 1. Open **Outgoing WhatsApp calls** in the Dashboard.
 2. Review outgoing calling, choose your dialling country, and save using the current admin password.

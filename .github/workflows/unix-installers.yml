@@ -1068,7 +1068,12 @@ jobs:
           (cd dist && printf '%s  Ringmeow.deb\n' "$(cat Ringmeow.deb.sha256)" | sha256sum -c -)
           tag="v$(dpkg-deb -f dist/Ringmeow.deb Version)"
           cat > release-notes.md <<'NOTES'
-          ### Scanning the QR code again keeps a number's own SIP login
+          ### Outgoing WhatsApp calls are no longer experimental
+
+          - **Outgoing WhatsApp calls:** the Dashboard, README and setup guide no longer call outgoing calls experimental.
+          - Nothing else changes: no settings, calls or saved data are touched.
+
+          ### Earlier in 1.0.28: scanning the QR code again keeps a number's own SIP login
 
           - **WhatsApp accounts:** if WhatsApp ends a number's link (for example after the phone has been offline for a long time, or the link was removed on the phone) and you scan the QR code again, a number with its own SIP login now gets it back. Your phone needs no new password. Until then, the login is switched off and no phone can use it.
           - Pair the same number within 30 days. Another number never gets it. Removing the account in the Dashboard deletes it, and so does giving its username or password to another line while the number is not paired here. Unpairing in the Dashboard still deletes it, as before; if WhatsApp cannot confirm the unpairing, the login stays switched off and that number's calls never ring the shared line.
