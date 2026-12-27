@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -158,22 +159,103 @@ func TestCallListDue(t *testing.T) {
 	zone := time.FixedZone("test", 0)
 	monday := time.Date(2026, 12, 28, 0, 0, 0, 0, zone)
 	s := alertSettings{Daily: true, DailyAt: "07:30", Weekly: true, WeeklyOn: "Monday"}
-	if _, _, _, due := callListDue(s, callListsSent{}, monday.Add(7*time.Hour+29*time.Minute)); due {
+	if _, _, due := callListDue(s, callListsSent{}, monday.Add(7*time.Hour+29*time.Minute), false); due {
 		t.Error("due before its time")
 	}
-	weekly, from, to, due := callListDue(s, callListsSent{}, monday.Add(7*time.Hour+30*time.Minute))
-	if !due || weekly || !from.Equal(monday.AddDate(0, 0, -1)) || !to.Equal(monday) {
-		t.Errorf("daily: due %v weekly %v from %v to %v", due, weekly, from, to)
+	from, to, due := callListDue(s, callListsSent{}, monday.Add(7*time.Hour+30*time.Minute), false)
+	if !due || !from.Equal(monday.AddDate(0, 0, -1)) || !to.Equal(monday) {
+		t.Errorf("daily: due %v from %v to %v", due, from, to)
 	}
-	if _, _, _, due := callListDue(s, callListsSent{Daily: "2026-12-28"}, monday.Add(7*time.Hour+30*time.Minute)); due {
-		t.Error("the daily list was due twice in a day (weekly is at 08:00)")
+	if _, _, due := callListDue(s, callListsSent{}, monday.Add(7*time.Hour+30*time.Minute), true); due {
+		t.Error("the weekly list was due before its time (08:00)")
 	}
-	weekly, from, _, due = callListDue(s, callListsSent{Daily: "2026-12-28"}, monday.Add(8*time.Hour))
-	if !due || !weekly || !from.Equal(monday.AddDate(0, 0, -7)) {
-		t.Errorf("weekly: due %v weekly %v from %v", due, weekly, from)
+	if _, _, due := callListDue(s, callListsSent{Daily: "2026-12-28"}, monday.Add(7*time.Hour+30*time.Minute), false); due {
+		t.Error("the daily list was due twice in a day")
 	}
-	if _, _, _, due := callListDue(s, callListsSent{Daily: "2026-12-29"}, monday.AddDate(0, 0, 1).Add(9*time.Hour)); due {
+	from, _, due = callListDue(s, callListsSent{}, monday.Add(8*time.Hour), true)
+	if !due || !from.Equal(monday.AddDate(0, 0, -7)) {
+		t.Errorf("weekly: due %v from %v", due, from)
+	}
+	if _, _, due := callListDue(s, callListsSent{}, monday.AddDate(0, 0, 1).Add(9*time.Hour), true); due {
 		t.Error("the weekly list is due on another day")
+	}
+}
+
+// On the days the clocks change, a list is due at the time on the clock.
+func TestCallListDueWhenClocksChange(t *testing.T) {
+	london, err := time.LoadLocation("Europe/London")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, day := range []time.Time{
+		time.Date(2026, 3, 29, 0, 0, 0, 0, london),  // clocks go forward at 01:00
+		time.Date(2026, 10, 25, 0, 0, 0, 0, london), // clocks go back at 02:00
+	} {
+		for _, at := range []string{"08:00", "23:30", "00:00"} {
+			s := alertSettings{Daily: true, DailyAt: at}
+			var hour, minute int
+			fmt.Sscanf(at, "%d:%d", &hour, &minute)
+			on := time.Date(day.Year(), day.Month(), day.Day(), hour, minute, 0, 0, london)
+			if _, _, due := callListDue(s, callListsSent{}, on.Add(-time.Minute), false); due && at != "00:00" {
+				t.Errorf("%s %s: due a minute early", day.Format(time.DateOnly), at)
+			}
+			from, to, due := callListDue(s, callListsSent{}, on, false)
+			if !due || to.Format(time.DateOnly) != day.Format(time.DateOnly) || from.Format(time.DateOnly) != day.AddDate(0, 0, -1).Format(time.DateOnly) {
+				t.Errorf("%s %s: due %v from %v to %v", day.Format(time.DateOnly), at, due, from, to)
+			}
+		}
+		// 01:30 does not exist when the clocks go forward: it is due once the clock passes it.
+		s := alertSettings{Daily: true, DailyAt: "01:30"}
+		if day.Month() == time.March {
+			if _, _, due := callListDue(s, callListsSent{}, time.Date(2026, 3, 29, 0, 59, 0, 0, london), false); due {
+				t.Error("01:30 due at 00:59")
+			}
+			if _, _, due := callListDue(s, callListsSent{}, time.Date(2026, 3, 29, 2, 0, 0, 0, london), false); !due {
+				t.Error("01:30 not due once the clock jumped to 02:00")
+			}
+		}
+	}
+}
+
+// A daily list that fails does not stop the weekly list due at the same time.
+func TestDailyFailureDoesNotHoldUpWeekly(t *testing.T) {
+	db, err := openSessionDB(filepath.Join(t.TempDir(), "state.db"), strings.Repeat("a1", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	admin := "admin password for call list test"
+	p, err := loadAdminPasswords(t.Context(), db, "", "6001", admin, "shared SIP password for call list test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := mailOK
+	s.Daily, s.DailyAt, s.Weekly, s.WeeklyOn, s.WeeklyAt, s.QuietDays = true, "23:50", true, "Monday", "23:50", true
+	if err := p.saveAlerts(t.Context(), s, admin); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var subjects []string
+	send := func(_ context.Context, _ alertSettings, subject, _ string) error {
+		mu.Lock()
+		defer mu.Unlock()
+		if !strings.Contains(subject, " from ") { // the daily list
+			return errors.New("mail server away")
+		}
+		subjects = append(subjects, subject)
+		return nil
+	}
+	at := time.Date(2026, 12, 28, 23, 50, 0, 0, time.Local)
+	tick := make(chan time.Time)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go sendCallLists(ctx, p, func(passwordValues, string) string { return "Home" }, nil, send, func() time.Time { return at }, tick)
+	tick <- at
+	tick <- at
+	mu.Lock()
+	defer mu.Unlock()
+	if len(subjects) != 1 || p.snapshot().CallListsSent.Weekly != "2026-12-28" || p.snapshot().CallListsSent.Daily != "" {
+		t.Fatalf("weekly not sent while daily failed: %v %+v", subjects, p.snapshot().CallListsSent)
 	}
 }
 

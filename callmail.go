@@ -307,10 +307,13 @@ func (m *callMailer) callNotice(settings alertSettings, entry callLogEntry, line
 	m.add(callMail{settings: settings, subject: subject, text: text})
 }
 
-// callListDue says which list, if any, is due at now: the daily list once a
-// day from its time, the weekly list on its day from its time. from and to
-// are the local midnights the list covers.
-func callListDue(s alertSettings, sent callListsSent, now time.Time) (weekly bool, from, to time.Time, due bool) {
+// callListDue says whether the daily (weekly false) or weekly list is due at
+// now: the daily list once a day from its time, the weekly list on its day
+// from its time. The time is compared with the clock on the wall, so the
+// days the clocks change send at the time shown (or, for a time the clocks
+// skip, as soon as the clock has passed it). from and to are the local
+// midnights the list covers.
+func callListDue(s alertSettings, sent callListsSent, now time.Time, weekly bool) (from, to time.Time, due bool) {
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 	date := today.Format(time.DateOnly)
 	reached := func(at string) bool {
@@ -318,15 +321,15 @@ func callListDue(s alertSettings, sent callListsSent, now time.Time) (weekly boo
 		if _, err := fmt.Sscanf(at, "%d:%d", &hour, &minute); err != nil {
 			return false
 		}
-		return !now.Before(today.Add(time.Duration(hour)*time.Hour + time.Duration(minute)*time.Minute))
+		return now.Hour()*60+now.Minute() >= hour*60+minute
 	}
-	if s.Daily && sent.Daily != date && reached(s.dailyAt()) {
-		return false, today.AddDate(0, 0, -1), today, true
+	if !weekly && s.Daily && sent.Daily != date && reached(s.dailyAt()) {
+		return today.AddDate(0, 0, -1), today, true
 	}
-	if s.Weekly && sent.Weekly != date && now.Weekday().String() == s.weeklyOn() && reached(s.weeklyAt()) {
-		return true, today.AddDate(0, 0, -7), today, true
+	if weekly && s.Weekly && sent.Weekly != date && now.Weekday().String() == s.weeklyOn() && reached(s.weeklyAt()) {
+		return today.AddDate(0, 0, -7), today, true
 	}
-	return false, time.Time{}, time.Time{}, false
+	return time.Time{}, time.Time{}, false
 }
 
 // noteCallListSent records the date a list was sent on.
@@ -340,18 +343,19 @@ func (p *adminPasswords) noteCallListSent(ctx context.Context, weekly bool, date
 	})
 }
 
-// sendCallLists checks every minute whether a list is due and sends it. A
-// list that cannot be sent is tried again every 15 minutes the same day.
+// sendCallLists checks every minute whether a list is due and sends it. The
+// daily and weekly lists are checked separately: a list that cannot be sent
+// is tried again every 15 minutes the same day, without holding up the other.
 func sendCallLists(ctx context.Context, passwords *adminPasswords, line func(passwordValues, string) string, health func() string, send func(context.Context, alertSettings, string, string) error, now func() time.Time, tick <-chan time.Time) {
 	failed := map[bool]time.Time{}
 	for {
-		for {
+		for _, weekly := range []bool{false, true} {
 			settings := passwords.snapshot()
 			alerts := settings.Alerts
 			current := now()
-			weekly, from, to, due := callListDue(alerts, settings.CallListsSent, current)
+			from, to, due := callListDue(alerts, settings.CallListsSent, current, weekly)
 			if !due || !alerts.mailReady() || current.Sub(failed[weekly]) < 15*time.Minute {
-				break
+				continue
 			}
 			date := to.Format(time.DateOnly)
 			report := ""
@@ -363,13 +367,12 @@ func sendCallLists(ctx context.Context, passwords *adminPasswords, line func(pas
 				if err := send(ctx, alerts, subject, text); err != nil {
 					failed[weekly] = current
 					log.Printf("The %s could not be sent: %v", listName(weekly), err)
-					break
+					continue
 				}
 			}
 			if err := passwords.noteCallListSent(ctx, weekly, date); err != nil {
 				log.Printf("The %s was sent, but could not be noted as sent.", listName(weekly))
 				failed[weekly] = current
-				break
 			}
 		}
 		select {
