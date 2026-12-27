@@ -183,7 +183,7 @@ func TestUpdateMessagesArePlain(t *testing.T) {
 	// the messages never say which version was kept; the retry promise is
 	// only sent once a retry is saved. The updater suite
 	// (.github/scripts/test-debian-updater.py) checks when each is sent.
-	for _, want := range []string{"report(LOCAL_FAILED)", "report(ONLINE_FAILED)", "report(ONLINE_FAILED_RETRY)", "Check the version at the bottom of the menu"} {
+	for _, want := range []string{"report(LOCAL_FAILED)", "report(ONLINE_FAILED)", "report(ONLINE_FAILED_RETRY)", "report(MANUAL_SUPERSEDED)", "Check the version at the bottom of the menu"} {
 		if !strings.Contains(string(updater), want) {
 			t.Errorf("auto-update.py is missing %s", want)
 		}

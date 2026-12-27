@@ -387,6 +387,8 @@ LOCAL_FAILED = ("The update file did not finish installing. Check the version at
                 "for your version and try again.")
 ONLINE_FAILED = ("The update did not finish. Check the version at the bottom of the menu to see which "
                  "version is running, then check the internet connection and try again.")
+MANUAL_SUPERSEDED = ("A newer version came out while this update was waiting, so it was not installed. "
+                     "Select Check for updates to get the newer version.")
 ONLINE_FAILED_RETRY = ("The update did not finish. Check the version at the bottom of the menu to see which "
                        "version is running. Ringmeow will try again in a while; if this keeps happening, "
                        "check the internet connection.")
@@ -518,7 +520,12 @@ def main():
             # installation, such as during clean-up, can leave the new one),
             # and promise a retry only once it is saved.
             report(ONLINE_FAILED)
-            if failures >= 4:
+            if manual is not None and not manual_pending.exists():
+                # The request was dropped because a newer release came out
+                # while it waited; nothing will retry it.
+                retry.unlink(missing_ok=True)
+                report(MANUAL_SUPERSEDED)
+            elif failures >= 4:
                 finished()
             else:
                 tmp = retry.with_suffix(".tmp")

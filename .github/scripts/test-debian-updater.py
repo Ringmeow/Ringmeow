@@ -283,7 +283,7 @@ class DebianUpdaterTest(unittest.TestCase):
                     updater.local_update()
                 apply.assert_not_called()
 
-    def online_failure(self, root, *, request=False, pending=None, retry=None, apply_error=None):
+    def online_failure(self, root, *, request=False, pending=None, retry=None, apply_error=None, latest="v2.0.0-1"):
         """Run main() once with an online update that fails, and return the messages it reported."""
         root.chmod(0o700)
         manual = root / "manual-update.json"
@@ -310,7 +310,7 @@ class DebianUpdaterTest(unittest.TestCase):
             patch.object(updater, "update_call_lock", side_effect=lambda: nullcontext(True)), \
             patch.object(updater, "run", return_value="amd64"), \
             patch.object(updater, "installed_package", return_value=("ringmeow", "1.0.0-1")), \
-            patch.object(updater, "download", return_value=json.dumps({"tag_name": "v2.0.0-1"})), \
+            patch.object(updater, "download", return_value=json.dumps({"tag_name": latest})), \
             patch.object(updater.subprocess, "run", return_value=SimpleNamespace(returncode=1)), \
             patch.object(updater, "download_package", return_value=True), \
             patch.object(updater, "find_rollback"), \
@@ -343,6 +343,16 @@ class DebianUpdaterTest(unittest.TestCase):
                                            apply_error=RuntimeError("install failed"))
             self.assertEqual(reported, [updater.ONLINE_FAILED])
             self.assertNotIn("try again in a while", reported[-1])
+            self.assertFalse((root / "retry.json").exists())
+            self.assertFalse((root / "manual-deferred.json").exists())
+
+    def test_superseded_manual_request_asks_to_check_again(self):
+        # A newer release came out while the manual request waited: the
+        # request is dropped, so the page must not promise a retry.
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            reported = self.online_failure(root, request=True, latest="v2.1.0-1")
+            self.assertEqual(reported, [updater.ONLINE_FAILED, updater.MANUAL_SUPERSEDED])
             self.assertFalse((root / "retry.json").exists())
             self.assertFalse((root / "manual-deferred.json").exists())
 
