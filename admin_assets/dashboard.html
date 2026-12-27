@@ -9,6 +9,7 @@
   {{if not (or .PasswordChanged .NextAddress)}}<script src="/dashboard.js" defer></script>{{end}}
 </head>
 <body{{if not (or .PasswordChanged .NextAddress)}} class="dashboard-page"{{end}}>
+  {{if not (or .PasswordChanged .NextAddress)}}<div class="status-fill" aria-hidden="true"></div>{{end}}
   <header class="top"><div class="wrapper bar">
     <a class="brand" href="/" aria-label="Ringmeow home"><img class="brand-image" src="/ringmeow-logo.svg" alt="Ringmeow" width="420" height="112"></a>
     <nav aria-label="Session actions">{{if not (or .PasswordChanged .NextAddress)}}<button type="button" class="menu-toggle logout" aria-expanded="false" aria-controls="dashboard-menu"><span aria-hidden="true">☰</span> Menu</button>{{end}}{{if not .PasswordChanged}}<form action="/logout" method="post"><input type="hidden" name="token" value="{{.FormToken}}"><button class="logout">Log out</button></form>{{end}}</nav>

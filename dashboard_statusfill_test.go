@@ -1,0 +1,39 @@
+package main
+
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+// Safari on iPhone (iOS 26 and later) colours the clock area only from a
+// fixed element at the very top of the window that can be clicked and has a
+// solid background. A pseudo-element of the body doesn't count, so the
+// Dashboard needs a real element there, above the top bar but never over it.
+func TestDashboardHasRealTopStripForIPhone(t *testing.T) {
+	html, err := os.ReadFile("admin_assets/dashboard.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := `class="dashboard-page"{{end}}>` + "\n" + `  {{if not (or .PasswordChanged .NextAddress)}}<div class="status-fill" aria-hidden="true"></div>{{end}}` + "\n" + `  <header class="top">`
+	if !strings.Contains(string(html), body) {
+		t.Fatal("the status-fill strip must be the first thing in a Dashboard page's body, before the top bar")
+	}
+	css, err := os.ReadFile("admin_assets/dashboard.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		".dashboard-page > .top { position: sticky; top: 12px;",
+		".dashboard-page > .status-fill { position: fixed; z-index: 11; top: 0; left: 0; right: 0; height: 12px; background-color: #fff8e6;",
+		".dashboard-page > .top { top: 8px;",
+		".dashboard-page > .status-fill { height: 8px; }",
+	} {
+		if !strings.Contains(string(css), want) {
+			t.Errorf("dashboard.css is missing %q (the strip must cover exactly the gap above the top bar)", want)
+		}
+	}
+	if strings.Contains(string(css), "pointer-events: none; } /* status-fill */") || strings.Contains(string(css), "top: -120px") {
+		t.Error("the strip must take clicks (Safari ignores elements that don't) and 1.0.30's stretched strip must stay undone")
+	}
+}
