@@ -1633,7 +1633,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 // Dashboard.
 //
 // After an update signed the admin out, the name is "updated-from-" and the
-// version the update started from, dots as hyphens (updated-from-1-0-31). If
+// version the update started from, dots as hyphens (updated-from-1-0-31-1). If
 // a different version is running now, the update installed, so signing in
 // leads to the overview, where "What's new" says what changed; if not, it
 // leads to Software updates, which says why.
@@ -1647,7 +1647,9 @@ func signInDestination(view string) string {
 		}
 	}
 	if from, ok := strings.CutPrefix(view, "updated-from-"); ok {
-		if strings.ReplaceAll(from, "-", ".") != appVersion {
+		// Compare in the page's form: appVersion can carry the package
+		// revision (1.0.32-1), so hyphens cannot be turned back into dots.
+		if from != strings.ReplaceAll(appVersion, ".", "-") {
 			return "/"
 		}
 		return "/#updates"

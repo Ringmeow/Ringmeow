@@ -12,19 +12,34 @@ import (
 func TestSignInAfterUpdateLeadsToWhatsNewOrUpdates(t *testing.T) {
 	saved := appVersion
 	t.Cleanup(func() { appVersion = saved })
-	appVersion = "1.0.32"
-	for view, want := range map[string]string{
-		"updated-from-1-0-31": "/",         // the update installed
-		"updated-from-1-0-32": "/#updates", // still the same version: show why
-		"updated-from-":       "/",         // no version: a different one is running
-		"updates":             "/#updates", // an older page, or signed out on that section
-		"call-history":        "/#call-history",
-		"":                    "/",
-		"Updated-from-1-0-31": "/",
-		"updated-from-1.0.31": "/", // dots are never accepted in a section name
+	// Installed packages carry the package revision (1.0.32-1); a build
+	// without it has the bare version. Both must work (Codex).
+	for _, tc := range []struct{ running, view, want string }{
+		{"1.0.32-1", "updated-from-1-0-31-1", "/"},         // the update installed
+		{"1.0.32-1", "updated-from-1-0-32-1", "/#updates"}, // same version: show why
+		{"1.0.32-2", "updated-from-1-0-32-1", "/"},         // a new package revision installed
+		{"1.0.32", "updated-from-1-0-31", "/"},
+		{"1.0.32", "updated-from-1-0-32", "/#updates"},
+		{"1.0.32-1", "updated-from-1-0-32", "/"},
+		{"1.0.32-1", "updated-from-", "/"},
+		{"1.0.32-1", "updates", "/#updates"},
+		{"1.0.32-1", "call-history", "/#call-history"},
+		{"1.0.32-1", "", "/"},
+		{"1.0.32-1", "Updated-from-1-0-32-1", "/"},
+		{"1.0.32-1", "updated-from-1.0.32-1", "/"}, // dots are never accepted in a section name
 	} {
-		if got := signInDestination(view); got != want {
-			t.Errorf("signInDestination(%q) = %q, want %q", view, got, want)
+		appVersion = tc.running
+		if got := signInDestination(tc.view); got != tc.want {
+			t.Errorf("running %s: signInDestination(%q) = %q, want %q", tc.running, tc.view, got, tc.want)
+		}
+	}
+	// The page's own encoding, as dashboard.js does it, leads back to
+	// Software updates while the same version is running.
+	for _, version := range []string{"1.0.32-1", "1.0.32", "1.0.100-12"} {
+		appVersion = version
+		page := "updated-from-" + strings.ReplaceAll(version, ".", "-")
+		if got := signInDestination(page); got != "/#updates" {
+			t.Errorf("running %s, page sent %q: got %q, want /#updates", version, page, got)
 		}
 	}
 	js, err := os.ReadFile("admin_assets/dashboard.js")
