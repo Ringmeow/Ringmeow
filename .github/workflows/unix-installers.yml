@@ -1076,7 +1076,7 @@ jobs:
           - **Before any phone is set up:** the Dashboard's main page now says "No phone is set up yet. Add one under Phones." instead of naming this server's own address (such as 127.0.0.1). A phone whose line is turned off now says it can't ring and where to turn the line on.
           - **Software updates:** when an update can't be installed, the page now says in plain words where to see which version is running and what to check, instead of pointing to the update service journal. An uploaded update file now says it was received and is being checked. The technical details stay in the system log.
           - **Debian 13:** the release's install tests now run on Debian 12 and Debian 13, on both Intel/AMD and ARM.
-          - **Locked out after wrong passwords:** the setup guide and README now explain what Fail2Ban login protection does: it blocks only the device that typed the wrong password five times, for 15 minutes, while Ringmeow and your calls keep working, and how to lift a block early.
+          - **Locked out after wrong passwords:** the setup guide and README now explain what Fail2Ban login protection does: it blocks the address that typed the wrong password five times (normally one device on a home network, but every device sharing that address, for example over a VPN) for 15 minutes, while Ringmeow and your calls keep working, and how to lift a block early.
           - Nothing else changes: no settings, calls or saved data are touched.
 
           ### Earlier in 1.0.32: after an update, the Dashboard opens on its main page
