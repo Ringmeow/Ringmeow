@@ -1068,7 +1068,13 @@ jobs:
           (cd dist && printf '%s  Ringmeow.deb\n' "$(cat Ringmeow.deb.sha256)" | sha256sum -c -)
           tag="v$(dpkg-deb -f dist/Ringmeow.deb Version)"
           cat > release-notes.md <<'NOTES'
-          ### On phones: the clock area is fixed on iPhone, and the Menu button works after scrolling
+          ### After an update, the Dashboard opens on its main page
+
+          - **Signing in after an update:** an update restarts Ringmeow, which signs you out. When you sign in again, the Dashboard now opens on its main page, where What's new says what changed, instead of Software updates.
+          - If the update did not install (for example a call was in progress, or a check failed and your current version was kept), it still opens Software updates, which says why.
+          - Nothing else changes: no settings, calls or saved data are touched.
+
+          ### Earlier in 1.0.31: on phones, the clock area is fixed on iPhone, and the Menu button works after scrolling
 
           - **Dashboard on iPhone:** when you scroll, the cards no longer show through between the clock and the top bar. A thin cream strip now sits at the very top of the screen, above the gap over the top bar, which Safari on iPhone uses to colour the clock area. 1.0.30's change didn't do this on a real iPhone, so it is undone.
           - **Menu on phones:** after scrolling down, the Menu button now opens the menu just under the top bar. Before, it opened at the top of the page, off the screen, so the button seemed to do nothing. A long menu scrolls on its own, and the page stays where you were.

@@ -275,8 +275,8 @@ func TestUpdateProgressNeverKeepsTheSessionByItself(t *testing.T) {
 		t.Fatal("dashboard.js: the update progress page must not tell Ringmeow the admin is here by itself")
 	case strings.Contains(signedOut, "finish(") || strings.Contains(signedOut, "has restarted"):
 		t.Fatal("dashboard.js: a signed-out answer must not claim Ringmeow restarted or the update finished")
-	case !strings.Contains(signedOut, `"/login?signedout=update&view=updates"`):
-		t.Fatal("dashboard.js: a signed-out answer must send the admin to sign in and see Software updates")
+	case !strings.Contains(signedOut, `window.location.replace(afterUpdateSignIn())`):
+		t.Fatal("dashboard.js: a signed-out answer must send the admin to the update sign-in")
 	}
 	// Every other request that finds the admin signed out (such as the
 	// activity signal) takes the same way while an update is watched: the
@@ -284,7 +284,7 @@ func TestUpdateProgressNeverKeepsTheSessionByItself(t *testing.T) {
 	// cannot replace it (CodeRabbit, PR #18).
 	general := string(js)[strings.Index(string(js), "function signedOut() {"):]
 	general = general[:strings.Index(general, "\n}\n")]
-	update := regexp.MustCompile(`(?s)^function signedOut\(\) \{\s*(?://[^\n]*\s*)*if \(document\.getElementById\("update-progress"\)\) \{\s*window\.location\.replace\("/login\?signedout=update&view=updates"\);\s*return;\s*\}`)
+	update := regexp.MustCompile(`(?s)^function signedOut\(\) \{\s*(?://[^\n]*\s*)*if \(document\.getElementById\("update-progress"\)\) \{\s*window\.location\.replace\(afterUpdateSignIn\(\)\);\s*return;\s*\}`)
 	if !update.MatchString(general) {
 		t.Fatal("dashboard.js: signedOut must first send the admin to the update sign-in, and return, while an update is watched")
 	}

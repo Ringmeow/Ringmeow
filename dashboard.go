@@ -1633,6 +1633,12 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 // admin was on (a name like "call-history", from the address after #), or
 // the overview. Only such names are accepted, so it always stays on the
 // Dashboard.
+//
+// After an update signed the admin out, the name is "updated-from-" and the
+// version the update started from, dots as hyphens (updated-from-1-0-31). If
+// a different version is running now, the update installed, so signing in
+// leads to the overview, where "What's new" says what changed; if not, it
+// leads to Software updates, which says why.
 func signInDestination(view string) string {
 	if len(view) == 0 || len(view) > 40 || view[0] < 'a' || view[0] > 'z' {
 		return "/"
@@ -1641,6 +1647,12 @@ func signInDestination(view string) string {
 		if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-' {
 			return "/"
 		}
+	}
+	if from, ok := strings.CutPrefix(view, "updated-from-"); ok {
+		if strings.ReplaceAll(from, "-", ".") != appVersion {
+			return "/"
+		}
+		return "/#updates"
 	}
 	return "/#" + view
 }

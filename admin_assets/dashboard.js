@@ -63,6 +63,17 @@ if (sipAccessForm) {
   showSIPAccess();
 }
 
+// afterUpdateSignIn is the sign-in page to go to when an update signed the
+// admin out. The section to come back to, "updated-from-" and the version the
+// update started from (dots as hyphens, such as updated-from-1-0-31), lets
+// Ringmeow choose after signing in: the main Dashboard if the new version is
+// running (its "What's new" card is there), or Software updates if it is not
+// (the reason is shown there).
+function afterUpdateSignIn() {
+  const from = (document.getElementById("update-progress")?.dataset.version || "").replace(/\./g, "-");
+  return "/login?signedout=update&view=" + (/^[0-9][0-9-]{0,24}$/.test(from) ? "updated-from-" + from : "updates");
+}
+
 // signedOut goes to the sign-in page, which brings the admin back to the
 // section they were on: the one named after # in the address, or else the
 // one on screen (after saving, the address is the section's page, such as
@@ -71,7 +82,7 @@ function signedOut() {
   // While an update is being watched, signing in again should show how it
   // went, whichever request noticed (CodeRabbit, PR #18).
   if (document.getElementById("update-progress")) {
-    window.location.replace("/login?signedout=update&view=updates");
+    window.location.replace(afterUpdateSignIn());
     return;
   }
   const valid = name => /^[a-z][a-z0-9-]{0,39}$/.test(name || "");
@@ -417,7 +428,7 @@ function watchUpdate(panel) {
         // tell which, so stop here without saying it restarted or finished.
         text.textContent = "Sign in again to see how the update went.";
         detail.textContent = "Ringmeow may have restarted to install it, or signed you out after 30 minutes without use. The update carries on either way.";
-        window.setTimeout(() => window.location.replace("/login?signedout=update&view=updates"), 2500);
+        window.setTimeout(() => window.location.replace(afterUpdateSignIn()), 2500);
         return;
       }
       if (!response.ok) throw new Error("Status unavailable");
