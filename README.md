@@ -208,6 +208,7 @@ Ringmeow is licensed under [GNU GPL version 3](LICENSE). Its dependencies retain
 - Back up and restore settings, credentials, and linked sessions with a passphrase-encrypted backup.
 - See your recent WhatsApp calls on the Dashboard and what happened to each one: answered, not answered, blocked, silenced by Do Not Disturb, or no phone online.
 - See a Dashboard warning when a linked WhatsApp account stays disconnected, and optionally ring your SIP phones or receive an encrypted e-mail alert.
+- Get e-mails about missed and blocked calls, a daily or weekly call list, phones that go offline and installed updates.
 - Send each call to your home automation, such as Home Assistant, with a webhook, and read Ringmeow's latest messages on the Dashboard's Log page.
 - Install verified updates automatically or from the Dashboard, view system information, and restart or shut down the machine from the Dashboard on Debian installations.
 
@@ -266,16 +267,42 @@ Outgoing voice calls are enabled on new installations. The shared SIP line start
 
 A shared SIP line can place a call when exactly one linked WhatsApp account uses it. If several linked accounts share the line, configure a dedicated SIP login for the account you want to call from. Ringmeow uses WhatsApp voice calling for this route. Keep your normal phone service for emergency calls.
 
-## Disconnect alerts
+## Alerts
+
+**Alerts** has four parts: **E-mail settings**, **Call history**, **Phones and updates** and **WhatsApp disconnected**. Every e-mail is off until you tick it, and each option has a **Send a test** button. Save with your current admin password; a test button saves first.
+
+### E-mail settings
+
+Every e-mail is sent through your own e-mail account, straight from your Ringmeow; nothing passes through anyone else. Choose your **E-mail provider** (Gmail, iCloud Mail, Yahoo Mail, AOL Mail, BT Email, Brevo, SendGrid, Mailgun in the US or EU region, or SMTP2GO) and Ringmeow fills in the server, port and connection type. It also says what to use as username and password, and links to the provider's own help page. Choose **Other** to type the outgoing mail (SMTP) details yourself: **TLS** (usually port 465) or **STARTTLS** (usually port 587).
+
+Many providers want an **app password**: a separate password made just for Ringmeow, so your normal password stays private. You can delete it at any time to stop Ringmeow sending. Outlook.com, Hotmail and Live addresses cannot be used, because Microsoft no longer lets apps send with a password; work Microsoft 365 accounts work only if the administrator allows SMTP sending.
+
+The connection is always encrypted and the mail server's certificate is checked; Ringmeow never sends mail unencrypted. The SMTP password is stored in the encrypted settings database, included in encrypted backups, and never shown in the Dashboard.
+
+### Call history e-mails
+
+- **E-mail me about each missed call**: straight after an incoming call nobody answered, saying who called, on which line, when and why (not answered, the caller hung up, no phone online, line busy or a video call). Tick **Also calls silenced by Do Not Disturb** to include those. If the mail server is unavailable, Ringmeow tries again after 1 and 5 minutes.
+- **E-mail me when a blocked caller tries to call**: who tried, on which line and when.
+- **Daily call list**: yesterday's calls at the time you choose (08:00 by default).
+- **Weekly call list**: the 7 days before, on the day and at the time you choose (Monday 08:00 by default). It ends with a **Ringmeow health** check: each phone and WhatsApp account, online or not, and the free storage, with a warning when less than a tenth is free.
+
+The lists come from Call history, oldest call first, with missed calls listed separately at the top and how long each answered call lasted. Without **Send the lists even when there were no calls**, a day or week without calls sends nothing. A list is sent once, even if Ringmeow restarts; if it cannot be sent, Ringmeow tries again every 15 minutes. Call history keeps the last 200 calls, and a list says so if earlier calls may be missing. E-mails are sent in the background and never hold up a call.
+
+### Phones and updates
+
+- **E-mail me when a phone goes offline**: when a phone that was online has not logged in to Ringmeow for 10 minutes, and again when it is back. Ringmeow sees whatever logs in to it: with a phone system such as a FRITZ!Box or a PBX, this is the box itself, not a handset behind it. The e-mail uses the name you gave the phone on the Phones page.
+- **E-mail me when Ringmeow updates**: after an update is installed, the new version and what's new. One e-mail per update.
+
+### WhatsApp disconnected
 
 While a linked WhatsApp account is disconnected, its WhatsApp calls cannot ring your phones. After two minutes, the Dashboard shows a red warning that names the account and says whether Ringmeow is reconnecting or the link was removed on the phone. A removed link stays in the warning until you pair that number again or remove that account. This also happens when WhatsApp ends the link itself, for example after the phone has been offline for a long time. If the number had its own SIP login, Ringmeow switches it off and keeps it: pair the same number again within 30 days and the login comes back, so the phone needs no new password. Removing the account deletes the login, and so does giving its username or password to another line before the number is paired again. A number on the shared line works again as soon as it is paired.
 
 Under **Alerts**, you can also choose **Ring my phones**, **E-mail me**, or both. Both are off by default. Choose how long an account must stay disconnected before an alert is sent: 5, 10 (the default), 30 or 60 minutes. Each alert is sent once per disconnection.
 
 - **Ring my phones** rings the SIP phones for that account, showing **WhatsApp offline** as the caller. Choose **Ring for** 15, 30 (the default), 45 or 60 seconds; your phone system may stop sooner, for example if it sends unanswered calls to voicemail. If someone answers, Ringmeow hangs up after two seconds; no audio is sent. Phones are not rung while Do Not Disturb applies.
-- **E-mail me** sends an e-mail when an account disconnects and another when it connects again. Enter the outgoing mail (SMTP) details from your e-mail provider. Choose **TLS** (usually port 465) or **STARTTLS** (usually port 587). Many providers, such as Gmail and Outlook, need an app password instead of your normal password. The connection is always encrypted and the mail server's certificate is checked; Ringmeow never sends mail unencrypted. If the mail server is unavailable, Ringmeow tries again every minute, up to five attempts in all.
+- **E-mail me** sends an e-mail when an account disconnects and another when it connects again, using the e-mail settings above. If the mail server is unavailable, Ringmeow tries again every minute, up to five attempts in all.
 
-Save with your current admin password. **Save and test** sends a test e-mail and rings the first linked account whose SIP phone is registered, and reports each result separately. The SMTP password is stored in the encrypted settings database, included in encrypted backups, and never shown in the Dashboard.
+**Save and test** sends a test e-mail and rings the first linked account whose SIP phone is registered, and reports each result separately.
 
 ## Webhook for calls
 
@@ -313,7 +340,7 @@ On Debian installations, **System** shows the host name, operating system, archi
 
 ## Dashboard backup and restore
 
-Open **Backup and restore** in the Dashboard over either HTTP or HTTPS. The backup file is encrypted in both modes. Use HTTPS over the network to encrypt the admin password and backup passphrase in transit. Download an encrypted backup using a separate passphrase of at least 16 characters. This includes linked WhatsApp sessions, admin and SIP credentials, MFA, global and per-account caller lists, call policies, the recent calls list, disconnect alert settings (including the SMTP password), HTTP access preference, and ports. The download is limited to 64 MiB. Host-specific installation settings, firewall rules, and TLS certificate files are maintained separately.
+Open **Backup and restore** in the Dashboard over either HTTP or HTTPS. The backup file is encrypted in both modes. Use HTTPS over the network to encrypt the admin password and backup passphrase in transit. Download an encrypted backup using a separate passphrase of at least 16 characters. This includes linked WhatsApp sessions, admin and SIP credentials, MFA, global and per-account caller lists, call policies, the recent calls list, alert settings (including the SMTP password), HTTP access preference, and ports. The download is limited to 64 MiB. Host-specific installation settings, firewall rules, and TLS certificate files are maintained separately.
 
 The overview reminds you to download a backup if you have never downloaded one from the Dashboard or the last one is more than 90 days old. **Backup and restore** shows the date of the last download.
 

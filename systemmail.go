@@ -256,8 +256,16 @@ func ringmeowHealth(accounts *whatsappAccounts, passwords *adminPasswords, regis
 	for _, sample := range linkSamples(accounts, passwords, time.Now()) {
 		linked = append(linked, healthAccount{Label: sample.label, WhatsApp: sample.status.WhatsApp})
 	}
+	var phones []sipDeviceStatus
+	for _, device := range passwords.sipDeviceStatuses(registry) {
+		// Before any phone is set up the list holds this server's own address.
+		if device.Name == "" && (strings.HasPrefix(device.IP, "127.") || device.IP == "::1") {
+			continue
+		}
+		phones = append(phones, device)
+	}
 	free, total := storageSpace()
-	return healthReport(appVersion, passwords.sipDeviceStatuses(registry), linked, free, total)
+	return healthReport(appVersion, phones, linked, free, total)
 }
 
 // storageSpace reports the free and total space where Ringmeow keeps its data.
@@ -301,6 +309,7 @@ func sampleMail(kind string, settings passwordValues, now time.Time, zone *time.
 		subject, text = phoneOfflineMail(device, now.Add(-phoneOfflineDelay), zone)
 	case "update":
 		subject, text = updateMail(appVersion, appVersion)
+		text = strings.Replace(text, "from version "+appVersion+" to "+appVersion, "to version "+appVersion, 1)
 	case "disconnect":
 		label := "WhatsApp account 1 (example)"
 		subject = "Ringmeow: " + label + " is disconnected from WhatsApp"

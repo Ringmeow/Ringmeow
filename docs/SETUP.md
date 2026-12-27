@@ -204,24 +204,24 @@ Under **Software updates**, select **Check for updates**, then **Install update*
 | Call rings but audio fails | Press **Ring my phones** and answer: if you hear the tone, sound from Ringmeow reaches the phone. Check the microphone, speaker, codec selection, VPN route and RTP firewall rules. |
 | A call did not ring | Look at **Call history** on the overview, or open **Call history** in the menu for the full list. It shows whether the call was blocked, silenced by Do Not Disturb, arrived while no phone was online, or found the line busy. Each call is marked **Incoming** or **Outgoing**, with the line (WhatsApp account) it used; calls made from your home phones show the number dialled and whether it was answered. |
 | Red disconnect warning | Open **WhatsApp accounts**. If the link was removed on the phone or WhatsApp ended it, pair the same number again. A number on the shared line works again straight away. A number with its own SIP login gets it back if you pair within 30 days, have not given that login to another number and have not removed the account; otherwise, set up a new login. If the link was not removed, check the internet connection; Ringmeow keeps reconnecting. |
-| Alert test e-mail fails | Check the SMTP server, port and connection type (TLS or STARTTLS), and use an app password if your provider requires one. |
+| Test e-mail fails | Check that **E-mail provider** matches your account, the username, and that the password is an app password if your provider wants one (the provider's tip says). With **Other**, check the SMTP server, port and connection type (TLS or STARTTLS). Outlook.com and Hotmail addresses cannot be used. |
 | Alert test does not ring | Register a SIP phone for a linked account and check that Do Not Disturb is off. |
 | Something went wrong | Open **Log** for Ringmeow's latest messages: errors are red and warnings yellow. Many errors are brief and clear up by themselves. |
 | Webhook test fails | Check the address and port, that the device is switched on, and that the address is on your home network. |
 
 If a call fails, report the installed Ringmeow version, SIP device model, whether you are using a LAN or VPN, the call direction, SIP error code, and which side can hear the other. Keep passwords and authentication data private.
 
-## 10. Disconnect alerts (optional)
+## 10. Alerts (optional)
 
-If a linked WhatsApp account disconnects, its calls cannot reach your phones. The Dashboard shows a red warning after two minutes. To be told even when you are not looking at the Dashboard:
+Ringmeow can e-mail you about missed and blocked calls, send a daily or weekly call list, tell you when a phone goes offline or an update is installed, and ring your phones or e-mail you when a WhatsApp account disconnects.
 
 1. Open **Alerts**.
-2. Tick **Ring my phones**, **E-mail me**, or both. For ringing, choose **Ring for** (30 seconds by default).
-3. For e-mail, enter the address to send alerts to, the sender address, and your provider's SMTP server, port, connection type (**TLS** or **STARTTLS**), username and app password.
-4. Choose **Send an alert after** (10 minutes by default), enter your current admin password, and select **Save and test**.
-5. Check that the test e-mail arrives and that your phones ring showing **WhatsApp offline**.
+2. Under **E-mail settings**, choose your **E-mail provider** and follow its tip for the username and password; many providers want an app password, and the tip links to the provider's page for making one. Choose **Other** to type the SMTP details yourself. Enter the address to send e-mails to and the sender address.
+3. Tick what you would like under **Call history**, **Phones and updates** and **WhatsApp disconnected**, and choose the times for the call lists.
+4. Enter your current admin password and select **Save alerts**.
+5. Press **Send a test** under an option to get an example of that e-mail, marked [Test]. **Save and test** at the bottom sends a plain test e-mail and test-rings your phones if **Ring my phones** is ticked.
 
-Each disconnection sends at most one ring and one e-mail, plus a second e-mail when the account connects again. See [Disconnect alerts](../README.md#disconnect-alerts) for details.
+A WhatsApp disconnection sends at most one ring and one e-mail, plus a second e-mail when the account connects again. See [Alerts](../README.md#alerts) for details.
 
 ## 11. Webhook for calls (optional)
 

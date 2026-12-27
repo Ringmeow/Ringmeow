@@ -183,6 +183,9 @@ func TestSampleMails(t *testing.T) {
 		if !ok || subject != want[kind] || !strings.HasPrefix(text, testMailNote) {
 			t.Errorf("%s: %v %q\n%s", kind, ok, subject, text)
 		}
+		if kind == "update" && strings.Contains(text, " to "+appVersion+" to ") {
+			t.Errorf("update test names the same version twice:\n%s", text)
+		}
 		if (kind == "weekly") != strings.Contains(text, "Ringmeow health") {
 			t.Errorf("%s: health check placement wrong", kind)
 		}
