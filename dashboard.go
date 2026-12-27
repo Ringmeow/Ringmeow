@@ -1039,6 +1039,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			// Call history e-mails.
 			Missed:         r.PostForm.Get("call-missed") == "yes",
 			MissedSilenced: r.PostForm.Get("call-missed-silenced") == "yes",
+			Blocked:        r.PostForm.Get("call-blocked") == "yes",
 			Daily:          r.PostForm.Get("call-daily") == "yes",
 			DailyAt:        strings.TrimSpace(r.PostForm.Get("call-daily-at")),
 			Weekly:         r.PostForm.Get("call-weekly") == "yes",

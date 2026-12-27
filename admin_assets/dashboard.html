@@ -668,8 +668,12 @@
         <p class="detail">E-mails about your calls, from the same list as Call history.</p>
         <label class="inline-choice option-choice"><input type="checkbox" name="call-missed" value="yes" {{if .Alerts.Missed}}checked{{end}}> E-mail me about each missed call</label>
         <div class="option-sub" data-alert-reveal="call-missed">
-          <p class="detail">Straight after an incoming call that nobody answered: who called, on which line, when and why it was missed. Blocked callers never send one.</p>
+          <p class="detail">Straight after an incoming call that nobody answered: who called, on which line, when and why it was missed.</p>
           <label class="inline-choice"><input type="checkbox" name="call-missed-silenced" value="yes" {{if .Alerts.MissedSilenced}}checked{{end}}> Also calls silenced by Do Not Disturb</label>
+        </div>
+        <label class="inline-choice option-choice"><input type="checkbox" name="call-blocked" value="yes" {{if .Alerts.Blocked}}checked{{end}}> E-mail me when a blocked caller tries to call</label>
+        <div class="option-sub" data-alert-reveal="call-blocked">
+          <p class="detail">Straight after Ringmeow blocks a call: who tried to call, on which line and when. Your phones do not ring for them.</p>
         </div>
         <label class="inline-choice option-choice"><input type="checkbox" name="call-daily" value="yes" {{if .Alerts.Daily}}checked{{end}}> Daily call list</label>
         <div class="option-sub" data-alert-reveal="call-daily">

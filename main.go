@@ -690,7 +690,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 	go callMails.run(ctx)
 	passwords.onCall = func(entry callLogEntry, saved webhookSettings, alerts alertSettings) {
 		line := callLineTitle(accounts, passwords.snapshot(), entry.Account)
-		callMails.missedCallNotice(alerts, entry, line, time.Local)
+		callMails.callNotice(alerts, entry, line, time.Local)
 		if !saved.sends(webhookEnded) {
 			return
 		}

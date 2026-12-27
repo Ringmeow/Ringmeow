@@ -48,6 +48,7 @@ type alertSettings struct {
 	// Call history e-mails (from 1.0.35), sent with the same e-mail settings.
 	Missed         bool   `json:",omitempty"` // an e-mail for each missed call
 	MissedSilenced bool   `json:",omitempty"` // also calls silenced by Do Not Disturb
+	Blocked        bool   `json:",omitempty"` // an e-mail when a blocked caller tries to call
 	Daily          bool   `json:",omitempty"` // a daily list of calls
 	DailyAt        string `json:",omitempty"` // its time, "HH:MM"; "" means 08:00
 	Weekly         bool   `json:",omitempty"` // a weekly list of calls

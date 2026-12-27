@@ -43,8 +43,9 @@ func TestDashboardLayout(t *testing.T) {
 		`<div class="sip-card-server">SIP server 192.168.50.5:5060</div>`,
 		`<summary class="rename-button"><span aria-hidden="true">✎</span> Rename</summary>`,
 		`<form class="pair-again" action="/pair" method="post"><input type="hidden" name="token" value="tok"><input type="hidden" name="id" value="b"><button>Pair again</button></form>`,
-		`<div class="fields" data-alert-reveal="alert-ring">`,
-		`<div class="fields" data-alert-reveal="alerts">`,
+		`<div class="option-sub" data-alert-reveal="alert-ring">`,
+		`<div class="option-sub" data-alert-reveal="call-blocked">`,
+		`<div class="option-sub" data-alert-reveal="alerts">`,
 	} {
 		if !strings.Contains(html, part) {
 			t.Errorf("missing %q", part)

@@ -54,7 +54,7 @@ func (s alertSettings) weeklyOn() string {
 
 // callMails reports whether any call history e-mail is switched on.
 func (s alertSettings) callMails() bool {
-	return s.Missed || s.Daily || s.Weekly
+	return s.Missed || s.Blocked || s.Daily || s.Weekly
 }
 
 // missedCall reports whether a call counts as missed: an incoming call that
@@ -111,6 +111,18 @@ func talkTime(seconds int) string {
 	return fmt.Sprintf("%d s", seconds)
 }
 
+func blockedCallMail(entry callLogEntry, line string, zone *time.Location) (subject, text string) {
+	at := entry.At.In(zone)
+	subject = "Ringmeow: blocked call from " + entry.Caller
+	var b strings.Builder
+	fmt.Fprintf(&b, "Blocked call from %s\n\n", callWho(entry))
+	fmt.Fprintf(&b, "When: %s\n", at.Format("Monday 2 January at 15:04"))
+	fmt.Fprintf(&b, "Line: %s\n\n", line)
+	b.WriteString("Ringmeow blocked the call, so your phones did not ring. Change who can ring your phones under Call forwarding in the Ringmeow Dashboard.\n\n")
+	b.WriteString("You get this e-mail because blocked-call e-mails are ticked under Alerts in the Ringmeow Dashboard.\n")
+	return subject, b.String()
+}
+
 func missedCallMail(entry callLogEntry, line string, zone *time.Location) (subject, text string) {
 	at := entry.At.In(zone)
 	subject = "Ringmeow: missed call from " + entry.Caller
@@ -120,7 +132,7 @@ func missedCallMail(entry callLogEntry, line string, zone *time.Location) (subje
 	fmt.Fprintf(&b, "Line: %s\n", line)
 	fmt.Fprintf(&b, "Why: %s\n\n", missedReason(entry.Outcome))
 	b.WriteString("Every call is in Call history in the Ringmeow Dashboard.\n\n")
-	b.WriteString("You get this e-mail because Missed calls is ticked under Alerts in the Ringmeow Dashboard.\n")
+	b.WriteString("You get this e-mail because missed-call e-mails are ticked under Alerts in the Ringmeow Dashboard.\n")
 	return subject, b.String()
 }
 
@@ -137,7 +149,7 @@ func callListMail(s alertSettings, calls []callLogEntry, from, to time.Time, wee
 	}
 	// Oldest first, as a list for a day reads best.
 	slices.Reverse(listed)
-	var missed, answered, outgoing int
+	var missed, answered, outgoing, blocked int
 	for _, call := range listed {
 		switch {
 		case call.Outgoing:
@@ -146,6 +158,8 @@ func callListMail(s alertSettings, calls []callLogEntry, from, to time.Time, wee
 			missed++
 		case call.Outcome == callAnswered:
 			answered++
+		case call.Outcome == callBlocked:
+			blocked++
 		}
 	}
 	last := to.Add(-time.Nanosecond)
@@ -169,8 +183,8 @@ func callListMail(s alertSettings, calls []callLogEntry, from, to time.Time, wee
 		subject += fmt.Sprintf(", %d missed", missed)
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Calls %s: %d missed, %d answered, %d outgoing", period, missed, answered, outgoing)
-	if other := len(listed) - missed - answered - outgoing; other > 0 {
+	fmt.Fprintf(&b, "Calls %s: %d missed, %d answered, %d outgoing, %d blocked", period, missed, answered, outgoing, blocked)
+	if other := len(listed) - missed - answered - outgoing - blocked; other > 0 {
 		fmt.Fprintf(&b, ", %d other", other)
 	}
 	b.WriteString("\n")
@@ -227,7 +241,7 @@ type callMail struct {
 	subject, text string
 }
 
-// callMailer sends missed-call e-mails one after another. add never waits:
+// callMailer sends missed-call and blocked-call e-mails one after another. add never waits:
 // when too many are waiting, the new one is dropped and logged.
 type callMailer struct {
 	queue chan callMail
@@ -245,7 +259,7 @@ func (m *callMailer) add(mail callMail) {
 	select {
 	case m.queue <- mail:
 	default:
-		log.Print("Too many missed-call e-mails are waiting to be sent, so one was not sent.")
+		log.Print("Too many call e-mails are waiting to be sent, so one was not sent.")
 	}
 }
 
@@ -267,19 +281,28 @@ func (m *callMailer) run(ctx context.Context) {
 				}
 			}
 			if err != nil && ctx.Err() == nil {
-				log.Print("A missed-call e-mail could not be sent: ", err)
+				log.Print("A call e-mail could not be sent: ", err)
 			}
 		}
 	}
 }
 
-// missedCallNotice queues the missed-call e-mail for a call just added to
-// Call history, if Missed calls is ticked. It never waits.
-func (m *callMailer) missedCallNotice(settings alertSettings, entry callLogEntry, line string, zone *time.Location) {
-	if !settings.Missed || !settings.mailReady() || !settings.missedCall(entry) {
+// callNotice queues the e-mail for a call just added to Call history: a
+// missed call when Missed calls is ticked, a blocked call when Blocked
+// callers is. It never waits.
+func (m *callMailer) callNotice(settings alertSettings, entry callLogEntry, line string, zone *time.Location) {
+	if !settings.mailReady() || entry.Outgoing {
 		return
 	}
-	subject, text := missedCallMail(entry, line, zone)
+	var subject, text string
+	switch {
+	case settings.Missed && settings.missedCall(entry):
+		subject, text = missedCallMail(entry, line, zone)
+	case settings.Blocked && entry.Outcome == callBlocked:
+		subject, text = blockedCallMail(entry, line, zone)
+	default:
+		return
+	}
 	m.add(callMail{settings: settings, subject: subject, text: text})
 }
 
