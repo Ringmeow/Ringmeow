@@ -283,7 +283,7 @@ class DebianUpdaterTest(unittest.TestCase):
                     updater.local_update()
                 apply.assert_not_called()
 
-    def online_failure(self, root, *, request=False, pending=None, retry=None, apply_error=None, latest="v2.0.0-1"):
+    def online_failure(self, root, *, request=False, pending=None, retry=None, apply_error=None, latest="v2.0.0-1", temp_dirs=None):
         """Run main() once with an online update that fails, and return the messages it reported."""
         root.chmod(0o700)
         manual = root / "manual-update.json"
@@ -316,7 +316,8 @@ class DebianUpdaterTest(unittest.TestCase):
             patch.object(updater, "find_rollback"), \
             patch.object(updater, "dashboard_ready"), \
             patch.object(updater, "apply", side_effect=apply_error), \
-            patch.object(updater, "report", side_effect=reported.append):
+            patch.object(updater, "report", side_effect=reported.append), \
+            patch.object(updater.tempfile, "TemporaryDirectory", temp_dirs or updater.tempfile.TemporaryDirectory):
             with self.assertRaises(Exception):
                 updater.main()
         return reported
@@ -328,7 +329,7 @@ class DebianUpdaterTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             reported = self.online_failure(root, request=True, apply_error=OSError("could not remove the transaction"))
-            self.assertEqual(reported, [updater.ONLINE_FAILED, updater.ONLINE_FAILED_RETRY])
+            self.assertEqual(reported, [updater.ONLINE_FAILED])
             self.assertTrue((root / "retry.json").exists())
             for message in reported:
                 self.assertNotIn("kept", message)
@@ -342,7 +343,6 @@ class DebianUpdaterTest(unittest.TestCase):
                                            retry={"manual": "v2.0.0-1", "failures": 3, "after": 0},
                                            apply_error=RuntimeError("install failed"))
             self.assertEqual(reported, [updater.ONLINE_FAILED])
-            self.assertNotIn("try again in a while", reported[-1])
             self.assertFalse((root / "retry.json").exists())
             self.assertFalse((root / "manual-deferred.json").exists())
 
@@ -352,9 +352,27 @@ class DebianUpdaterTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             reported = self.online_failure(root, request=True, latest="v2.1.0-1")
-            self.assertEqual(reported, [updater.ONLINE_FAILED, updater.MANUAL_SUPERSEDED])
+            self.assertEqual(reported, [updater.MANUAL_SUPERSEDED])
             self.assertFalse((root / "retry.json").exists())
             self.assertFalse((root / "manual-deferred.json").exists())
+
+    def test_cleanup_failure_after_manual_install_is_not_called_superseded(self):
+        # The manual update installed and finished (its request is removed),
+        # then removing the download directory failed.
+        real = updater.tempfile.TemporaryDirectory
+        class FailingCleanup:
+            def __init__(self, *args, **kwargs):
+                self.inner = real(*args, **kwargs)
+            def __enter__(self):
+                return self.inner.__enter__()
+            def __exit__(self, *exc):
+                self.inner.__exit__(*exc)
+                raise OSError("could not remove the download directory")
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            reported = self.online_failure(root, request=True, temp_dirs=FailingCleanup)
+            self.assertEqual(reported, ["Verified online upgrade installed.", updater.ONLINE_FAILED])
+            self.assertNotIn(updater.MANUAL_SUPERSEDED, reported)
 
     def test_failed_local_update_does_not_claim_the_old_version(self):
         with tempfile.TemporaryDirectory() as temp:

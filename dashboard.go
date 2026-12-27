@@ -1280,7 +1280,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			render(w, r, http.StatusBadRequest, "Choose one valid Ringmeow offline archive (.tar) and wait for any pending upload to finish.", false)
 			return
 		}
-		render(w, r, http.StatusAccepted, "Update file received. Ringmeow checks that it is genuine and newer, then installs it. Reload this page to see the result.", false)
+		render(w, r, http.StatusAccepted, "Update file received. Ringmeow checks that it is genuine and newer, then installs it, which takes a few minutes. Afterwards, check the version at the bottom of the menu.", false)
 	})
 	mux.HandleFunc("POST /updates/settings", func(w http.ResponseWriter, r *http.Request) {
 		if !connection.localAdmin {

@@ -180,18 +180,18 @@ func TestUpdateMessagesArePlain(t *testing.T) {
 		}
 	}
 	// A failure can come after the new version is installed (clean-up), so
-	// the messages never say which version was kept; the retry promise is
-	// only sent once a retry is saved. The updater suite
+	// the messages never say which version was kept, and they promise no
+	// retry (one runs only within the update window). The updater suite
 	// (.github/scripts/test-debian-updater.py) checks when each is sent.
-	for _, want := range []string{"report(LOCAL_FAILED)", "report(ONLINE_FAILED)", "report(ONLINE_FAILED_RETRY)", "report(MANUAL_SUPERSEDED)", "Check the version at the bottom of the menu"} {
+	for _, want := range []string{"report(LOCAL_FAILED)", "report(ONLINE_FAILED)", "report(MANUAL_SUPERSEDED)", "Check the version at the bottom of the menu"} {
 		if !strings.Contains(string(updater), want) {
 			t.Errorf("auto-update.py is missing %s", want)
 		}
 	}
-	if strings.Contains(string(updater), "kept your current version") {
+	if strings.Contains(string(updater), "kept your current version") || strings.Contains(string(updater), "try again in a while") {
 		t.Error("auto-update.py claims the current version was kept")
 	}
-	if !strings.Contains(string(dashboard), `"Update file received. Ringmeow checks that it is genuine and newer, then installs it. Reload this page to see the result."`) || strings.Contains(string(dashboard), "Check the update service journal") {
+	if !strings.Contains(string(dashboard), `"Update file received. Ringmeow checks that it is genuine and newer, then installs it, which takes a few minutes. Afterwards, check the version at the bottom of the menu."`) || strings.Contains(string(dashboard), "Check the update service journal") {
 		t.Error("dashboard.go: the uploaded update file message is not the plain one")
 	}
 }

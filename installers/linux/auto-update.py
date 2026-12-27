@@ -386,12 +386,9 @@ LOCAL_FAILED = ("The update file did not finish installing. Check the version at
                 "to see which version is running. If it has not changed, check that you uploaded the file "
                 "for your version and try again.")
 ONLINE_FAILED = ("The update did not finish. Check the version at the bottom of the menu to see which "
-                 "version is running, then check the internet connection and try again.")
+                 "version is running. If it has not changed, check the internet connection and try again later.")
 MANUAL_SUPERSEDED = ("A newer version came out while this update was waiting, so it was not installed. "
                      "Select Check for updates to get the newer version.")
-ONLINE_FAILED_RETRY = ("The update did not finish. Check the version at the bottom of the menu to see which "
-                       "version is running. Ringmeow will try again in a while; if this keeps happening, "
-                       "check the internet connection.")
 
 
 def report(message):
@@ -474,6 +471,7 @@ def main():
                 finish_automatic(now, at)
 
         retry = ROOT / "retry.json"
+        superseded = False
         failures = 0
         if retry.exists() and not (manual_requested and fresh_request):
             state = json.loads(retry.read_text())
@@ -491,6 +489,7 @@ def main():
             if release.get("draft") or release.get("prerelease") or not TAG.fullmatch(tag):
                 raise RuntimeError("No stable Ringmeow release is available.")
             if manual is not None and manual != tag:
+                superseded = True
                 manual_pending.unlink(missing_ok=True)
                 raise RuntimeError("The requested release is no longer the latest stable version. Check for updates again.")
             published = tag.removeprefix("v")
@@ -516,23 +515,23 @@ def main():
                 finished()
         except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError):
             failures += 1
-            # Say nothing about which version is running (a failure after
-            # installation, such as during clean-up, can leave the new one),
-            # and promise a retry only once it is saved.
-            report(ONLINE_FAILED)
-            if manual is not None and not manual_pending.exists():
-                # The request was dropped because a newer release came out
-                # while it waited; nothing will retry it.
+            if superseded:
+                # A newer release came out while the manual request waited;
+                # the request was dropped, so nothing retries it.
                 retry.unlink(missing_ok=True)
                 report(MANUAL_SUPERSEDED)
-            elif failures >= 4:
+                raise
+            # Say nothing about which version is running (a failure after
+            # installation, such as during clean-up, can leave the new one),
+            # and promise no retry: one runs only within the update window.
+            report(ONLINE_FAILED)
+            if failures >= 4:
                 finished()
             else:
                 tmp = retry.with_suffix(".tmp")
                 tmp.write_text(json.dumps({"manual": manual, "failures": failures,
                                            "after": time.time() + 900 * 2 ** (failures - 1)}))
                 tmp.replace(retry)
-                report(ONLINE_FAILED_RETRY)
             raise
 
 
