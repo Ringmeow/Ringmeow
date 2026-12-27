@@ -158,7 +158,7 @@ const backupReminderAge = 90 * 24 * time.Hour
 // an entry get a plain "updated" note with a link to the release notes.
 func whatsNew(version string) string {
 	notes := map[string]string{
-		"1.0.33": "Clearer messages: before any phone is set up, the Dashboard now says so instead of naming this server's own address, and the Software updates page explains in plain words when an update could not be installed. Ringmeow is now also tested on Debian 13. Nothing else changes.",
+		"1.0.33": "Clearer messages: before any phone is set up, the Dashboard now says so instead of naming this server's own address, and the Software updates page explains in plain words when an update could not be installed. Ringmeow is now also tested on Debian 13, and the setup guide explains what happens when Fail2Ban blocks a device after wrong passwords. Nothing else changes.",
 		"1.0.32": "After an update installs and you sign in again, the Dashboard now opens on its main page, where What's new says what changed, instead of Software updates. If an update did not install, it still opens Software updates, which says why. Nothing else changes.",
 		"1.0.31": "On iPhone, the Dashboard now really stops the page showing between the clock and the top bar when you scroll; 1.0.30's change didn't on a real iPhone. On phones, the Menu button now opens the menu just under the top bar even after you scroll down, instead of off the screen at the top of the page. Nothing else changes.",
 		"1.0.30": "A first try at stopping the Dashboard showing the page behind the clock on iPhone (finished in 1.0.31). Nothing else changes.",

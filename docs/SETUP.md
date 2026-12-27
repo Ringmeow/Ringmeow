@@ -195,6 +195,7 @@ Under **Software updates**, select **Check for updates**, then **Install update*
 | Symptom | Check |
 | --- | --- |
 | Dashboard cannot open | Confirm the server IP, Dashboard port, network route and firewall. |
+| Dashboard stopped opening after wrong passwords | Fail2Ban login protection (if you turned it on in setup) blocks a device for 15 minutes after five wrong Dashboard passwords within ten minutes. Ringmeow keeps running and calls still ring your phones; only that device is blocked, including its SSH and other TCP connections to the server. Wait 15 minutes, or use another device or the server's own keyboard and run `sudo fail2ban-client set ringmeow-dashboard unbanip <device IP>`. See blocked devices with `sudo fail2ban-client status ringmeow-dashboard`. |
 | Waiting for registration | Confirm the SIP credentials, server port, transport, and approved SIP device IP. |
 | VPN registration fails | Use the source IP Ringmeow receives through the VPN. |
 | One caller never gets through (FRITZ!Box) | If the box answers only that caller with 401 Unauthorized, or their calls go to your mobile or voicemail instead, check whether the login of an IP phone set up on the FRITZ!Box (**Telephony → Telephony Devices**) is the same as that caller's number. Change that login to one with a letter in it, and update the same login on that phone or app. Leave Ringmeow's SIP username, your provider's details and the firewall unchanged. |
