@@ -727,3 +727,5 @@ html.christmas .dashboard-sidebar { border-right: 2px solid var(--rm-navy); }
 #dashboard-heading .heading-icon { display: inline-block; min-width: 1.2em; margin-right: 0.35em; color: var(--rm-teal-dark, #0f766e); text-align: center; }
 /* The floppy disk on Save buttons, drawn so it looks the same on every device. */
 .save-icon svg { width: 1em; height: 1em; vertical-align: -0.12em; }
+/* The drawn house of the Dashboard menu item, also shown in front of the page heading. */
+.house-icon svg, .heading-icon svg { width: 1em; height: 1em; vertical-align: -0.12em; }
