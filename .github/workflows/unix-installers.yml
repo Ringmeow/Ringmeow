@@ -1068,7 +1068,12 @@ jobs:
           (cd dist && printf '%s  Ringmeow.deb\n' "$(cat Ringmeow.deb.sha256)" | sha256sum -c -)
           tag="v$(dpkg-deb -f dist/Ringmeow.deb Version)"
           cat > release-notes.md <<'NOTES'
-          ### Outgoing WhatsApp calls are no longer experimental
+          ### On iPhone, the page no longer shows behind the clock
+
+          - **Dashboard on iPhone:** when you scroll, the cards no longer show through behind the clock above the top bar. The cream strip behind the top bar now reaches up behind the clock.
+          - Nothing else changes: it looks the same on other phones and computers, and no settings, calls or saved data are touched.
+
+          ### Earlier in 1.0.29: outgoing WhatsApp calls are no longer experimental
 
           - **Outgoing WhatsApp calls:** the Dashboard, README and setup guide no longer call outgoing calls experimental.
           - Nothing else changes: no settings, calls or saved data are touched.

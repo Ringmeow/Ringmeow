@@ -630,8 +630,12 @@ html.christmas { background-color: #fff8e6; --accent: #027a82; --muted: #4b5d70;
 /* A cream strip behind the floating top bar, from the top of the window to
    the middle of the bar, so the page never shows through above it or by its
    rounded corners when scrolling. It sits under the bar (z-index 10) and over
-   the page. The dots are fixed to the window, like the bar. */
-.dashboard-page::before { content: ""; position: fixed; z-index: 9; top: 0; left: 0; right: 0; height: var(--top-cover, 46px); background-color: #fff8e6; background-image: radial-gradient(rgba(11, 47, 84, .07) 1.2px, transparent 1.3px); background-size: 22px 22px; background-attachment: fixed; pointer-events: none; }
+   the page. The dots are fixed to the window, like the bar. On iPhone
+   (Safari on iOS 26 and later) the page also shows behind the clock, above
+   the window, unless Safari finds a bar at the top edge, so the strip reaches
+   120px above the window and takes pointer events (the top bar sits above
+   it, so its buttons still get every click). */
+.dashboard-page::before { content: ""; position: fixed; z-index: 9; top: -120px; left: 0; right: 0; height: calc(var(--top-cover, 46px) + 120px); background-color: #fff8e6; background-image: radial-gradient(rgba(11, 47, 84, .07) 1.2px, transparent 1.3px); background-size: 22px 22px; background-attachment: fixed; }
 .dashboard-page .bar { min-height: 68px; padding: 8px 14px 8px 22px; }
 .dashboard-page .top nav { display: flex; align-items: center; gap: 10px; }
 .dashboard-page .top nav form { margin: 0; }
