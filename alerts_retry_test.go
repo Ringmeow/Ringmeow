@@ -71,23 +71,45 @@ func TestCallMailerUsesTheSettingsSavedNow(t *testing.T) {
 	mu.Lock()
 	current.To = "new@example.com"
 	mu.Unlock()
-	if wanted, err := m.try(t.Context(), callMail{settings: old, subject: "missed"}); !wanted || err != nil {
+	if wanted, err := m.try(t.Context(), callMail{settings: old, entry: callLogEntry{Outcome: callNotAnswered}, subject: "missed"}); !wanted || err != nil {
 		t.Fatal(wanted, err)
 	}
 	// Unticked after the call: nothing is sent.
 	mu.Lock()
 	current.Missed = false
 	mu.Unlock()
-	if wanted, _ := m.try(t.Context(), callMail{settings: old, subject: "missed"}); wanted {
+	if wanted, _ := m.try(t.Context(), callMail{settings: old, entry: callLogEntry{Outcome: callNotAnswered}, subject: "missed"}); wanted {
 		t.Fatal("an unticked e-mail was still sent")
 	}
+	// Unticking only "Also calls silenced by Do Not Disturb" stops a
+	// silenced call's e-mail, while other missed calls still send.
+	mu.Lock()
+	current.Missed, current.MissedSilenced = true, true
+	mu.Unlock()
+	silenced := callMail{settings: old, entry: callLogEntry{Outcome: callSilenced}, subject: "silenced"}
+	unanswered := callMail{settings: old, entry: callLogEntry{Outcome: callNotAnswered}, subject: "missed"}
+	if wanted, _ := m.try(t.Context(), silenced); !wanted {
+		t.Fatal("a silenced call was not sent with its box ticked")
+	}
+	mu.Lock()
+	current.MissedSilenced = false
+	mu.Unlock()
+	if wanted, _ := m.try(t.Context(), silenced); wanted {
+		t.Fatal("a silenced call was sent after its box was unticked")
+	}
+	if wanted, _ := m.try(t.Context(), unanswered); !wanted {
+		t.Fatal("an unanswered call was not sent")
+	}
+	mu.Lock()
+	current.Missed = false
+	mu.Unlock()
 	// A blocked-call e-mail needs Blocked callers ticked.
 	if wanted, _ := m.try(t.Context(), callMail{settings: old, blocked: true, subject: "blocked"}); wanted {
 		t.Fatal("a blocked-call e-mail was sent without its box ticked")
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if len(sentTo) != 1 || sentTo[0] != "new@example.com" {
+	if len(sentTo) != 3 || sentTo[0] != "new@example.com" {
 		t.Fatalf("sent to %v", sentTo)
 	}
 }

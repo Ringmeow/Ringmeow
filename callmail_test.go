@@ -320,7 +320,7 @@ func TestCallMailerNeverWaitsAndRetries(t *testing.T) {
 	go m.run(ctx)
 	ticked := mailOK
 	ticked.Missed = true
-	m.add(callMail{settings: ticked, subject: "missed"})
+	m.add(callMail{settings: ticked, entry: callLogEntry{Outcome: callNotAnswered}, subject: "missed"})
 	select {
 	case <-sent:
 	case <-time.After(5 * time.Second):

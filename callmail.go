@@ -240,7 +240,8 @@ func listName(weekly bool) string {
 // it was made.
 type callMail struct {
 	settings      alertSettings
-	blocked       bool // a blocked-call e-mail, not a missed-call one
+	entry         callLogEntry // the call, to check its box again before each try
+	blocked       bool         // a blocked-call e-mail, not a missed-call one
 	subject, text string
 }
 
@@ -290,7 +291,7 @@ func (m *callMailer) try(ctx context.Context, mail callMail) (bool, error) {
 	if m.current != nil {
 		settings = m.current()
 	}
-	if !settings.mailReady() || (mail.blocked && !settings.Blocked) || (!mail.blocked && !settings.Missed) {
+	if !settings.mailReady() || (mail.blocked && !settings.Blocked) || (!mail.blocked && !(settings.Missed && settings.missedCall(mail.entry))) {
 		return false, nil
 	}
 	return true, m.send(ctx, settings, mail.subject, mail.text)
@@ -341,7 +342,7 @@ func (m *callMailer) callNotice(settings alertSettings, entry callLogEntry, line
 	default:
 		return
 	}
-	m.add(callMail{settings: settings, blocked: blocked, subject: subject, text: text})
+	m.add(callMail{settings: settings, entry: entry, blocked: blocked, subject: subject, text: text})
 }
 
 // callListDue says whether the daily (weekly false) or weekly list is due at
