@@ -638,7 +638,7 @@
         <button>Save outgoing call settings</button>
       </form>
     </details>
-    <details class="panel settings-view" id="alerts" data-dashboard-view="alerts" data-title="Alerts" data-description="Choose how to hear about missed calls, your calls and WhatsApp disconnections." {{if .ShowAlerts}}open{{end}}>
+    <details class="panel settings-view" id="alerts" data-dashboard-view="alerts" data-title="Alerts" data-description="E-mails about your calls, phones and updates, and alerts when WhatsApp disconnects." {{if .ShowAlerts}}open{{end}}>
       <summary class="password-summary"><h2>Alerts</h2></summary>
       <form class="add" action="/alerts" method="post">
         <button name="action" value="save" class="default-submit" tabindex="-1" aria-hidden="true">Save alerts</button>

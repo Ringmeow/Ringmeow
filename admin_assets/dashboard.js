@@ -488,7 +488,15 @@ function showDashboardView(hash, scroll = false) {
   for (let element = target; element && element !== page; element = element.parentElement) {
     if (element instanceof HTMLDetailsElement) element.open = true;
   }
-  heading.textContent = page.dataset.title;
+  // The page heading shows the same icon as the page's menu item.
+  const menuIcon = document.querySelector('.dashboard-sidebar a[href="#' + page.dataset.dashboardView + '"] span[aria-hidden="true"]');
+  if (menuIcon) {
+    const icon = menuIcon.cloneNode(true);
+    icon.className = "heading-icon";
+    heading.replaceChildren(icon, page.dataset.title);
+  } else {
+    heading.textContent = page.dataset.title;
+  }
   description.textContent = page.dataset.description;
   for (const link of document.querySelectorAll(".dashboard-sidebar a")) {
     if (link.hash === "#" + page.dataset.dashboardView) link.setAttribute("aria-current", "location");
