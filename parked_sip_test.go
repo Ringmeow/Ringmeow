@@ -7,7 +7,6 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -509,17 +508,6 @@ func TestParkedLoginJourneyThroughAccountSlots(t *testing.T) {
 	}
 	if err := p.changeAccountSIP(ctx, shared, b, admin, "6003", "", "", "", false); err != nil {
 		t.Fatalf("B's settings cannot be saved after pairing again: %v", err)
-	}
-}
-
-// A parked login is not listed as needing its password entered again.
-func TestParkedLoginIsNotListedForAPasswordRefresh(t *testing.T) {
-	values := passwordValues{AccountSIP: map[string]accountSIP{
-		"1@s.whatsapp.net": {User: "6002", SHA256: "x", Realm: "old", PendingPair: true, ParkedAt: time.Now()},
-		"2@s.whatsapp.net": {User: "6003", SHA256: "x", Realm: "old"},
-	}}
-	if stale := values.staleSIPLogins(); !slices.Equal(stale, []string{"6003"}) {
-		t.Fatalf("stale logins %v", stale)
 	}
 }
 

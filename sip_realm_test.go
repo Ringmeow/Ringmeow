@@ -25,8 +25,8 @@ func TestEarlierDatabaseKeepsItsSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stale := settings.snapshot().staleSIPLogins(); len(stale) != 0 {
-		t.Fatalf("a new installation lists stale logins %v", stale)
+	if realm := settings.snapshot().SIPRealm; realm != sipRealm {
+		t.Fatalf("a new installation saved the SIP password with realm %q", realm)
 	}
 	shared := &registrar{user: "6001"}
 	settings.initializeRoutes(shared)
@@ -73,8 +73,8 @@ func TestEarlierDatabaseKeepsItsSettings(t *testing.T) {
 	if !values.matchesAdmin(admin) || values.SIPUser != "6001" || values.AccountSIP["second"].User != "6002" {
 		t.Fatal("the settings did not survive the move")
 	}
-	if stale := values.staleSIPLogins(); !slices.Equal(stale, []string{"6001", "6002"}) {
-		t.Fatalf("stale logins = %v", stale)
+	if values.SIPRealm == sipRealm || values.AccountSIP["second"].Realm == sipRealm {
+		t.Fatal("the moved settings claim the current realm")
 	}
 
 	// The same passwords are accepted again and saved with the current realm.
@@ -85,8 +85,8 @@ func TestEarlierDatabaseKeepsItsSettings(t *testing.T) {
 	if err := reloaded.changeAccountSIP(ctx, shared, "second", admin, "6002", dedicatedPassword, dedicatedPassword, "", false); err != nil {
 		t.Fatal(err)
 	}
-	if stale := reloaded.snapshot().staleSIPLogins(); len(stale) != 0 {
-		t.Fatalf("stale logins after entering the passwords again = %v", stale)
+	if again := reloaded.snapshot(); again.SIPRealm != sipRealm || again.AccountSIP["second"].Realm != sipRealm {
+		t.Fatal("entering the same passwords again did not save them with the current realm")
 	}
 	// Once current, the shared line still asks for a new password.
 	if err := reloaded.change(admin, sharedPassword, sharedPassword, "", shared); err == nil {

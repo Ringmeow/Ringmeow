@@ -1072,7 +1072,6 @@ jobs:
 
           - **Signing in after an update:** an update restarts Ringmeow, which signs you out. When you sign in again, the Dashboard now opens on its main page, where What's new says what changed, instead of Software updates.
           - If the update did not install (for example a call was in progress, or a check failed and your current version was kept), it still opens Software updates, which says why.
-          - **No more "Enter your SIP passwords again" message:** it only applied when updating from a version before 1.0.5, so it is no longer shown.
           - Nothing else changes: no settings, calls or saved data are touched.
 
           ### Earlier in 1.0.31: on phones, the clock area is fixed on iPhone, and the Menu button works after scrolling
@@ -1269,7 +1268,7 @@ jobs:
           - Switching to **Any phone on my home network** ignores the hidden address fields, so the right network is always used.
           - If the home network changes, for example after a new router, Ringmeow pauses SIP and keeps the Dashboard open so you can save the setting again, instead of failing to start.
           - When **Add a phone** closes, Ringmeow keeps trying until the firewall is narrowed again.
-          - Updating over several releases now shows the **What's new** notes of every release skipped, including the 1.0.5 note about SIP passwords and backups.
+          - Updating over several releases now shows the **What's new** notes of every release skipped, including the 1.0.5 note about backups.
 
           This release was published by owner decision before the independent review it normally gets; that review follows.
 
@@ -1285,10 +1284,9 @@ jobs:
 
           This release was published by owner decision before the independent review it normally gets; that review follows.
 
-          ### Updating from 1.0.4 or earlier: two quick steps
+          ### Updating from 1.0.4 or earlier: make a new backup
 
-          1. **Enter your SIP passwords again.** SIP passwords are now stored in a new way. The Dashboard lists the logins that need it: enter the **same** password again under **Passwords → SIP credentials**, and for a WhatsApp account with its own SIP login, under that account's **SIP settings**. Your phones keep the same password; until you do this they cannot log in.
-          2. **Make a new backup.** Backups made before 1.0.5 cannot be restored. New backups are saved as `.ringmeow-backup` files.
+          1. **Make a new backup.** Backups made before 1.0.5 cannot be restored. New backups are saved as `.ringmeow-backup` files.
 
           Your accounts, callers, phones and other settings are kept.
 

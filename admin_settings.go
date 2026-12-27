@@ -15,7 +15,6 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -165,24 +164,6 @@ func (v *passwordValues) setSIP(user, input string) {
 	v.SIPUser, v.SIPFingerprint = user, sha256.Sum256([]byte(input))
 	v.SIP256, v.SIPMD5 = hex.EncodeToString(sum256[:]), hex.EncodeToString(sumMD5[:])
 	v.SIPRealm = sipRealm
-}
-
-// staleSIPLogins lists the SIP usernames whose saved digest was made with an
-// earlier realm. Their phones cannot log in until the password is entered
-// again in the Dashboard; the phones keep the same password.
-func (v passwordValues) staleSIPLogins() []string {
-	var users []string
-	if v.SIPUser != "" && v.SIP256 != "" && v.SIPRealm != sipRealm {
-		users = append(users, v.SIPUser)
-	}
-	for _, entry := range v.AccountSIP {
-		// A login waiting for its number to pair cannot be entered again yet.
-		if !entry.PendingPair && entry.User != "" && entry.SHA256 != "" && entry.Realm != sipRealm {
-			users = append(users, entry.User)
-		}
-	}
-	slices.Sort(users)
-	return users
 }
 
 func validNewPassword(value string) bool {

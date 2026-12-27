@@ -158,7 +158,7 @@ const backupReminderAge = 90 * 24 * time.Hour
 // an entry get a plain "updated" note with a link to the release notes.
 func whatsNew(version string) string {
 	notes := map[string]string{
-		"1.0.32": "After an update installs and you sign in again, the Dashboard now opens on its main page, where What's new says what changed, instead of Software updates. If an update did not install, it still opens Software updates, which says why. The old message asking you to enter your SIP passwords again is gone: it only applied to versions from before 1.0.5. Nothing else changes.",
+		"1.0.32": "After an update installs and you sign in again, the Dashboard now opens on its main page, where What's new says what changed, instead of Software updates. If an update did not install, it still opens Software updates, which says why. Nothing else changes.",
 		"1.0.31": "On iPhone, the Dashboard now really stops the page showing between the clock and the top bar when you scroll; 1.0.30's change didn't on a real iPhone. On phones, the Menu button now opens the menu just under the top bar even after you scroll down, instead of off the screen at the top of the page. Nothing else changes.",
 		"1.0.30": "A first try at stopping the Dashboard showing the page behind the clock on iPhone (finished in 1.0.31). Nothing else changes.",
 		"1.0.29": "Outgoing WhatsApp calls are no longer marked experimental in the Dashboard and the guides. Nothing else changes.",
@@ -185,7 +185,7 @@ func whatsNew(version string) string {
 		"1.0.8":  "Fixes: buttons that do not apply are hidden again, Add a phone never takes a login away from a phone that is using it, and phones keep working in more network situations.",
 		"1.0.7":  "A small fix: under SIP devices, Add a phone now hides as soon as you tick Any phone on my home network, without saving first.",
 		"1.0.6":  "Add a phone now appears only with Only these addresses, where it saves the phone’s address. With Any phone on my home network, every phone on your network can already log in, so there is nothing to add.",
-		"1.0.5":  "Adding a phone is easier: choose Any phone on my home network under SIP devices, or press Add a phone and log in from the phone within ten minutes. Enter your SIP passwords again once, the same ones your phones use, and make a new backup: backups from before 1.0.5 cannot be restored.",
+		"1.0.5":  "Adding a phone is easier: choose Any phone on my home network under SIP devices, or press Add a phone and log in from the phone within ten minutes. Make a new backup: backups from before 1.0.5 cannot be restored.",
 		"1.0.4":  "A few fixes: the quick check’s WhatsApp accounts link now opens the right page, and Docker setups can no longer have caller changes undone by an old list file.",
 		"1.0.3":  "Ringmeow is now a trade mark: you will see Ringmeow™ on the sign-in page, the About page and the setup script.",
 		"1.0.2":  "The About page now has a two-minute quick check to run after each update: ring your phones, take a WhatsApp call and make one.",

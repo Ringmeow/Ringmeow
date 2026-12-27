@@ -78,7 +78,7 @@ func TestWhatsNewNote(t *testing.T) {
 	if note := whatsNew("0.1.84-1"); !strings.Contains(note, "short tone") {
 		t.Fatalf("0.1.84 note: %q", note)
 	}
-	if note := whatsNew("1.0.32-1"); !strings.Contains(note, "main page") || !strings.Contains(note, "did not install") || !strings.Contains(note, "SIP passwords again") {
+	if note := whatsNew("1.0.32-1"); !strings.Contains(note, "main page") || !strings.Contains(note, "did not install") {
 		t.Fatalf("1.0.32 note = %q", note)
 	}
 	if note := whatsNew("1.0.31-1"); !strings.Contains(note, "iPhone") || !strings.Contains(note, "between the clock and the top bar") || !strings.Contains(note, "Menu button") {
