@@ -126,9 +126,11 @@ func (p *sipDialogPeers) middleware(next sipgo.RequestHandler) sipgo.RequestHand
 			return
 		}
 		source := addr.Addr().Unmap()
-		// Session descriptions with an incomplete connection line are refused (sdp_guard.go).
+		// Session descriptions with an incomplete connection line are refused
+		// (sdp_guard.go). Only INVITE and ACK carry one here: other bodies,
+		// such as a BYE's, are never read as a session description and pass.
 		// Unknown senders still get no reply at all.
-		if !sdpConnectionsComplete(req.Body()) {
+		if (req.Method == sip.INVITE || req.Method == sip.ACK) && !sdpConnectionsComplete(req.Body()) {
 			if req.Method != sip.ACK && p.registrar.permitsPeer(source) {
 				_ = tx.Respond(sip.NewResponseFromRequest(req, 400, "Bad Request", nil))
 			}

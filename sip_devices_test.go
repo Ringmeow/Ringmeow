@@ -105,3 +105,35 @@ func TestDebianSIPDigestRegistration(t *testing.T) {
 		})
 	}
 }
+
+// Only INVITE and ACK bodies are session descriptions: an incomplete one is
+// refused, while a hang-up with any body still reaches its dialog.
+func TestSDPGuardOnlyForSessionDescriptions(t *testing.T) {
+	phone := netip.MustParseAddr("192.168.0.30")
+	dialogs := &sipDialogPeers{registrar: &registrar{peer: phone, user: "6001"}}
+	dialogs.active.Store("dialog", phone)
+	hits := 0
+	handler := dialogs.middleware(func(*sip.Request, sip.ServerTransaction) { hits++ })
+	send := func(method sip.RequestMethod, body string) *registrarTestTx {
+		req := sip.NewRequest(method, sip.Uri{Host: "ringmeow.local"})
+		id := sip.CallIDHeader("dialog")
+		req.AppendHeader(&id)
+		req.SetBody([]byte(body))
+		req.SetSource(netip.AddrPortFrom(phone, 5060).String())
+		tx := new(registrarTestTx)
+		handler(req, tx)
+		return tx
+	}
+	if tx := send(sip.BYE, "c=finished\r\n"); hits != 1 || tx.last != 0 {
+		t.Fatalf("a hang-up with a non-SDP body was stopped: hits %d, response %d", hits, tx.last)
+	}
+	if tx := send(sip.ACK, "v=0\r\nc=IN IP4\r\n"); hits != 1 || tx.last != 0 {
+		t.Fatalf("an ACK with an incomplete connection line passed or was answered: hits %d, response %d", hits, tx.last)
+	}
+	if tx := send(sip.INVITE, "v=0\r\nc=IN IP4\r\n"); hits != 1 || tx.last != 400 {
+		t.Fatalf("an INVITE with an incomplete connection line got %d (hits %d), want 400", tx.last, hits)
+	}
+	if tx := send(sip.ACK, "v=0\r\nc=IN IP4 192.168.0.30\r\n"); hits != 2 || tx.last != 0 {
+		t.Fatalf("a complete ACK did not reach its dialog: hits %d, response %d", hits, tx.last)
+	}
+}
