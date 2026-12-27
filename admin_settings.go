@@ -41,6 +41,7 @@ type passwordValues struct {
 	AllowAllCalls         bool            `json:",omitempty"`
 	Alerts                alertSettings   `json:",omitempty"`
 	CallListsSent         callListsSent   `json:",omitempty"`
+	UpdateMailVersion     string          `json:",omitempty"` // version the update e-mail was handled for
 	Webhook               webhookSettings `json:",omitempty"`
 	Admin                 [32]byte
 	AdminSalt             [16]byte

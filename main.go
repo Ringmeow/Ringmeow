@@ -700,7 +700,9 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 	defer listTicker.Stop()
 	go sendCallLists(ctx, passwords, func(settings passwordValues, account string) string {
 		return callLineTitle(accounts, settings, account)
-	}, sendAlertEmail, time.Now, listTicker.C)
+	}, func() string { return ringmeowHealth(accounts, passwords, registry) }, sendAlertEmail, time.Now, listTicker.C)
+	go watchPhones(ctx, passwords, registry)
+	go sendUpdateMail(ctx, passwords, appVersion, sendAlertEmail, []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute, time.Hour})
 	for _, account := range accounts.list() {
 		account.reconnect()
 	}

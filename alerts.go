@@ -49,6 +49,8 @@ type alertSettings struct {
 	Missed         bool   `json:",omitempty"` // an e-mail for each missed call
 	MissedSilenced bool   `json:",omitempty"` // also calls silenced by Do Not Disturb
 	Blocked        bool   `json:",omitempty"` // an e-mail when a blocked caller tries to call
+	PhoneOffline   bool   `json:",omitempty"` // an e-mail when a phone stops logging in, and when it is back
+	Updates        bool   `json:",omitempty"` // an e-mail with what's new after an update
 	Daily          bool   `json:",omitempty"` // a daily list of calls
 	DailyAt        string `json:",omitempty"` // its time, "HH:MM"; "" means 08:00
 	Weekly         bool   `json:",omitempty"` // a weekly list of calls

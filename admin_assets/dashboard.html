@@ -641,8 +641,9 @@
     <details class="panel settings-view" id="alerts" data-dashboard-view="alerts" data-title="Alerts" data-description="Choose how to hear about missed calls, your calls and WhatsApp disconnections." {{if .ShowAlerts}}open{{end}}>
       <summary class="password-summary"><h2>Alerts</h2></summary>
       <form class="add" action="/alerts" method="post">
+        <button name="action" value="save" class="default-submit" tabindex="-1" aria-hidden="true">Save alerts</button>
         <input type="hidden" name="token" value="{{.FormToken}}">
-        <p class="lead">Ringmeow can ring your phones when WhatsApp disconnects and send you e-mails about missed calls and your calls. Tick what you would like.</p>
+        <p class="lead">Ringmeow can ring your phones when WhatsApp disconnects and send you e-mails about your calls, your phones and updates. Tick what you would like.</p>
         <div class="option-card">
         <h3 class="option-title">E-mail settings</h3>
         <p class="detail">Every e-mail from Ringmeow is sent through your own e-mail account, straight from this Ringmeow. Choose your provider and Ringmeow fills in its server details, or choose Other to type them. The connection is always encrypted.</p>
@@ -690,19 +691,22 @@
         <div class="option-sub" data-alert-reveal="call-missed">
           <p class="detail">Straight after an incoming call that nobody answered: who called, on which line, when and why it was missed.</p>
           <label class="inline-choice"><input type="checkbox" name="call-missed-silenced" value="yes" {{if .Alerts.MissedSilenced}}checked{{end}}> Also calls silenced by Do Not Disturb</label>
+          <button name="action" value="test-missed" class="logout test-button">Send a test</button>
         </div>
         <label class="inline-choice option-choice"><input type="checkbox" name="call-blocked" value="yes" {{if .Alerts.Blocked}}checked{{end}}> E-mail me when a blocked caller tries to call</label>
         <div class="option-sub" data-alert-reveal="call-blocked">
           <p class="detail">Straight after Ringmeow blocks a call: who tried to call, on which line and when. Your phones do not ring for them.</p>
+          <button name="action" value="test-blocked" class="logout test-button">Send a test</button>
         </div>
         <label class="inline-choice option-choice"><input type="checkbox" name="call-daily" value="yes" {{if .Alerts.Daily}}checked{{end}}> Daily call list</label>
         <div class="option-sub" data-alert-reveal="call-daily">
           <p class="detail">Yesterday's calls, missed calls first, with how long each answered call lasted.</p>
           <div class="fields"><label>Send it at<input type="time" name="call-daily-at" value="{{.Alerts.DailyAt}}" step="300"></label></div>
+          <button name="action" value="test-daily" class="logout test-button">Send a test</button>
         </div>
         <label class="inline-choice option-choice"><input type="checkbox" name="call-weekly" value="yes" {{if .Alerts.Weekly}}checked{{end}}> Weekly call list</label>
         <div class="option-sub" data-alert-reveal="call-weekly">
-          <p class="detail">The calls of the 7 days before, missed calls first.</p>
+          <p class="detail">The calls of the 7 days before, missed calls first, then a Ringmeow health check: whether each phone and WhatsApp account is online, and how much storage is free.</p>
           <div class="fields">
           <label>Send it on
             <select name="call-weekly-on">
@@ -711,8 +715,23 @@
           </label>
           <label>at<input type="time" name="call-weekly-at" value="{{.Alerts.WeeklyAt}}" step="300"></label>
           </div>
+          <button name="action" value="test-weekly" class="logout test-button">Send a test</button>
         </div>
         <label class="inline-choice option-choice"><input type="checkbox" name="call-quiet-days" value="yes" {{if .Alerts.QuietDays}}checked{{end}}> Send the lists even when there were no calls</label>
+        </div>
+        <div class="option-card">
+        <h3 class="option-title">Phones and updates</h3>
+        <p class="detail">E-mails about Ringmeow itself.</p>
+        <label class="inline-choice option-choice"><input type="checkbox" name="phone-offline" value="yes" {{if .Alerts.PhoneOffline}}checked{{end}}> E-mail me when a phone goes offline</label>
+        <div class="option-sub" data-alert-reveal="phone-offline">
+          <p class="detail">When a phone on the Phones page has not logged in to Ringmeow for 10 minutes, and again when it is back. With a phone system such as a FRITZ!Box or a PBX, this is the box itself, not one handset behind it. The e-mail uses the name you gave it on the Phones page.</p>
+          <button name="action" value="test-phone" class="logout test-button">Send a test</button>
+        </div>
+        <label class="inline-choice option-choice"><input type="checkbox" name="update-mail" value="yes" {{if .Alerts.Updates}}checked{{end}}> E-mail me when Ringmeow updates</label>
+        <div class="option-sub" data-alert-reveal="update-mail">
+          <p class="detail">After Ringmeow installs an update: the new version and what's new.</p>
+          <button name="action" value="test-update" class="logout test-button">Send a test</button>
+        </div>
         </div>
         <div class="option-card">
         <h3 class="option-title">WhatsApp disconnected</h3>
@@ -727,10 +746,12 @@
             </select>
           </label>
           </div>
+          <button name="action" value="test-ring" class="logout test-button">Send a test</button>
         </div>
         <label class="inline-choice option-choice"><input type="checkbox" name="alerts" value="yes" {{if .Alerts.Enabled}}checked{{end}}> E-mail me</label>
         <div class="option-sub" data-alert-reveal="alerts">
           <p class="detail">An e-mail when an account disconnects and another when it connects again.</p>
+          <button name="action" value="test-disconnect" class="logout test-button">Send a test</button>
         </div>
         <div class="fields">
           <label>Alert after

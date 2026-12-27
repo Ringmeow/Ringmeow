@@ -54,7 +54,7 @@ func (s alertSettings) weeklyOn() string {
 
 // callMails reports whether any call history e-mail is switched on.
 func (s alertSettings) callMails() bool {
-	return s.Missed || s.Blocked || s.Daily || s.Weekly
+	return s.Missed || s.Blocked || s.Daily || s.Weekly || s.PhoneOffline || s.Updates
 }
 
 // missedCall reports whether a call counts as missed: an incoming call that
@@ -140,7 +140,7 @@ func missedCallMail(entry callLogEntry, line string, zone *time.Location) (subje
 // (not including) `to`. calls is Call history, newest first; lines names
 // each line. full says Call history was full, so calls before its oldest
 // one may be missing.
-func callListMail(s alertSettings, calls []callLogEntry, from, to time.Time, weekly bool, line func(string) string) (subject, text string, any bool) {
+func callListMail(s alertSettings, calls []callLogEntry, from, to time.Time, weekly bool, line func(string) string, health string) (subject, text string, any bool) {
 	var listed []callLogEntry
 	for _, call := range calls {
 		if !call.At.Before(from) && call.At.Before(to) {
@@ -169,7 +169,7 @@ func callListMail(s alertSettings, calls []callLogEntry, from, to time.Time, wee
 	}
 	if len(listed) == 0 {
 		subject = "Ringmeow: no calls " + period
-		text = "There were no calls " + period + ".\n\nYou get this e-mail because the " + listName(weekly) + " is ticked under Alerts in the Ringmeow Dashboard.\n"
+		text = "There were no calls " + period + ".\n" + health + "\nYou get this e-mail because the " + listName(weekly) + " is ticked under Alerts in the Ringmeow Dashboard.\n"
 		return subject, text, false
 	}
 	plural := func(n int, one string) string {
@@ -223,6 +223,7 @@ func callListMail(s alertSettings, calls []callLogEntry, from, to time.Time, wee
 	if len(calls) >= maxRecentCalls && calls[len(calls)-1].At.After(from) {
 		fmt.Fprintf(&b, "\nCall history keeps the last %d calls, so earlier calls in this period are not listed.\n", maxRecentCalls)
 	}
+	b.WriteString(health)
 	b.WriteString("\nYou get this e-mail because the " + listName(weekly) + " is ticked under Alerts in the Ringmeow Dashboard.\n")
 	return subject, b.String(), true
 }
@@ -341,7 +342,7 @@ func (p *adminPasswords) noteCallListSent(ctx context.Context, weekly bool, date
 
 // sendCallLists checks every minute whether a list is due and sends it. A
 // list that cannot be sent is tried again every 15 minutes the same day.
-func sendCallLists(ctx context.Context, passwords *adminPasswords, line func(passwordValues, string) string, send func(context.Context, alertSettings, string, string) error, now func() time.Time, tick <-chan time.Time) {
+func sendCallLists(ctx context.Context, passwords *adminPasswords, line func(passwordValues, string) string, health func() string, send func(context.Context, alertSettings, string, string) error, now func() time.Time, tick <-chan time.Time) {
 	failed := map[bool]time.Time{}
 	for {
 		for {
@@ -353,7 +354,11 @@ func sendCallLists(ctx context.Context, passwords *adminPasswords, line func(pas
 				break
 			}
 			date := to.Format(time.DateOnly)
-			subject, text, any := callListMail(alerts, settings.RecentCalls, from, to, weekly, func(account string) string { return line(settings, account) })
+			report := ""
+			if weekly && health != nil {
+				report = health()
+			}
+			subject, text, any := callListMail(alerts, settings.RecentCalls, from, to, weekly, func(account string) string { return line(settings, account) }, report)
 			if any || alerts.QuietDays {
 				if err := send(ctx, alerts, subject, text); err != nil {
 					failed[weekly] = current

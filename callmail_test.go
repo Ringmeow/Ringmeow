@@ -106,7 +106,7 @@ func TestCallListMail(t *testing.T) {
 		{At: day.Add(-time.Minute).UTC(), Caller: "Yesterday", Outcome: callAnswered, Account: "a"},
 	}
 	line := func(account string) string { return map[string]string{"a": "Home", "b": "Work"}[account] }
-	subject, text, any := callListMail(mailOK, calls, day, day.AddDate(0, 0, 1), false, line)
+	subject, text, any := callListMail(mailOK, calls, day, day.AddDate(0, 0, 1), false, line, "")
 	if !any || subject != "Ringmeow: 4 calls on Saturday 26 December, 1 missed" {
 		t.Fatalf("subject %q, any %v", subject, any)
 	}
@@ -127,12 +127,12 @@ func TestCallListMail(t *testing.T) {
 		t.Error("the list must be oldest first")
 	}
 	// Weekly: the day is shown with each time.
-	_, text, _ = callListMail(mailOK, calls, day.AddDate(0, 0, -6), day.AddDate(0, 0, 1), true, line)
+	_, text, _ = callListMail(mailOK, calls, day.AddDate(0, 0, -6), day.AddDate(0, 0, 1), true, line, "")
 	if !strings.Contains(text, "Calls from Sunday 20 December to Saturday 26 December") || !strings.Contains(text, "Sat 26 Dec 09:14  Incoming") {
 		t.Errorf("weekly list:\n%s", text)
 	}
 	// A day without calls.
-	subject, text, any = callListMail(mailOK, calls, day.AddDate(0, 0, -3), day.AddDate(0, 0, -2), false, line)
+	subject, text, any = callListMail(mailOK, calls, day.AddDate(0, 0, -3), day.AddDate(0, 0, -2), false, line, "")
 	if any || subject != "Ringmeow: no calls on Wednesday 23 December" || !strings.Contains(text, "There were no calls on Wednesday 23 December.") {
 		t.Errorf("empty list: %q %v\n%s", subject, any, text)
 	}
@@ -141,7 +141,7 @@ func TestCallListMail(t *testing.T) {
 	for i := range full {
 		full[i] = callLogEntry{At: at(23, 0).Add(-time.Duration(i) * time.Second), Caller: "Many", Outcome: callAnswered}
 	}
-	if _, text, _ := callListMail(mailOK, full, day, day.AddDate(0, 0, 1), false, line); !strings.Contains(text, "keeps the last 200 calls") {
+	if _, text, _ := callListMail(mailOK, full, day, day.AddDate(0, 0, 1), false, line, ""); !strings.Contains(text, "keeps the last 200 calls") {
 		t.Error("a full Call history must say earlier calls are not listed")
 	}
 }
@@ -282,7 +282,7 @@ func TestSendCallListsOncePerDay(t *testing.T) {
 	tick := make(chan time.Time)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	go sendCallLists(ctx, p, func(passwordValues, string) string { return "Home" }, send, clock, tick)
+	go sendCallLists(ctx, p, func(passwordValues, string) string { return "Home" }, nil, send, clock, tick)
 	step := func(at time.Time, failing bool) {
 		set(at, failing)
 		tick <- at

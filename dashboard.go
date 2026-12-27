@@ -1046,6 +1046,8 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			Missed:         r.PostForm.Get("call-missed") == "yes",
 			MissedSilenced: r.PostForm.Get("call-missed-silenced") == "yes",
 			Blocked:        r.PostForm.Get("call-blocked") == "yes",
+			PhoneOffline:   r.PostForm.Get("phone-offline") == "yes",
+			Updates:        r.PostForm.Get("update-mail") == "yes",
 			Daily:          r.PostForm.Get("call-daily") == "yes",
 			DailyAt:        strings.TrimSpace(r.PostForm.Get("call-daily-at")),
 			Weekly:         r.PostForm.Get("call-weekly") == "yes",
@@ -1060,6 +1062,34 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		}
 		saved := passwords.snapshot().Alerts
 		message := "Alert settings saved."
+		if action := r.PostForm.Get("action"); action == "test-ring" {
+			result, ok := startTestRing(accounts)
+			status := http.StatusOK
+			if !ok {
+				status = http.StatusBadRequest
+			}
+			render(w, r, status, "Settings saved. "+result, false)
+			return
+		} else if kind, found := strings.CutPrefix(action, "test-"); found {
+			settings := passwords.snapshot()
+			subject, text, ok := sampleMail(kind, settings, time.Now(), time.Local, func(account string) string {
+				return callLineTitle(accounts, settings, account)
+			}, func() string { return ringmeowHealth(accounts, passwords, registry) })
+			if !ok {
+				render(w, r, http.StatusBadRequest, "Settings saved. Unknown test.", false)
+				return
+			}
+			if !saved.mailReady() {
+				render(w, r, http.StatusBadRequest, "Settings saved. Fill in the e-mail settings before sending a test.", false)
+				return
+			}
+			if err := sendAlertEmail(r.Context(), saved, subject, text); err != nil {
+				render(w, r, http.StatusBadGateway, "Settings saved. The test e-mail could not be sent. "+err.Error(), false)
+				return
+			}
+			render(w, r, http.StatusOK, "Settings saved. A test e-mail was sent to "+saved.To+".", false)
+			return
+		}
 		if r.PostForm.Get("action") == "test" {
 			if !saved.Ring && !saved.mailReady() {
 				render(w, r, http.StatusBadRequest, "Settings saved. Fill in the e-mail settings or tick Ring my phones before sending a test.", false)
