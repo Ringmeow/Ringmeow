@@ -66,7 +66,7 @@ func TestOverviewHealthAndChecklist(t *testing.T) {
 		`<dt>Server (registrar)</dt><dd><span class="copy-value">192.168.50.5</span></dd>`,
 		`<dt>Username</dt><dd><span class="copy-value">6001</span></dd>`,
 		`<form action="/sip-devices/test-ring" method="post" class="phone-test">`,
-		`<summary>Advanced mail settings</summary>`,
+		`<select name="alert-provider">`,
 		`<a href="#sip-setup"><span aria-hidden="true">▣</span> Phones</a>`,
 	} {
 		if !strings.Contains(html, part) {

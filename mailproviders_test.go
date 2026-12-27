@@ -14,7 +14,7 @@ func TestMailProvidersAreComplete(t *testing.T) {
 			t.Errorf("%q: missing or repeated ID", p.Name)
 		}
 		seen[p.ID] = true
-		if p.Name == "" || p.Login == "" || p.Password == "" || p.LinkText == "" {
+		if p.Name == "" || p.UserHint == "" || p.AccessHint == "" || p.LinkText == "" {
 			t.Errorf("%s: missing text", p.ID)
 		}
 		if p.Port != 587 && p.Port != 465 || (p.Port == 587) != (p.Security == "starttls") {

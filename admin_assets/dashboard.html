@@ -657,8 +657,8 @@
           </label>
         </div>
         {{range .MailProviders}}<div class="provider-tip" data-provider-tip="{{.ID}}" {{if ne .ID $.MailProvider}}hidden{{end}}>
-          <p><strong>Username:</strong> {{.Login}}</p>
-          <p><strong>Password:</strong> {{.Password}}</p>
+          <p><strong>Username:</strong> {{.UserHint}}</p>
+          <p><strong>Password:</strong> {{.AccessHint}}</p>
           {{if .AppPassword}}<p>{{$.AppPasswordNote}}</p>{{end}}
           {{if .Tip}}<p>{{.Tip}}</p>{{end}}
           <p><a href="{{.Link}}" target="_blank" rel="noopener noreferrer">{{.LinkText}} <span aria-hidden="true">↗</span></a></p>
