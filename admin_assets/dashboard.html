@@ -29,10 +29,10 @@
     <a href="#webhook"><span aria-hidden="true">⇢</span> Webhook for calls</a>
     <div class="nav-label">Settings</div>
     {{if .SIPAddress}}<a href="#sip-setup"><span aria-hidden="true">▣</span> Phones</a>{{end}}
-    <a href="#passwords"><span aria-hidden="true">⚿</span> Passwords</a>
+    <a href="#passwords"><span class="drawn-icon" aria-hidden="true"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M5 7.2V5a3 3 0 0 1 6 0v2.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path fill-rule="evenodd" d="M3.5 7h9a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1zM8 9.2a1.25 1.25 0 0 0-.6 2.35V13h1.2v-1.45A1.25 1.25 0 0 0 8 9.2z"/></svg></span> Passwords</a>
     <a href="#connection"><span aria-hidden="true">⚙</span> Connection &amp; ports</a>
     {{if .CanBackup}}<a href="#updates"><span aria-hidden="true">↻</span> Software updates</a>
-    <a href="#backup"><span aria-hidden="true">▤</span> Backup &amp; restore</a>{{end}}
+    <a href="#backup"><span class="drawn-icon" aria-hidden="true"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M1.5 3a.6.6 0 0 1 .6-.6h11.8a.6.6 0 0 1 .6.6v2.6a.6.6 0 0 1-.6.6H2.1a.6.6 0 0 1-.6-.6z"/><path fill-rule="evenodd" d="M2.5 7.1h11v6.4a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1zM6 8.7a.6.6 0 0 0 0 1.2h4a.6.6 0 0 0 0-1.2z"/></svg></span> Backup &amp; restore</a>{{end}}
     <div class="nav-label">System</div>
     <a href="#system"><span aria-hidden="true">⚙</span> System</a>
     <a href="#log"><span aria-hidden="true">≡</span> Log</a>
@@ -111,7 +111,7 @@
           {{if .SIPDeviceStatuses}}<form action="/test-ring" method="post" class="health-test"><input type="hidden" name="token" value="{{.FormToken}}"><button title="Rings each connected phone for 20 seconds, showing Ringmeow test. Answer to hear a cat meow.">☎ Ring my phones</button></form>{{end}}
         </div>
         <ul id="health-list"{{if not $health}} hidden{{end}}>{{range $health}}<li{{if .Static}} data-static{{end}}><a href="{{.Link}}">{{.Text}} <span aria-hidden="true">›</span></a></li>{{end}}</ul>
-        {{if and .BackupDue (linkedAccountCount .Accounts)}}<p class="backup-reminder"><span aria-hidden="true">▤</span> {{if .LastBackup}}Your last backup was on {{.LastBackup}}.{{else}}You have not downloaded a backup yet.{{end}} A backup lets you restore your accounts and settings if this machine fails. <a href="#backup">Back up now <span aria-hidden="true">›</span></a></p>{{end}}
+        {{if and .BackupDue (linkedAccountCount .Accounts)}}<p class="backup-reminder"><span class="drawn-icon" aria-hidden="true"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M1.5 3a.6.6 0 0 1 .6-.6h11.8a.6.6 0 0 1 .6.6v2.6a.6.6 0 0 1-.6.6H2.1a.6.6 0 0 1-.6-.6z"/><path fill-rule="evenodd" d="M2.5 7.1h11v6.4a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1zM6 8.7a.6.6 0 0 0 0 1.2h4a.6.6 0 0 0 0-1.2z"/></svg></span> {{if .LastBackup}}Your last backup was on {{.LastBackup}}.{{else}}You have not downloaded a backup yet.{{end}} A backup lets you restore your accounts and settings if this machine fails. <a href="#backup">Back up now <span aria-hidden="true">›</span></a></p>{{end}}
       </section>
       {{if .GuidePending}}
       <details class="panel overview-panel" id="guide-reminder" open>
@@ -157,7 +157,7 @@
         {{if .SIPAddress}}<a href="#sip-setup"><span aria-hidden="true" class="quick-icon">☎</span><span><strong>Set up a phone</strong><small>Home phone, FRITZ!Box, PBX or app</small></span><b aria-hidden="true">›</b></a>{{end}}
         <a href="#outgoing"><span aria-hidden="true" class="quick-icon">↗</span><span><strong>Outgoing calls</strong><small>Call WhatsApp from SIP</small></span><b aria-hidden="true">›</b></a>
         {{if .CanBackup}}<a href="#updates"><span aria-hidden="true" class="quick-icon">↻</span><span><strong>Software updates</strong><small>Check for a new version</small></span><b aria-hidden="true">›</b></a>
-        <a href="#backup"><span aria-hidden="true" class="quick-icon">▤</span><span><strong>Backup &amp; restore</strong><small>Keep your settings safe</small></span><b aria-hidden="true">›</b></a>{{end}}
+        <a href="#backup"><span aria-hidden="true" class="quick-icon drawn-icon"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M1.5 3a.6.6 0 0 1 .6-.6h11.8a.6.6 0 0 1 .6.6v2.6a.6.6 0 0 1-.6.6H2.1a.6.6 0 0 1-.6-.6z"/><path fill-rule="evenodd" d="M2.5 7.1h11v6.4a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1zM6 8.7a.6.6 0 0 0 0 1.2h4a.6.6 0 0 0 0-1.2z"/></svg></span><span><strong>Backup &amp; restore</strong><small>Keep your settings safe</small></span><b aria-hidden="true">›</b></a>{{end}}
       </div></section>
     </div>
     <section class="panel settings-view" id="call-history" data-dashboard-view="call-history" data-title="Call history" data-description="Every WhatsApp call to and from your accounts, newest first.">
