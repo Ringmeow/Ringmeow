@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -33,8 +34,19 @@ func TestDashboardHasRealTopStripForIPhone(t *testing.T) {
 			t.Errorf("dashboard.css is missing %q (the strip must cover exactly the gap above the top bar)", want)
 		}
 	}
-	if strings.Contains(string(css), "pointer-events: none; } /* status-fill */") || strings.Contains(string(css), "top: -120px") {
-		t.Error("the strip must take clicks (Safari ignores elements that don't) and 1.0.30's stretched strip must stay undone")
+	// Every rule for the strip, including the phone one, must leave it
+	// clickable: Safari ignores elements that don't take clicks.
+	rules := regexp.MustCompile(`(?m)^\s*\.dashboard-page > \.status-fill \{[^}]*\}`).FindAllString(string(css), -1)
+	if len(rules) != 2 {
+		t.Fatalf("want 2 status-fill rules (window and phones), got %d", len(rules))
+	}
+	for _, rule := range rules {
+		if strings.Contains(rule, "pointer-events") {
+			t.Errorf("the strip must take clicks: %s", strings.TrimSpace(rule))
+		}
+	}
+	if strings.Contains(string(css), "top: -120px") {
+		t.Error("1.0.30's stretched strip must stay undone")
 	}
 }
 
@@ -54,5 +66,10 @@ func TestPhoneMenuOpensUnderTheTopBar(t *testing.T) {
 	}
 	if !strings.Contains(string(js), `menu.style.setProperty("--menu-top", Math.round(bar.getBoundingClientRect().bottom + 8) + "px")`) {
 		t.Error("dashboard.js must set --menu-top from the top bar when the menu opens")
+	}
+	for _, want := range []string{`window.addEventListener("resize", replaceOpenMenu)`, `new ResizeObserver(replaceOpenMenu).observe(bar)`} {
+		if !strings.Contains(string(js), want) {
+			t.Errorf("the open menu must follow the top bar when sizes change: missing %s", want)
+		}
 	}
 }

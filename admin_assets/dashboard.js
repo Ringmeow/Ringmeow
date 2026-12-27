@@ -861,14 +861,24 @@ if (navigator.clipboard) {
 const menuToggle = document.querySelector(".menu-toggle");
 const menu = document.getElementById("dashboard-menu");
 if (menuToggle && menu) {
+  // On phones the menu drops down just under the top bar, wherever the page
+  // is scrolled to (see dashboard.css).
+  const bar = document.querySelector(".dashboard-page > .top");
+  const placeMenu = () => {
+    if (bar) menu.style.setProperty("--menu-top", Math.round(bar.getBoundingClientRect().bottom + 8) + "px");
+  };
   const setMenu = (open) => {
-    // On phones the menu drops down just under the top bar, wherever the
-    // page is scrolled to (see dashboard.css).
-    const bar = document.querySelector(".dashboard-page > .top");
-    if (open && bar) menu.style.setProperty("--menu-top", Math.round(bar.getBoundingClientRect().bottom + 8) + "px");
+    if (open) placeMenu();
     menu.classList.toggle("open", open);
     menuToggle.setAttribute("aria-expanded", String(open));
   };
+  // Keep the open menu under the bar if the bar or the window changes size,
+  // for example when the phone is turned or the bar's buttons wrap.
+  const replaceOpenMenu = () => {
+    if (menu.classList.contains("open")) placeMenu();
+  };
+  window.addEventListener("resize", replaceOpenMenu);
+  if (bar && "ResizeObserver" in window) new ResizeObserver(replaceOpenMenu).observe(bar);
   menuToggle.addEventListener("click", () => setMenu(!menu.classList.contains("open")));
   menu.addEventListener("click", (event) => {
     if (event.target.closest("a")) setMenu(false);
