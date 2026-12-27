@@ -37,3 +37,22 @@ func TestDashboardHasRealTopStripForIPhone(t *testing.T) {
 		t.Error("the strip must take clicks (Safari ignores elements that don't) and 1.0.30's stretched strip must stay undone")
 	}
 }
+
+// On phones the open menu must drop down under the top bar wherever the page
+// is scrolled to; in the page it opened off the screen after scrolling down.
+func TestPhoneMenuOpensUnderTheTopBar(t *testing.T) {
+	css, err := os.ReadFile("admin_assets/dashboard.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(css), ".dashboard-page > .dashboard-sidebar.open { position: fixed; z-index: 12; top: var(--menu-top, 76px);") {
+		t.Error("the open phone menu must be fixed just under the top bar")
+	}
+	js, err := os.ReadFile("admin_assets/dashboard.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(js), `menu.style.setProperty("--menu-top", Math.round(bar.getBoundingClientRect().bottom + 8) + "px")`) {
+		t.Error("dashboard.js must set --menu-top from the top bar when the menu opens")
+	}
+}

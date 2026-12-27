@@ -692,6 +692,11 @@ html.christmas .dashboard-sidebar { border-right: 2px solid var(--rm-navy); }
   .menu-toggle { display: inline-flex; align-items: center; gap: 6px; }
   .dashboard-sidebar { display: none; position: static; max-height: none; margin: 12px 10px 0; padding: 10px; border: 2px solid var(--rm-navy); border-radius: 18px; }
   .dashboard-sidebar.open { display: block; }
+  /* The open menu drops down just under the top bar wherever the page is
+     scrolled to (it used to open above the first card, off the screen once
+     you had scrolled down), and scrolls if it is taller than the screen.
+     dashboard.js sets --menu-top from the top bar. */
+  .dashboard-page > .dashboard-sidebar.open { position: fixed; z-index: 12; top: var(--menu-top, 76px); left: 10px; right: 10px; margin: 0; max-height: calc(100vh - var(--menu-top, 76px) - 10px); max-height: calc(100dvh - var(--menu-top, 76px) - 10px); overflow: auto; overscroll-behavior: contain; box-shadow: 4px 4px 0 var(--rm-navy); }
   .dashboard-sidebar nav { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 6px; }
   .dashboard-sidebar .nav-label { display: block; grid-column: 1 / -1; padding: 12px 8px 3px; }
   .dashboard-sidebar a { font-size: .9rem; padding: 10px 8px; }

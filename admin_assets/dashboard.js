@@ -862,6 +862,10 @@ const menuToggle = document.querySelector(".menu-toggle");
 const menu = document.getElementById("dashboard-menu");
 if (menuToggle && menu) {
   const setMenu = (open) => {
+    // On phones the menu drops down just under the top bar, wherever the
+    // page is scrolled to (see dashboard.css).
+    const bar = document.querySelector(".dashboard-page > .top");
+    if (open && bar) menu.style.setProperty("--menu-top", Math.round(bar.getBoundingClientRect().bottom + 8) + "px");
     menu.classList.toggle("open", open);
     menuToggle.setAttribute("aria-expanded", String(open));
   };

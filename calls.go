@@ -158,7 +158,7 @@ const backupReminderAge = 90 * 24 * time.Hour
 // an entry get a plain "updated" note with a link to the release notes.
 func whatsNew(version string) string {
 	notes := map[string]string{
-		"1.0.31": "On iPhone, the Dashboard now really stops the page showing between the clock and the top bar when you scroll; 1.0.30's change didn't on a real iPhone. Nothing else changes.",
+		"1.0.31": "On iPhone, the Dashboard now really stops the page showing between the clock and the top bar when you scroll; 1.0.30's change didn't on a real iPhone. On phones, the Menu button now opens the menu just under the top bar even after you scroll down, instead of off the screen at the top of the page. Nothing else changes.",
 		"1.0.30": "A first try at stopping the Dashboard showing the page behind the clock on iPhone (finished in 1.0.31). Nothing else changes.",
 		"1.0.29": "Outgoing WhatsApp calls are no longer marked experimental in the Dashboard and the guides. Nothing else changes.",
 		"1.0.28": "If WhatsApp ends a number's link and you scan the QR code again, a number with its own SIP login now gets it back, so your phone needs no new password. Pair the same number within 30 days. Nothing else changes.",

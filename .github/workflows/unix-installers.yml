@@ -1068,10 +1068,11 @@ jobs:
           (cd dist && printf '%s  Ringmeow.deb\n' "$(cat Ringmeow.deb.sha256)" | sha256sum -c -)
           tag="v$(dpkg-deb -f dist/Ringmeow.deb Version)"
           cat > release-notes.md <<'NOTES'
-          ### On iPhone, the page no longer shows behind the clock (finished)
+          ### On phones: the clock area is fixed on iPhone, and the Menu button works after scrolling
 
           - **Dashboard on iPhone:** when you scroll, the cards no longer show through between the clock and the top bar. A thin cream strip now sits at the very top of the screen, above the gap over the top bar, which Safari on iPhone uses to colour the clock area. 1.0.30's change didn't do this on a real iPhone, so it is undone.
-          - Nothing else changes: it looks the same on other phones and computers, and no settings, calls or saved data are touched.
+          - **Menu on phones:** after scrolling down, the Menu button now opens the menu just under the top bar. Before, it opened at the top of the page, off the screen, so the button seemed to do nothing. A long menu scrolls on its own, and the page stays where you were.
+          - Nothing else changes: computers look the same, and no settings, calls or saved data are touched.
 
           ### Earlier in 1.0.30: a first try at the iPhone clock area
 
