@@ -81,7 +81,7 @@
       <form action="/updates/install" method="post">
         <input type="hidden" name="token" value="{{.FormToken}}">
         <input type="hidden" name="version" value="{{.AvailableUpdate}}">
-        <button>Upgrade now</button>
+        <button><span aria-hidden="true">⤓</span> Upgrade now</button>
       </form>
     </div>
     {{else}}<p class="notice {{if .Failed}}error{{end}}" role="status" data-notice-view="{{.InitialView}}">{{.Message}}</p>{{end}}
@@ -90,7 +90,7 @@
     <div id="link-warning" class="link-warning" role="alert" {{if not (linkWarning .Accounts)}}hidden{{end}}>
       <strong>WhatsApp is disconnected</strong>
       <p>WhatsApp calls to these numbers cannot ring your phones until they connect again:</p>
-      <ul id="link-warning-list">{{range .Accounts}}{{if .LinkWarning}}<li>{{if .FriendlyName}}{{.FriendlyName}}{{else}}WhatsApp account {{.Number}}{{end}}{{if .Name}} ({{.Name}}){{else if .RemovedName}} ({{.RemovedName}}){{end}}: disconnected since {{.OfflineSince}}. {{if .LinkRemoved}}The link was removed on the phone. Pair it again. If it had its own SIP login, pairing the same number within 30 days brings it back.{{else}}Ringmeow keeps trying to reconnect.{{end}}{{if and .LinkRemoved (not .PairingActive) (eq .WhatsApp "Disconnected")}} <form class="pair-again" action="/pair" method="post"><input type="hidden" name="token" value="{{$.FormToken}}"><input type="hidden" name="id" value="{{.ID}}"><button>Pair again</button></form>{{end}}</li>{{end}}{{end}}</ul>
+      <ul id="link-warning-list">{{range .Accounts}}{{if .LinkWarning}}<li>{{if .FriendlyName}}{{.FriendlyName}}{{else}}WhatsApp account {{.Number}}{{end}}{{if .Name}} ({{.Name}}){{else if .RemovedName}} ({{.RemovedName}}){{end}}: disconnected since {{.OfflineSince}}. {{if .LinkRemoved}}The link was removed on the phone. Pair it again. If it had its own SIP login, pairing the same number within 30 days brings it back.{{else}}Ringmeow keeps trying to reconnect.{{end}}{{if and .LinkRemoved (not .PairingActive) (eq .WhatsApp "Disconnected")}} <form class="pair-again" action="/pair" method="post"><input type="hidden" name="token" value="{{$.FormToken}}"><input type="hidden" name="id" value="{{.ID}}"><button><span aria-hidden="true">◉</span> Pair again</button></form>{{end}}</li>{{end}}{{end}}</ul>
       <a href="#pairing">Check WhatsApp accounts <span aria-hidden="true">›</span></a>
     </div>
     <div id="dashboard-overview" data-dashboard-view="overview" data-title="Ringmeow dashboard" data-description="Everything you need to manage your WhatsApp calls.">
@@ -116,7 +116,7 @@
       {{if .GuidePending}}
       <details class="panel overview-panel" id="guide-reminder" open>
         <summary>Finish setting up Ringmeow</summary>
-        <button type="button" id="guide-start" hidden>Open setup guide</button>
+        <button type="button" id="guide-start" hidden><span aria-hidden="true">?</span> Open setup guide</button>
         <button type="button" class="logout" id="guide-dismiss">Dismiss reminder</button>
         <p role="alert" id="dismiss-error" hidden>Could not save this change. Try again.</p>
         <ol class="guide-steps">
@@ -172,7 +172,7 @@
     </section>
     {{if .CanScheduleUpdates}}
     <section class="panel settings-view" id="help" data-dashboard-view="help" data-title="Help" data-description="Return to setup or read device instructions.">
-      <button type="button" id="guide-reopen">Open setup guide</button>
+      <button type="button" id="guide-reopen"><span aria-hidden="true">?</span> Open setup guide</button>
       <p><a href="https://github.com/Ringmeow/Ringmeow/blob/main/docs/SETUP.md" target="_blank" rel="noopener noreferrer">Installation and SIP device guide ↗</a></p>
     </section>
     {{end}}
@@ -198,12 +198,12 @@
       </dl>
       <p class="detail">Values are read when this page loads. Reload the page to refresh them.</p>{{end}}{{end}}
       <h2>Maintenance</h2>
-      {{if .CanRestart}}<p class="detail">Restarting Ringmeow ends active calls and requires you to sign in again.</p><form id="restart-form" action="/restart" method="post"><input type="hidden" name="token" value="{{.FormToken}}"><button class="logout">Restart Ringmeow</button></form>{{else}}<p class="detail">Restart is not available on this installation.</p>{{end}}
+      {{if .CanRestart}}<p class="detail">Restarting Ringmeow ends active calls and requires you to sign in again.</p><form id="restart-form" action="/restart" method="post"><input type="hidden" name="token" value="{{.FormToken}}"><button class="logout"><span aria-hidden="true">↻</span> Restart Ringmeow</button></form>{{else}}<p class="detail">Restart is not available on this installation.</p>{{end}}
     {{if .CanPower}}
       <h2>Machine power</h2>
       <p class="detail">Shutting down or restarting the machine ends all calls. After a shutdown, someone must turn the machine back on in person.</p>
-      <form class="power-form" action="/system/power" method="post"><input type="hidden" name="token" value="{{.FormToken}}"><input type="hidden" name="action" value="shutdown"><label>Type SHUTDOWN to shut down the machine <input name="confirmation" autocomplete="off" spellcheck="false" required pattern="SHUTDOWN"></label><button class="danger">Shut down</button></form>
-      <form class="power-form" action="/system/power" method="post"><input type="hidden" name="token" value="{{.FormToken}}"><input type="hidden" name="action" value="reboot"><label>Type RESTART to restart the machine <input name="confirmation" autocomplete="off" spellcheck="false" required pattern="RESTART"></label><button class="danger">Restart machine</button></form>{{end}}
+      <form class="power-form" action="/system/power" method="post"><input type="hidden" name="token" value="{{.FormToken}}"><input type="hidden" name="action" value="shutdown"><label>Type SHUTDOWN to shut down the machine <input name="confirmation" autocomplete="off" spellcheck="false" required pattern="SHUTDOWN"></label><button class="danger"><span aria-hidden="true">⏻</span> Shut down</button></form>
+      <form class="power-form" action="/system/power" method="post"><input type="hidden" name="token" value="{{.FormToken}}"><input type="hidden" name="action" value="reboot"><label>Type RESTART to restart the machine <input name="confirmation" autocomplete="off" spellcheck="false" required pattern="RESTART"></label><button class="danger"><span aria-hidden="true">↻</span> Restart machine</button></form>{{end}}
     </section>
     <section class="panel settings-view" id="about" data-dashboard-view="about" data-title="About Ringmeow" data-description="">
       <img class="brand-image" src="/ringmeow-logo.svg" alt="Ringmeow" width="420" height="112">
@@ -231,7 +231,7 @@
           <label class="inline-choice"><input type="radio" name="mode" value="allow-list" {{if not .AllowAll}}checked{{end}}> Allow listed callers only</label>
           <label class="inline-choice"><input type="radio" name="mode" value="all" {{if .AllowAll}}checked{{end}}> Allow all calls except blocked callers</label>
         </fieldset>
-        <button>Save call policy</button>
+        <button>{{template "save-icon"}} Save call policy</button>
       </form>
       <h3 class="add">Allow list <span class="detail">· {{len .Callers}} allowed</span></h3>
       <p class="detail">★ Important callers still ring your phones when Do Not Disturb is on. Mark a caller as Important when you add or edit them. A caller must be on this allow list to be Important, and the block list always takes priority.</p>
@@ -248,9 +248,9 @@
               <label>Full name<input name="username" autocomplete="off" value="{{.Username}}" maxlength="40"></label>
             </div>
             <label class="inline-choice"><input type="checkbox" name="important" value="yes" {{if .Important}}checked{{end}}> ★ Important caller</label>
-            <button name="action" value="save">Save changes</button>
+            <button name="action" value="save">{{template "save-icon"}} Save changes</button>
             <button type="reset" class="logout cancel-edit">Cancel</button>
-            <button name="action" value="remove" class="danger" formnovalidate>Remove</button>
+            <button name="action" value="remove" class="danger" formnovalidate><span aria-hidden="true">✕</span> Remove</button>
           </form>
         </details></li>
       {{end}}
@@ -263,7 +263,7 @@
           <label>Full name <small>optional</small><input name="username" autocomplete="off" maxlength="40"></label>
         </div>
         <label class="inline-choice"><input type="checkbox" name="important" value="yes"> ★ Important caller</label>
-            <button name="action" value="save">Add caller</button>
+            <button name="action" value="save"><span aria-hidden="true">＋</span> Add caller</button>
       </form></details>
       {{if .BlockWarning}}<p class="notice error" role="alert">The block list could not be read. Forwarding is disabled. Adding an entry starts a fresh list and keeps a copy of the old file.</p>{{end}}
       <details class="add" id="block-list" {{if .AllowAll}}open{{end}}>
@@ -284,7 +284,7 @@
               <label>WhatsApp LID<input name="lid" inputmode="numeric" value="{{.LID}}" maxlength="20"></label>
               <label>Full name<input name="username" autocomplete="off" value="{{.Username}}" maxlength="40"></label>
             </div>
-            <button name="action" value="save">Save changes</button>
+            <button name="action" value="save">{{template "save-icon"}} Save changes</button>
             <button type="reset" class="logout cancel-edit">Cancel</button>
             <button name="action" value="remove" class="logout" formnovalidate>Unblock</button>
           </form>
@@ -316,7 +316,7 @@
         <div><h2>WhatsApp accounts</h2><p>In WhatsApp, open Linked devices and scan the QR code. Accounts can share the SIP line or use their own SIP credentials.</p></div>
         {{if .CanAddAccount}}<form action="/accounts" method="post">
           <input type="hidden" name="token" value="{{.FormToken}}">
-          <button>Add WhatsApp account</button>
+          <button><span aria-hidden="true">＋</span> Add WhatsApp account</button>
         </form>{{end}}
       </div>
       <p class="detail pairing-notice"><strong>Unofficial integration.</strong> Ringmeow™ is an independent project unaffiliated with WhatsApp or Meta. Review the <a href="https://www.whatsapp.com/legal/terms-of-service-uk/revisions/20250317/" target="_blank" rel="noopener noreferrer">WhatsApp terms</a> before pairing. WhatsApp can suspend accounts for terms violations. Pair only an account you own or are authorised to link. Calls and caller ID are forwarded to your configured SIP device.</p>
@@ -328,7 +328,7 @@
             <form action="/pair" method="post">
               <input type="hidden" name="token" value="{{$.FormToken}}">
               <input type="hidden" name="id" value="{{.ID}}">
-              <button {{if or .PairingActive (ne .WhatsApp "Disconnected")}}disabled{{end}}>Pair WhatsApp</button>
+              <button {{if or .PairingActive (ne .WhatsApp "Disconnected")}}disabled{{end}}><span aria-hidden="true">◉</span> Pair WhatsApp</button>
             </form>
             <form action="/pair/cancel" method="post" {{if not .CanCancelPairing}}hidden{{end}}>
               <input type="hidden" name="token" value="{{$.FormToken}}">
@@ -342,7 +342,7 @@
           <form action="/account-name" method="post">
             <input type="hidden" name="token" value="{{$.FormToken}}"><input type="hidden" name="id" value="{{.ID}}">
             <label>Account name<input name="name" value="{{.FriendlyName}}" maxlength="60" placeholder="e.g. Home"></label>
-            <p class="detail">Only displayed within Ringmeow. Leave blank to use the account number.</p><button>Save account name</button>
+            <p class="detail">Only displayed within Ringmeow. Leave blank to use the account number.</p><button>{{template "save-icon"}} Save account name</button>
           </form>
         </details>
         {{if $.CanAddAccount}}<details class="account-sip" {{if not .CanSetSIP}}hidden{{end}}>
@@ -368,7 +368,7 @@
             </div>
             <label>Current admin password<input name="current" type="password" autocomplete="current-password" required></label>
             <div class="pair-actions">
-              <button name="action" value="save">Save dedicated SIP credentials</button>
+              <button name="action" value="save">{{template "save-icon"}} Save dedicated SIP credentials</button>
               <button name="action" value="shared" class="logout use-shared" formnovalidate {{if not .SIPUser}}hidden{{end}}>Use shared line</button>
             </div>
           </form>
@@ -383,7 +383,7 @@
               <label class="inline-choice"><input type="radio" name="mode" value="allow-list" {{if eq .CallerPolicy.EffectiveMode "allow-list"}}checked{{end}}> Allow only this account's listed callers</label>
               <label class="inline-choice"><input type="radio" name="mode" value="all" {{if eq .CallerPolicy.EffectiveMode "all"}}checked{{end}}> Allow all callers except globally or individually blocked callers</label>
             </fieldset>
-            <button name="action" value="mode">Save account policy</button>
+            <button name="action" value="mode">{{template "save-icon"}} Save account policy</button>
           </form>
           {{range $list := accountCallerLists .CallerPolicy}}
           <div class="account-rule-list">
@@ -395,7 +395,7 @@
                 <input type="hidden" name="token" value="{{$.FormToken}}"><input type="hidden" name="id" value="{{$account.ID}}"><input type="hidden" name="list" value="{{$list.Kind}}"><input type="hidden" name="key" value="{{callerKey .}}">
                 <div class="fields"><label>Phone number<input name="phone" type="tel" value="{{.Phone}}" maxlength="16"></label><label>WhatsApp LID<input name="lid" inputmode="numeric" value="{{.LID}}" maxlength="20"></label><label>Full name<input name="username" value="{{.Username}}" maxlength="40"></label></div>
                 {{if $list.Allow}}<label class="inline-choice"><input type="checkbox" name="important" value="yes" {{if .Important}}checked{{end}}> ★ Important caller</label>{{end}}
-                <button name="action" value="save">Save changes</button> <button name="action" value="remove" class="danger" formnovalidate>Remove</button>
+                <button name="action" value="save">{{template "save-icon"}} Save changes</button> <button name="action" value="remove" class="danger" formnovalidate><span aria-hidden="true">✕</span> Remove</button>
               </form>
             </details></li>{{end}}</ul>{{else}}<p class="detail">No callers in this list.</p>{{end}}
             <details class="add"><summary>Add {{$list.Singular}}</summary>
@@ -403,7 +403,7 @@
                 <input type="hidden" name="token" value="{{$.FormToken}}"><input type="hidden" name="id" value="{{$account.ID}}"><input type="hidden" name="list" value="{{$list.Kind}}">
                 <div class="fields"><label>Phone number<input name="phone" type="tel" placeholder="+447700900100" maxlength="16"></label><label>WhatsApp LID <small>optional if using a number</small><input name="lid" inputmode="numeric" maxlength="20"></label><label>Full name<input name="username" maxlength="40"></label></div>
                 {{if $list.Allow}}<label class="inline-choice"><input type="checkbox" name="important" value="yes"> ★ Important caller</label>{{end}}
-                <button name="action" value="save">Add {{$list.Singular}}</button>
+                <button name="action" value="save"><span aria-hidden="true">＋</span> Add {{$list.Singular}}</button>
               </form>
             </details>
           </div>
@@ -427,12 +427,12 @@
             <input type="hidden" name="token" value="{{$.FormToken}}">
             <input type="hidden" name="id" value="{{.ID}}">
             <button name="action" value="fix" {{if not .CanFix}}hidden{{end}}>Fix</button>
-            <button name="action" value="remove" class="danger">Remove</button>
+            <button name="action" value="remove" class="danger"><span aria-hidden="true">✕</span> Remove</button>
           </form>{{end}}
           {{if $.CanRestart}}<form class="unpair-form" action="/unpair" method="post" {{if ne .WhatsApp "Connected"}}hidden{{end}}>
             <input type="hidden" name="token" value="{{$.FormToken}}">
             <input type="hidden" name="id" value="{{.ID}}">
-            <button class="danger" {{if .PairingActive}}disabled{{end}}>Unpair WhatsApp</button>
+            <button class="danger" {{if .PairingActive}}disabled{{end}}><span aria-hidden="true">✕</span> Unpair WhatsApp</button>
           </form>{{end}}
         </div>
       </article>
@@ -503,7 +503,7 @@
               <form action="/sip-device-name" method="post">
                 <input type="hidden" name="token" value="{{$.FormToken}}"><input type="hidden" name="device" value="{{.IP}}">
                 <label>Device name<input name="name" value="{{.Name}}" maxlength="60" placeholder="e.g. Kitchen phone"></label>
-                <p class="detail">Only displayed within Ringmeow. Leave blank to show the IP address.</p><button>Save device name</button>
+                <p class="detail">Only displayed within Ringmeow. Leave blank to show the IP address.</p><button>{{template "save-icon"}} Save device name</button>
               </form>
             </details>
             {{if $.ManagedSIPDevices}}<details class="account-name-settings device-remove-settings">
@@ -511,14 +511,14 @@
               {{if $.SIPHomeMode}}<form action="/sip-devices/remove" method="post" data-confirm="Remove this phone from the list?">
                 <input type="hidden" name="token" value="{{$.FormToken}}"><input type="hidden" name="device" value="{{.IP}}">
                 <p class="detail">Ringmeow forgets this phone straight away. If the phone still has the SIP account set up, it comes back the next time it logs in. To remove it for good, delete the SIP account on the phone, or change its SIP password under <a href="#passwords">Passwords</a>.</p>
-                <button class="danger">Remove phone</button>
+                <button class="danger"><span aria-hidden="true">✕</span> Remove phone</button>
               </form>
               {{else if and .Primary (not $.AdditionalSIPPeers)}}<p class="detail">This is the only phone Ringmeow accepts. To replace it, enter a different IP address under <strong>Set up a SIP device</strong> below, or choose <strong>Any phone on my home network</strong>.</p>
               {{else}}<form action="/sip-devices/remove" method="post" data-restart-confirm="Remove this phone and restart Ringmeow? Active calls will end.">
                 <input type="hidden" name="token" value="{{$.FormToken}}"><input type="hidden" name="device" value="{{.IP}}"><input type="hidden" name="restart-confirmed" value="">
                 <p class="detail">{{if .Primary}}The next phone in the list becomes the main phone. {{end}}Ringmeow stops accepting this phone and restarts to update its firewall rules.</p>
                 <label>Current admin password<input name="password" type="password" autocomplete="current-password" required></label>
-                <button class="danger">Remove phone and restart</button>
+                <button class="danger"><span aria-hidden="true">✕</span> Remove phone and restart</button>
               </form>{{end}}
             </details>{{end}}
           </div>
@@ -570,7 +570,7 @@
         </div>
         <p id="default-sip-help" class="detail" data-sip-home>With <strong>Any phone on my home network</strong>, leave the IP addresses empty. To connect from another network, such as a VPN, choose <strong>Only these IP addresses</strong>.</p>
         <p id="additional-sip-help" class="detail" data-sip-exact>Enter the IP addresses of any extra phones, softphones, or PBXs, separated by commas. For VPN connections, use the IP that Ringmeow sees.{{if .SIPBrowserIP}} This browser connects from <strong>{{.SIPBrowserIP}}</strong>. Use that IP if your softphone is on this device and uses the same network route.{{end}} Save and restart, then open <strong>SIP settings</strong> on the linked WhatsApp account to assign an added device to a dedicated SIP extension. The shared extension uses the primary SIP device.</p>
-        <button>Save SIP devices and restart</button>
+        <button>{{template "save-icon"}} Save SIP devices and restart</button>
       </form>
       {{end}}
       {{if .AddPhoneAvailable}}
@@ -607,7 +607,7 @@
           <label>Current admin password<input type="password" name="current" autocomplete="current-password" required></label>
           <label>New admin password<input type="password" name="replacement" autocomplete="new-password" minlength="24" maxlength="128" required></label>
           <label>Confirm new password<input type="password" name="confirmation" autocomplete="new-password" minlength="24" maxlength="128" required></label>
-          <button>Save admin password</button>
+          <button>{{template "save-icon"}} Save admin password</button>
         </form>
         <form action="/password" method="post"><input type="hidden" name="token" value="{{$.FormToken}}">
           <input type="hidden" name="account" value="sip">
@@ -616,7 +616,7 @@
           <label>Current admin password<input type="password" name="current" autocomplete="current-password" required></label>
           <label>New SIP password<input type="password" name="replacement" autocomplete="new-password" minlength="24" maxlength="128" required></label>
           <label>Confirm new password<input type="password" name="confirmation" autocomplete="new-password" minlength="24" maxlength="128" required></label>
-          <button>Save SIP credentials</button>
+          <button>{{template "save-icon"}} Save SIP credentials</button>
         </form>
       </div>
     </details>
@@ -635,13 +635,13 @@
           </label>
           <label>Current admin password<input type="password" name="password" autocomplete="current-password" maxlength="128" required></label>
         </div>
-        <button>Save outgoing call settings</button>
+        <button>{{template "save-icon"}} Save outgoing call settings</button>
       </form>
     </details>
     <details class="panel settings-view" id="alerts" data-dashboard-view="alerts" data-title="Alerts" data-description="E-mails about your calls, phones and updates, and alerts when WhatsApp disconnects." {{if .ShowAlerts}}open{{end}}>
       <summary class="password-summary"><h2>Alerts</h2></summary>
       <form class="add" action="/alerts" method="post">
-        <button name="action" value="save" class="default-submit" tabindex="-1" aria-hidden="true">Save alerts</button>
+        <button name="action" value="save" class="default-submit" tabindex="-1" aria-hidden="true">{{template "save-icon"}} Save alerts</button>
         <input type="hidden" name="token" value="{{.FormToken}}">
         <p class="lead">Ringmeow can ring your phones when WhatsApp disconnects and send you e-mails about your calls, your phones and updates. Tick what you would like.</p>
         <div class="option-card">
@@ -691,18 +691,18 @@
         <div class="option-sub" data-alert-reveal="call-missed">
           <p class="detail">Straight after an incoming call that nobody answered: who called, on which line, when and why it was missed.</p>
           <label class="inline-choice"><input type="checkbox" name="call-missed-silenced" value="yes" {{if .Alerts.MissedSilenced}}checked{{end}}> Also calls silenced by Do Not Disturb</label>
-          <button name="action" value="test-missed" class="logout test-button">Send a test</button>
+          <button name="action" value="test-missed" class="logout test-button"><span aria-hidden="true">✉</span> Send a test</button>
         </div>
         <label class="inline-choice option-choice"><input type="checkbox" name="call-blocked" value="yes" {{if .Alerts.Blocked}}checked{{end}}> E-mail me when a blocked caller tries to call</label>
         <div class="option-sub" data-alert-reveal="call-blocked">
           <p class="detail">Straight after Ringmeow blocks a call: who tried to call, on which line and when. Your phones do not ring for them.</p>
-          <button name="action" value="test-blocked" class="logout test-button">Send a test</button>
+          <button name="action" value="test-blocked" class="logout test-button"><span aria-hidden="true">✉</span> Send a test</button>
         </div>
         <label class="inline-choice option-choice"><input type="checkbox" name="call-daily" value="yes" {{if .Alerts.Daily}}checked{{end}}> Daily call list</label>
         <div class="option-sub" data-alert-reveal="call-daily">
           <p class="detail">Yesterday's calls, missed calls first, with how long each answered call lasted.</p>
           <div class="fields"><label>Send it at<input type="time" name="call-daily-at" value="{{.Alerts.DailyAt}}" step="300"></label></div>
-          <button name="action" value="test-daily" class="logout test-button">Send a test</button>
+          <button name="action" value="test-daily" class="logout test-button"><span aria-hidden="true">✉</span> Send a test</button>
         </div>
         <label class="inline-choice option-choice"><input type="checkbox" name="call-weekly" value="yes" {{if .Alerts.Weekly}}checked{{end}}> Weekly call list</label>
         <div class="option-sub" data-alert-reveal="call-weekly">
@@ -715,7 +715,7 @@
           </label>
           <label>at<input type="time" name="call-weekly-at" value="{{.Alerts.WeeklyAt}}" step="300"></label>
           </div>
-          <button name="action" value="test-weekly" class="logout test-button">Send a test</button>
+          <button name="action" value="test-weekly" class="logout test-button"><span aria-hidden="true">✉</span> Send a test</button>
         </div>
         <label class="inline-choice option-choice"><input type="checkbox" name="call-quiet-days" value="yes" {{if .Alerts.QuietDays}}checked{{end}}> Send the lists even when there were no calls</label>
         </div>
@@ -725,12 +725,12 @@
         <label class="inline-choice option-choice"><input type="checkbox" name="phone-offline" value="yes" {{if .Alerts.PhoneOffline}}checked{{end}}> E-mail me when a phone goes offline</label>
         <div class="option-sub" data-alert-reveal="phone-offline">
           <p class="detail">When a phone on the Phones page has not logged in to Ringmeow for 10 minutes, and again when it is back. With a phone system such as a FRITZ!Box or a PBX, this is the box itself, not one handset behind it. The e-mail uses the name you gave it on the Phones page.</p>
-          <button name="action" value="test-phone" class="logout test-button">Send a test</button>
+          <button name="action" value="test-phone" class="logout test-button"><span aria-hidden="true">✉</span> Send a test</button>
         </div>
         <label class="inline-choice option-choice"><input type="checkbox" name="update-mail" value="yes" {{if .Alerts.Updates}}checked{{end}}> E-mail me when Ringmeow updates</label>
         <div class="option-sub" data-alert-reveal="update-mail">
           <p class="detail">After Ringmeow installs an update: the new version and what's new.</p>
-          <button name="action" value="test-update" class="logout test-button">Send a test</button>
+          <button name="action" value="test-update" class="logout test-button"><span aria-hidden="true">✉</span> Send a test</button>
         </div>
         </div>
         <div class="option-card">
@@ -746,12 +746,12 @@
             </select>
           </label>
           </div>
-          <button name="action" value="test-ring" class="logout test-button">Send a test</button>
+          <button name="action" value="test-ring" class="logout test-button"><span aria-hidden="true">✉</span> Send a test</button>
         </div>
         <label class="inline-choice option-choice"><input type="checkbox" name="alerts" value="yes" {{if .Alerts.Enabled}}checked{{end}}> E-mail me</label>
         <div class="option-sub" data-alert-reveal="alerts">
           <p class="detail">An e-mail when an account disconnects and another when it connects again.</p>
-          <button name="action" value="test-disconnect" class="logout test-button">Send a test</button>
+          <button name="action" value="test-disconnect" class="logout test-button"><span aria-hidden="true">✉</span> Send a test</button>
         </div>
         <div class="fields">
           <label>Alert after
@@ -764,8 +764,8 @@
         <div class="fields form-footer">
           <label>Current admin password<input type="password" name="password" autocomplete="current-password" maxlength="128" required></label>
         </div>
-        <div class="form-actions"><button name="action" value="save">Save alerts</button>
-        <button name="action" value="test" class="logout">Save and test</button></div>
+        <div class="form-actions"><button name="action" value="save">{{template "save-icon"}} Save alerts</button>
+        <button name="action" value="test" class="logout"><span aria-hidden="true">✉</span> Save and test</button></div>
       </form>
     </details>
     <details class="panel settings-view" id="webhook" data-dashboard-view="webhook" data-title="Webhook for calls" data-description="Send calls to your home automation as they happen." {{if .ShowWebhook}}open{{end}}>
@@ -794,8 +794,8 @@
         <div class="fields form-footer">
           <label>Current admin password<input type="password" name="password" autocomplete="current-password" maxlength="128" required></label>
         </div>
-        <div class="form-actions"><button name="action" value="save">Save webhook</button>
-        <button name="action" value="test" class="logout">Save and send a test event</button></div>
+        <div class="form-actions"><button name="action" value="save">{{template "save-icon"}} Save webhook</button>
+        <button name="action" value="test" class="logout"><span aria-hidden="true">⇢</span> Save and send a test event</button></div>
       </form>
     </details>
     <details class="panel settings-view" id="connection" data-dashboard-view="connection" data-title="Connection and ports" data-description="Configure the network settings for Ringmeow." {{if .ShowPorts}}open{{end}}>
@@ -837,7 +837,7 @@
         {{end}}
         <p class="detail" id="dashboard-port-help">Choose web port 80, 443, or an available port above 1023. On Debian, selecting 80 or 443 also enables the other standard web port if available and permitted by your HTTP setting. Custom ports share the selected port for HTTP and HTTPS. The selected port remains active if the optional port is busy.</p>
         {{if .ManagedSIPDevices}}<p class="detail" id="sip-transport-help">UDP uses unencrypted RTP audio. TLS uses encrypted SRTP audio and requires a trusted SIP server certificate on the device.</p>{{end}}
-        <button>Save ports and restart</button>
+        <button>{{template "save-icon"}} Save ports and restart</button>
       </form>
       {{end}}
     </details>
@@ -846,14 +846,14 @@
       <summary class="password-summary"><h2>Software updates</h2></summary>
       <form class="update-check" action="/updates/check" method="post">
         <input type="hidden" name="token" value="{{.FormToken}}">
-        <button>Check for updates</button>
+        <button><span aria-hidden="true">↻</span> Check for updates</button>
       </form>
       {{if .AvailableUpdate}}
       <form class="add" action="/updates/install" method="post">
         <input type="hidden" name="token" value="{{.FormToken}}">
         <input type="hidden" name="version" value="{{.AvailableUpdate}}">
         <p class="detail">Ringmeow verifies the update to {{.AvailableUpdate}} before installing it, then restarts.</p>
-        <button>Install update</button>
+        <button><span aria-hidden="true">⤓</span> Install update</button>
       </form>
       {{end}}
       {{if .CanScheduleUpdates}}
@@ -864,7 +864,7 @@
         <form class="add" action="/updates/local" method="post" enctype="multipart/form-data">
           <input type="hidden" name="token" value="{{.FormToken}}">
           <label>Offline upgrade archive<input type="file" name="archive" accept=".tar" required></label>
-          <button>Verify and install</button>
+          <button><span aria-hidden="true">⤓</span> Verify and install</button>
         </form>
       </details>
       <form class="update-schedule" action="/updates/settings" method="post">
@@ -872,7 +872,7 @@
         <label class="inline-choice"><input type="checkbox" name="automatic-updates" value="yes" {{if .AutomaticUpdates}}checked{{end}}> Install updates automatically</label>
         <label class="update-time">Daily install time<input type="time" name="update-time" value="{{.AutomaticUpdateTime}}" required></label>
         <p class="detail">Checked once a day using this machine’s clock{{if .ServerTime}} (now {{.ServerTime}}){{end}}. If the machine is off or busy at that time, it checks as soon as it can later the same day. Saving a new time allows another check that day. Verified updates wait while a call is ringing or active, then restart Ringmeow when idle.</p>
-        <button>Save update settings</button>
+        <button>{{template "save-icon"}} Save update settings</button>
       </form>
       {{end}}
     </details>
@@ -890,7 +890,7 @@
           <label>Backup passphrase<input name="passphrase" type="password" autocomplete="new-password" minlength="16" maxlength="256" required></label>
           <label>Confirm backup passphrase<input name="confirm-passphrase" type="password" autocomplete="new-password" minlength="16" maxlength="256" required></label>
         </div>
-        <button>Download encrypted backup</button>
+        <button><span aria-hidden="true">⤓</span> Download encrypted backup</button>
       </form>
       <form class="add" action="/restore" method="post" enctype="multipart/form-data">
         <div class="section-head"><h3>Restore a backup</h3></div>
@@ -907,7 +907,7 @@
         {{end}}
         <label class="inline-choice"><input type="checkbox" name="restore-free-ports" value="yes"> Use a free port if a saved port is busy</label>
         <label class="inline-choice"><input name="replace" type="checkbox" value="yes" required> Replace current Ringmeow data</label>
-        <button class="danger">Restore and restart</button>
+        <button class="danger"><span aria-hidden="true">↺</span> Restore and restart</button>
       </form>
     </details>
     {{end}}
@@ -925,11 +925,11 @@
             <div class="dnd-controls" hidden>
               <fieldset><legend>Weekly quiet hours</legend>
                 <div data-dnd-rows="weekly"></div>
-                <button type="button" class="logout" data-dnd-add="weekly">Add weekly period</button>
+                <button type="button" class="logout" data-dnd-add="weekly"><span aria-hidden="true">＋</span> Add weekly period</button>
               </fieldset>
               <fieldset><legend>Calendar exceptions</legend>
                 <div data-dnd-rows="calendar"></div>
-                <button type="button" class="logout" data-dnd-add="calendar">Add calendar exception</button>
+                <button type="button" class="logout" data-dnd-add="calendar"><span aria-hidden="true">＋</span> Add calendar exception</button>
               </fieldset>
             </div>
             <div class="dnd-text-inputs">
@@ -939,10 +939,11 @@
             <p class="detail">Enter one period per line, for example <code>quiet 2026-12-24T18:00 2026-12-25T08:00</code>. Use <code>ring</code> to override weekly quiet hours. The last matching exception wins. Manual and temporary DND take priority.</p>
             </div>
             <div class="pair-actions">
-            <button name="action" value="save">Save Do Not Disturb</button>
-            <button name="action" value="30">Silence for 30 minutes</button>
-            <button name="action" value="60">Silence for one hour</button>
+            <button name="action" value="save">{{template "save-icon"}} Save Do Not Disturb</button>
+            <button name="action" value="30"><span aria-hidden="true">◷</span> Silence for 30 minutes</button>
+            <button name="action" value="60"><span aria-hidden="true">◷</span> Silence for one hour</button>
             <button name="action" value="clear" class="logout">Clear temporary DND</button>
             </div>
 {{end}}
 {{define "call-row"}}<li><time class="call-time">{{.Time}}</time><span class="call-who"><strong>{{.Caller}}</strong><small><span class="call-dir" data-direction="{{.Direction}}">{{if eq .Direction "Outgoing"}}↗{{else}}↙{{end}} {{.Direction}}</span> · Line: {{.Account}}</small></span><span class="call-outcome" data-outcome="{{.Outcome}}">{{.Outcome}}</span></li>{{end}}
+{{define "save-icon"}}<span class="save-icon" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M2.5 2.5h9l2 2v9h-11z"/><path d="M5 2.5v3.5h5V2.5"/><rect x="5" y="9" width="6" height="4.5"/></svg></span>{{end}}

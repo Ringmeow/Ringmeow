@@ -42,7 +42,7 @@ func TestDashboardLayout(t *testing.T) {
 		`<strong>No phones set up yet</strong>`,
 		`<div class="sip-card-server">SIP server 192.168.50.5:5060</div>`,
 		`<summary class="rename-button"><span aria-hidden="true">✎</span> Rename</summary>`,
-		`<form class="pair-again" action="/pair" method="post"><input type="hidden" name="token" value="tok"><input type="hidden" name="id" value="b"><button>Pair again</button></form>`,
+		`<form class="pair-again" action="/pair" method="post"><input type="hidden" name="token" value="tok"><input type="hidden" name="id" value="b"><button><span aria-hidden="true">◉</span> Pair again</button></form>`,
 		`<div class="option-sub" data-alert-reveal="alert-ring">`,
 		`<div class="option-sub" data-alert-reveal="call-blocked">`,
 		`<div class="option-sub" data-alert-reveal="alerts">`,

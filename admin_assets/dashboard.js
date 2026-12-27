@@ -257,7 +257,10 @@ async function refreshStatus() {
               form.append(input);
             }
             const button = document.createElement("button");
-            button.textContent = "Pair again";
+            const icon = document.createElement("span");
+            icon.setAttribute("aria-hidden", "true");
+            icon.textContent = "◉";
+            button.append(icon, " Pair again");
             form.append(button);
             item.append(" ", form);
           }
