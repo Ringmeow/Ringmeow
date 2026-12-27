@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -93,16 +94,21 @@ func TestEarlierDatabaseKeepsItsSettings(t *testing.T) {
 	}
 }
 
-func TestDashboardAsksForStaleSIPPasswords(t *testing.T) {
-	for _, stale := range [][]string{nil, {"6001", "6002"}} {
-		var buf bytes.Buffer
-		if err := dashboardTemplate.Execute(&buf, dashboardView{Version: "1.0.5-1", SIPAddress: "192.168.50.10:5060", StaleSIPLogins: stale}); err != nil {
-			t.Fatal(err)
-		}
-		html := buf.String()
-		asked := strings.Count(html, "Enter your SIP passwords again.")
-		if stale == nil && asked != 0 || stale != nil && (asked != 2 || !strings.Contains(html, "log in as <strong>6001</strong>, <strong>6002</strong> cannot log in")) {
-			t.Fatalf("stale logins %v: notice shown %d times", stale, asked)
-		}
+// The Dashboard no longer shows the "Enter your SIP passwords again" notice
+// (John, 1.0.32): it only ever concerned versions from before 1.0.5.
+func TestDashboardNoLongerAsksForStaleSIPPasswords(t *testing.T) {
+	var buf bytes.Buffer
+	if err := dashboardTemplate.Execute(&buf, dashboardView{Version: "1.0.32-1", SIPAddress: "192.168.50.10:5060"}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(buf.String(), "Enter your SIP passwords again") || strings.Contains(buf.String(), "stores SIP passwords in a new way") {
+		t.Fatal("the Dashboard still asks for SIP passwords again")
+	}
+	html, err := os.ReadFile("admin_assets/dashboard.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(html), "StaleSIPLogins") {
+		t.Fatal("dashboard.html still has the SIP passwords notice")
 	}
 }

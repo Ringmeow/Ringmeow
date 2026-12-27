@@ -1072,6 +1072,7 @@ jobs:
 
           - **Signing in after an update:** an update restarts Ringmeow, which signs you out. When you sign in again, the Dashboard now opens on its main page, where What's new says what changed, instead of Software updates.
           - If the update did not install (for example a call was in progress, or a check failed and your current version was kept), it still opens Software updates, which says why.
+          - **No more "Enter your SIP passwords again" message:** it only applied when updating from a version before 1.0.5, so it is no longer shown.
           - Nothing else changes: no settings, calls or saved data are touched.
 
           ### Earlier in 1.0.31: on phones, the clock area is fixed on iPhone, and the Menu button works after scrolling

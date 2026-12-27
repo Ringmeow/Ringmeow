@@ -141,9 +141,8 @@ type dashboardView struct {
 	SIPDeviceStatuses     []sipDeviceStatus
 	SIPBrowserIP          string
 	SIPLocalOnly          bool
-	StaleSIPLogins        []string // SIP passwords to enter again
-	SIPHomeMode           bool     // any phone on the home network may log in
-	SIPHomeNetwork        string   // the home network, shown in the SIP setup choices
+	SIPHomeMode           bool   // any phone on the home network may log in
+	SIPHomeNetwork        string // the home network, shown in the SIP setup choices
 	AddPhoneAvailable     bool
 	AddPhone              addPhoneStatus
 	SIPPeer               string
@@ -498,7 +497,6 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 				view.MissingBind = connection.savedDevices.Bind
 			}
 			view.SIPExtension = passwords.snapshot().SIPUser
-			view.StaleSIPLogins = passwords.snapshot().staleSIPLogins()
 			view.SIPDeviceStatuses = passwords.sipDeviceStatuses(registry)
 			view.SIPAddress = registry.listenAddress
 			view.SIPHost, view.SIPListenPort, _ = net.SplitHostPort(registry.listenAddress)
