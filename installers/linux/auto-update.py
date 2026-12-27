@@ -380,6 +380,18 @@ def finish_automatic(now, at):
     (ROOT / "automatic-deferred.json").unlink(missing_ok=True)
 
 
+# Shown on the Dashboard's Software updates page. The details stay in the
+# update service's journal.
+LOCAL_FAILED = ("The update file did not finish installing. Check the version at the bottom of the menu "
+                "to see which version is running. If it has not changed, check that you uploaded the file "
+                "for your version and try again.")
+ONLINE_FAILED = ("The update did not finish. Check the version at the bottom of the menu to see which "
+                 "version is running, then check the internet connection and try again.")
+ONLINE_FAILED_RETRY = ("The update did not finish. Check the version at the bottom of the menu to see which "
+                       "version is running. Ringmeow will try again in a while; if this keeps happening, "
+                       "check the internet connection.")
+
+
 def report(message):
     # Never follow a service-owned path when writing status as root.
     try:
@@ -416,7 +428,7 @@ def main():
                 return
         except Exception:
             upload = SCHEDULE.parent / "local-update"
-            report("The update file could not be installed, so Ringmeow kept your current version. Check that you uploaded the file for your version and try again.")
+            report(LOCAL_FAILED)
             if upload.is_dir() and not upload.is_symlink():
                 shutil.rmtree(upload)
             raise
@@ -501,8 +513,11 @@ def main():
                 report("Verified online upgrade installed.")
                 finished()
         except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError):
-            report("The update could not be installed, so Ringmeow kept your current version. It will try again later. If this keeps happening, check the internet connection.")
             failures += 1
+            # Say nothing about which version is running (a failure after
+            # installation, such as during clean-up, can leave the new one),
+            # and promise a retry only once it is saved.
+            report(ONLINE_FAILED)
             if failures >= 4:
                 finished()
             else:
@@ -510,6 +525,7 @@ def main():
                 tmp.write_text(json.dumps({"manual": manual, "failures": failures,
                                            "after": time.time() + 900 * 2 ** (failures - 1)}))
                 tmp.replace(retry)
+                report(ONLINE_FAILED_RETRY)
             raise
 
 

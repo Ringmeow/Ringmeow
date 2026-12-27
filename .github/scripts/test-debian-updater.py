@@ -283,5 +283,90 @@ class DebianUpdaterTest(unittest.TestCase):
                     updater.local_update()
                 apply.assert_not_called()
 
+    def online_failure(self, root, *, request=False, pending=None, retry=None, apply_error=None):
+        """Run main() once with an online update that fails, and return the messages it reported."""
+        root.chmod(0o700)
+        manual = root / "manual-update.json"
+        if request:
+            manual.touch()
+        if pending is not None:
+            (root / "manual-deferred.json").write_text(json.dumps(pending))
+        if retry is not None:
+            (root / "retry.json").write_text(json.dumps(retry))
+        def consume():
+            if manual.exists():
+                manual.unlink()
+                return "v2.0.0-1"
+            return None
+        original_stat = Path.stat
+        def root_stat(path, *args, **kwargs):
+            value = original_stat(path, *args, **kwargs)
+            return SimpleNamespace(st_uid=0, st_mode=value.st_mode) if path == root else value
+        reported = []
+        with patch.multiple(updater, ROOT=root, TRANSACTION=root / "pending", MANUAL_UPDATE=manual, SCHEDULE=root / "schedule.json"), \
+            patch.object(updater.os, "geteuid", return_value=0), \
+            patch.object(Path, "stat", root_stat), \
+            patch.object(updater, "take_manual_update", side_effect=consume), \
+            patch.object(updater, "update_call_lock", side_effect=lambda: nullcontext(True)), \
+            patch.object(updater, "run", return_value="amd64"), \
+            patch.object(updater, "installed_package", return_value=("ringmeow", "1.0.0-1")), \
+            patch.object(updater, "download", return_value=json.dumps({"tag_name": "v2.0.0-1"})), \
+            patch.object(updater.subprocess, "run", return_value=SimpleNamespace(returncode=1)), \
+            patch.object(updater, "download_package", return_value=True), \
+            patch.object(updater, "find_rollback"), \
+            patch.object(updater, "dashboard_ready"), \
+            patch.object(updater, "apply", side_effect=apply_error), \
+            patch.object(updater, "report", side_effect=reported.append):
+            with self.assertRaises(Exception):
+                updater.main()
+        return reported
+
+    def test_failure_after_installation_does_not_claim_the_old_version(self):
+        # The new package was installed and passed its check, then clean-up of
+        # the transaction failed (apply() raises after installing): the page
+        # must not say the old version was kept.
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            reported = self.online_failure(root, request=True, apply_error=OSError("could not remove the transaction"))
+            self.assertEqual(reported, [updater.ONLINE_FAILED, updater.ONLINE_FAILED_RETRY])
+            self.assertTrue((root / "retry.json").exists())
+            for message in reported:
+                self.assertNotIn("kept", message)
+                self.assertNotIn("journal", message.lower())
+                self.assertIn("Check the version at the bottom of the menu", message)
+
+    def test_exhausted_manual_retries_do_not_promise_another_try(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            reported = self.online_failure(root, pending="v2.0.0-1",
+                                           retry={"manual": "v2.0.0-1", "failures": 3, "after": 0},
+                                           apply_error=RuntimeError("install failed"))
+            self.assertEqual(reported, [updater.ONLINE_FAILED])
+            self.assertNotIn("try again in a while", reported[-1])
+            self.assertFalse((root / "retry.json").exists())
+            self.assertFalse((root / "manual-deferred.json").exists())
+
+    def test_failed_local_update_does_not_claim_the_old_version(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            root.chmod(0o700)
+            original_stat = Path.stat
+            def root_stat(path, *args, **kwargs):
+                value = original_stat(path, *args, **kwargs)
+                return SimpleNamespace(st_uid=0, st_mode=value.st_mode) if path == root else value
+            reported = []
+            # local_update() can fail after installing, e.g. while removing the upload.
+            with patch.multiple(updater, ROOT=root, TRANSACTION=root / "pending", MANUAL_UPDATE=root / "manual-update.json", SCHEDULE=root / "schedule.json"), \
+                patch.object(updater.os, "geteuid", return_value=0), \
+                patch.object(Path, "stat", root_stat), \
+                patch.object(updater, "local_update", side_effect=OSError("could not remove the upload")), \
+                patch.object(updater, "report", side_effect=reported.append):
+                with self.assertRaises(OSError):
+                    updater.main()
+            self.assertEqual(reported, [updater.LOCAL_FAILED])
+            self.assertNotIn("kept", reported[0])
+            self.assertIn("Check the version at the bottom of the menu", reported[0])
+
+
 if __name__ == "__main__":
     unittest.main()
