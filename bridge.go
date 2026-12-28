@@ -8,6 +8,7 @@ import (
 	"log"
 	"net"
 	"net/netip"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -36,7 +37,7 @@ type bridge struct {
 	// logCall records how an incoming call ended for the Recent calls list,
 	// with its call ID and how many seconds it lasted once answered. It may
 	// be nil.
-	logCall func(id string, who caller, outcome string, seconds int)
+	logCall func(id string, who caller, outcome string, seconds int, mailed bool)
 	// callEvent tells the call webhook that an incoming call started ringing
 	// the home phones or was answered. It must never wait for the network:
 	// it only queues the event. It may be nil.
@@ -57,8 +58,23 @@ func (b *bridge) record(who caller, outcome string) { b.recordTalk(newCallID(), 
 
 func (b *bridge) recordTalk(id string, who caller, outcome string, seconds int) {
 	if b.logCall != nil {
-		go b.logCall(id, who, outcome, seconds)
+		go b.logCall(id, who, outcome, seconds, false)
 	}
+}
+
+// recordMessage records a call that voicemail took, once its message is
+// saved: Call history must not name a message that is not there.
+func (b *bridge) recordMessage(id string, who caller, message *keptMessage) {
+	if b.logCall == nil {
+		return
+	}
+	go func() {
+		if <-message.done; message.kept {
+			b.logCall(id, who, callVoicemail, message.seconds, message.mailed)
+		} else {
+			b.logCall(id, who, callNotAnswered, 0, false)
+		}
+	}()
 }
 
 // event queues a "ringing" or "answered" webhook event for the call.
@@ -405,16 +421,21 @@ func (b *bridge) forward(parent context.Context, call *meowcaller.Call, ended *c
 	ended.whenEnded(cancel)
 	outcome := callNotAnswered
 	var answeredAt, endedAt time.Time
-	messageSeconds, stopped := 0, false
+	var message *keptMessage
+	stopped := false
 	defer func() {
 		// Runs after the phone was hung up. The line is free from here: what
 		// follows can wait for how the call ended, and another call must not.
 		how := outcome == callNotAnswered && parent.Err() == nil && (stopped || ctx.Err() != nil || call.State() == meowcaller.CallPhaseEnded)
 		free()
+		if message != nil {
+			b.recordMessage(id, identity, message)
+			return
+		}
 		if how {
 			outcome = ended.outcome()
 		}
-		seconds := messageSeconds
+		seconds := 0
 		if outcome == callAnswered {
 			seconds = talkSeconds(answeredAt, endedAt)
 		}
@@ -426,7 +447,15 @@ func (b *bridge) forward(parent context.Context, call *meowcaller.Call, ended *c
 	}
 	target, ok := route.target()
 	peer, _ := netip.ParseAddr(target.Host) // this call's device, even if the line learns a new address meanwhile
-	if !ok || !peer.IsValid() {
+	// voicemailInstead waits its full time, however soon the phones were out
+	// of the question: the call still rings on WhatsApp.
+	voicemailInstead := func() {
+		if takeMessage && b.untilVoicemail(ctx, call, offered) && answer() {
+			message, stopped = b.takeMessage(ctx, call, identity), true
+		}
+	}
+	if !ok || !peer.IsValid() { // the phone's sign-in has just run out
+		voicemailInstead()
 		return
 	}
 	number := identity.Phone
@@ -456,9 +485,7 @@ func (b *bridge) forward(parent context.Context, call *meowcaller.Call, ended *c
 	dialog, med, err := b.phone.Invite(ring, target, diago.InviteOptions{
 		Transport: route.protocol, Headers: []sip.Header{from, &callID},
 		OnResponse: func(response *sip.Response) error {
-			if setting("SIP_DIAGNOSTICS") == "1" {
-				log.Printf("Call: SIP device SIP response %d", response.StatusCode)
-			}
+			b.note("SIP device SIP response " + strconv.Itoa(response.StatusCode))
 			if body, safe := guardSDPResponse(response.StatusCode, response.Body()); !safe {
 				response.SetBody(body)
 				return nil
@@ -476,13 +503,7 @@ func (b *bridge) forward(parent context.Context, call *meowcaller.Call, ended *c
 	stopRing()
 	if err != nil {
 		b.note("SIP call did not connect")
-		// A phone can refuse at once (busy, or set to silent), and the call
-		// still rings on WhatsApp: voicemail waits its full time.
-		if takeMessage && b.untilVoicemail(ctx, call, offered) && answer() {
-			if messageSeconds = b.takeMessage(ctx, call, identity); messageSeconds > 0 {
-				outcome = callVoicemail
-			}
-		}
+		voicemailInstead() // a phone can refuse at once: busy, or set to silent
 		return
 	}
 	defer dialog.Close()
@@ -530,10 +551,10 @@ func (b *bridge) untilVoicemail(ctx context.Context, call interface{ State() meo
 	return b.takesMessages() && ctx.Err() == nil && call.State() == meowcaller.CallPhaseRinging
 }
 
-// takeMessage has voicemail answer the call, and ends it. It returns how
-// long the message is, or 0 when none was left. The message is saved after
-// the call has ended.
-func (b *bridge) takeMessage(ctx context.Context, call *meowcaller.Call, identity caller) (seconds int) {
+// takeMessage has voicemail answer the call, and ends it. It returns the
+// message, or nil when none was left. Neither ending the call nor saving
+// holds up the line.
+func (b *bridge) takeMessage(ctx context.Context, call *meowcaller.Call, identity caller) *keptMessage {
 	b.note("Voicemail is answering the call")
 	// Stopping Ringmeow waits until the message is saved.
 	b.voicemail.saving.Add(1)
@@ -544,15 +565,14 @@ func (b *bridge) takeMessage(ctx context.Context, call *meowcaller.Call, identit
 	}
 	pcm, answered := b.voicemail.take(ctx, call, account)
 	if answered && call.State() != meowcaller.CallPhaseEnded {
-		_ = call.Hangup()
+		b.voicemail.saving.Go(func() { _ = call.Hangup() })
 	}
 	if len(pcm) == 0 {
-		return 0
+		return nil
 	}
-	seconds = max(1, len(pcm)/(voicemailRate*2))
+	seconds := max(1, len(pcm)/(voicemailRate*2))
 	message := voicemailMessage{ID: newVoicemailID(), At: time.Now(), Caller: callerLabel(identity), Number: callerNumber(identity), Account: account, Seconds: seconds}
-	b.voicemail.save(message, pcm)
-	return seconds
+	return b.voicemail.save(message, pcm)
 }
 
 // withheldCall leaves a call that does not ring the home phones ringing on
@@ -563,16 +583,21 @@ func (b *bridge) withheldCall(parent context.Context, call *meowcaller.Call, end
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	ended.whenEnded(cancel)
-	outcome, seconds := accepted.withheld, 0
+	outcome, answered := accepted.withheld, false
+	var message *keptMessage
 	defer func() {
-		if outcome != callVoicemail && parent.Err() == nil && (ctx.Err() != nil || call.State() == meowcaller.CallPhaseEnded) {
+		if message != nil {
+			b.recordMessage(newCallID(), accepted.caller, message)
+			return
+		}
+		if parent.Err() == nil && (answered || ctx.Err() != nil || call.State() == meowcaller.CallPhaseEnded) {
 			// The line is free already. Without a home phone to blame, how the
 			// call ended is what matters.
 			if how := ended.outcome(); how != callHungUp || outcome == callNotAnswered {
 				outcome = how
 			}
 		}
-		b.recordTalk(newCallID(), accepted.caller, outcome, seconds)
+		b.record(accepted.caller, outcome)
 	}()
 	if !b.untilVoicemail(ctx, call, offered) || !b.wanted(accepted.withheld) {
 		return
@@ -586,9 +611,7 @@ func (b *bridge) withheldCall(parent context.Context, call *meowcaller.Call, end
 	if !answer() {
 		return
 	}
-	if seconds = b.takeMessage(ring, call, accepted.caller); seconds > 0 {
-		outcome = callVoicemail
-	}
+	message, answered = b.takeMessage(ring, call, accepted.caller), true
 }
 
 const sipSamples = 160
@@ -792,6 +815,20 @@ func validAnswer(body []byte, peer netip.Addr, secure bool) bool {
 
 func (b *bridge) note(status string) {
 	if setting("SIP_DIAGNOSTICS") == "1" {
-		log.Print("Call: ", status)
+		select {
+		case callNotes() <- status:
+		default: // never wait for the log
+		}
 	}
 }
+
+// callNotes writes the diagnostics in order, away from the calls.
+var callNotes = sync.OnceValue(func() chan string {
+	notes := make(chan string, 64)
+	go func() {
+		for status := range notes {
+			log.Print("Call: ", status)
+		}
+	}()
+	return notes
+})

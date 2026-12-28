@@ -180,8 +180,8 @@ func TestBackupMailSendsABackupThatOpens(t *testing.T) {
 		}
 		return during(ctx, s, subject, text, file)
 	}
-	if err := mailer.mail(ctx, morning.AddDate(0, 0, 4)); err != nil {
-		t.Fatal(err)
+	if to, err := mailer.mail(ctx, morning.AddDate(0, 0, 4)); err != nil || to != alerts.To {
+		t.Fatal(to, err)
 	}
 	mailer.send = during
 	if saved := passwords.snapshot().BackupMail; !saved.Sent.IsZero() || saved.Checked != "" || !bytes.Equal(saved.Key, other.Key) {
@@ -366,5 +366,26 @@ func TestBackupFingerprint(t *testing.T) {
 	}
 	if sum(key) == second {
 		t.Fatal("a changed setting does not count")
+	}
+	// Who may open which page is more than a menu (CodeRabbit, PR #32).
+	household, err := newHouseholdPassword("three little words")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := passwords.update(ctx, func(v *passwordValues) { v.Household = household }); err != nil {
+		t.Fatal(err)
+	}
+	third := sum(key)
+	if err := passwords.update(ctx, func(v *passwordValues) { v.Menu.Simple = !v.Menu.Simple }); err != nil {
+		t.Fatal(err)
+	}
+	if sum(key) != third {
+		t.Fatal("showing every page counts as a changed setting")
+	}
+	if err := passwords.update(ctx, func(v *passwordValues) { v.Menu.Chosen, v.Menu.Pages = true, []string{"callers"} }); err != nil {
+		t.Fatal(err)
+	}
+	if sum(key) == third {
+		t.Fatal("a page closed to the household does not count")
 	}
 }

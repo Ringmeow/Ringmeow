@@ -110,9 +110,10 @@ type voicemailTimes struct {
 	ready   time.Duration // wait for the caller's audio before greeting anyway
 	longest time.Duration // the longest message
 	silence time.Duration // hang up after this much silence
+	save    time.Duration // for keeping a message that cannot be saved at once
 }
 
-var defaultVoicemailTimes = voicemailTimes{ready: 5 * time.Second, longest: 2 * time.Minute, silence: 10 * time.Second}
+var defaultVoicemailTimes = voicemailTimes{ready: 5 * time.Second, longest: 2 * time.Minute, silence: 10 * time.Second, save: 20 * time.Second}
 
 // minVoicemailSpeech is how much sound a message needs to be kept, in
 // 20 ms pieces: less is a click or someone hanging up.
@@ -137,7 +138,10 @@ type voicemailBox struct {
 	// saving counts messages being saved, so stopping Ringmeow waits for them.
 	saving sync.WaitGroup
 	// mailNow wakes the e-mail worker.
-	mailNow chan struct{}
+	mailNow     chan struct{}
+	mailStopped atomic.Bool
+	// notMailed is told about a message whose e-mail was given up.
+	notMailed func(voicemailMessage)
 	// line gives an account's name without waiting.
 	line func(account string) string
 }
@@ -154,7 +158,13 @@ func newVoicemailBox(db *sql.DB) *voicemailBox {
 func (v *voicemailBox) on() bool { return v != nil && v.db != nil && v.settings.Load().On }
 
 // takes reports whether voicemail answers calls to this account.
-func (v *voicemailBox) takes(account string) bool { return v.on() && !v.settings.Load().Off[account] }
+func (v *voicemailBox) takes(account string) bool {
+	if v == nil || v.db == nil {
+		return false
+	}
+	settings := v.settings.Load() // once: both answers from the same settings
+	return settings.On && !settings.Off[account]
+}
 
 func (v *voicemailBox) after() time.Duration {
 	return time.Duration(v.settings.Load().AfterSeconds()) * time.Second
@@ -414,19 +424,35 @@ func openVoicemail(ctx context.Context, path, key string) (*sql.DB, error) {
 	return db, nil
 }
 
+// keptMessage is a message being saved. The rest is known once done is
+// closed.
+type keptMessage struct {
+	seconds int
+	done    chan struct{}
+	kept    bool // it is on the Voicemail page
+	mailed  bool // and will be e-mailed
+}
+
 // save keeps a message after its call has ended, without holding up
 // anything else.
-func (v *voicemailBox) save(message voicemailMessage, pcm []byte) {
-	mail := v.settings.Load().Mail
+func (v *voicemailBox) save(message voicemailMessage, pcm []byte) *keptMessage {
+	mail := v.settings.Load().Mail && !v.mailStopped.Load()
+	kept := &keptMessage{seconds: message.Seconds, done: make(chan struct{})}
 	v.saving.Go(func() {
+		defer close(kept.done)
 		// Its own time limit: a restart that waits for calls to end must
 		// not lose the message that ended last.
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), v.times.save)
 		defer cancel()
-		if err := v.store(ctx, message, pcm, mail); err != nil {
-			log.Print("A voicemail message could not be saved.")
-			return
+		for err := v.store(ctx, message, pcm, mail); err != nil; err = v.store(ctx, message, pcm, mail) {
+			select {
+			case <-ctx.Done():
+				log.Print("A voicemail message could not be saved. ", err)
+				return
+			case <-time.After(v.times.save / 7):
+			}
 		}
+		kept.kept, kept.mailed = true, mail
 		log.Print("New voicemail message.")
 		v.wakeLights()
 		select {
@@ -434,15 +460,30 @@ func (v *voicemailBox) save(message voicemailMessage, pcm []byte) {
 		default:
 		}
 	})
+	return kept
+}
+
+// stopMails keeps messages that are waiting to be e-mailed, and any that
+// still come in, from being sent once Ringmeow has restarted.
+func (v *voicemailBox) stopMails(ctx context.Context) {
+	if v == nil || v.db == nil {
+		return
+	}
+	v.mailStopped.Store(true)
+	if _, err := v.db.ExecContext(ctx, `UPDATE voicemail SET mail = 0 WHERE mail != 0`); err != nil {
+		log.Print("Voicemail messages waiting to be e-mailed could not be taken off the list.")
+	}
 }
 
 func (v *voicemailBox) store(ctx context.Context, m voicemailMessage, pcm []byte, mail bool) error {
-	if _, err := v.db.ExecContext(ctx, `INSERT INTO voicemail (id, at, account, caller, number, seconds, mail, audio) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+	if _, err := v.db.ExecContext(ctx, `INSERT INTO voicemail (id, at, account, caller, number, seconds, mail, audio) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`,
 		m.ID, m.At.Unix(), m.Account, m.Caller, m.Number, m.Seconds, mail, voicemailWAV(pcm, voicemailRate)); err != nil {
 		return err
 	}
-	_, err := v.db.ExecContext(ctx, `DELETE FROM voicemail WHERE id IN (SELECT id FROM voicemail WHERE id != ? ORDER BY heard ASC, at DESC, rowid DESC LIMIT -1 OFFSET ?)`, m.ID, maxVoicemails-1)
-	return err
+	if _, err := v.db.ExecContext(ctx, `DELETE FROM voicemail WHERE id IN (SELECT id FROM voicemail WHERE id != ? ORDER BY heard ASC, at DESC, rowid DESC LIMIT -1 OFFSET ?)`, m.ID, maxVoicemails-1); err != nil {
+		log.Print("Old voicemail messages could not be deleted to make room.")
+	}
+	return nil
 }
 
 // list returns the messages, newest first.
@@ -572,7 +613,8 @@ const voicemailMailAge = 24 * time.Hour
 // kept with the message, so a restart loses none. Unticking the box stops
 // those already waiting.
 func (v *voicemailBox) sendMails(ctx context.Context, alerts func() alertSettings, send func(context.Context, alertSettings, string, string, mailFile) error, now time.Time) {
-	for {
+	failed := make(map[string]bool) // addresses that did not work in this round
+	for last := int64(0); ; {
 		// Read again before each message: a new address, or a box unticked
 		// while one is being sent, counts from the next one on.
 		if !v.settings.Load().Mail {
@@ -581,9 +623,10 @@ func (v *voicemailBox) sendMails(ctx context.Context, alerts func() alertSetting
 		}
 		var m voicemailMessage
 		var at int64
-		var wav []byte
-		err := v.db.QueryRowContext(ctx, `SELECT id, at, account, caller, number, seconds, audio FROM voicemail WHERE mail != 0 ORDER BY at LIMIT 1`).
-			Scan(&m.ID, &at, &m.Account, &m.Caller, &m.Number, &m.Seconds, &wav)
+		// In the order they came. One that cannot be sent waits for the next
+		// round, and holds up only those for the same address.
+		err := v.db.QueryRowContext(ctx, `SELECT rowid, id, at, account, caller, number, seconds FROM voicemail WHERE mail != 0 AND rowid > ? ORDER BY rowid LIMIT 1`, last).
+			Scan(&last, &m.ID, &at, &m.Account, &m.Caller, &m.Number, &m.Seconds)
 		if err != nil {
 			if !errors.Is(err, sql.ErrNoRows) && ctx.Err() == nil {
 				log.Print("The voicemail messages could not be read for e-mail; trying again shortly.")
@@ -591,6 +634,12 @@ func (v *voicemailBox) sendMails(ctx context.Context, alerts func() alertSetting
 			return
 		}
 		m.At = time.Unix(at, 0)
+		var wav []byte
+		if !failed[v.mailAddress(m.Account, alerts())] {
+			if err := v.db.QueryRowContext(ctx, `SELECT audio FROM voicemail WHERE id = ?`, m.ID).Scan(&wav); err != nil {
+				continue // deleted meanwhile
+			}
+		}
 		subject, text := voicemailMail(m, v.line(m.Account), time.Local)
 		// Reading a long message can take a moment, so these are last.
 		settings := alerts()
@@ -600,24 +649,45 @@ func (v *voicemailBox) sendMails(ctx context.Context, alerts func() alertSetting
 		if !v.settings.Load().Mail {
 			continue
 		}
-		if own := v.settings.Load().MailTo[m.Account]; own != "" {
-			settings.To = own
+		settings.To = v.mailAddress(m.Account, settings)
+		err = errMailWaits
+		if !failed[settings.To] {
+			if wav == nil {
+				continue // the address was changed this moment: next round
+			}
+			err = send(ctx, settings, subject, text, mailFile{Name: voicemailFileName(m, time.Local), Type: "audio/wav", Data: wav})
 		}
-		if err := send(ctx, settings, subject, text, mailFile{Name: voicemailFileName(m, time.Local), Type: "audio/wav", Data: wav}); err != nil {
+		if err != nil {
 			if ctx.Err() != nil {
 				return
 			}
+			failed[settings.To] = true
 			if now.Sub(m.At) < voicemailMailAge {
-				log.Print("A voicemail e-mail could not be sent; trying again in 5 minutes. ", err)
-				return
+				if err != errMailWaits {
+					log.Print("A voicemail e-mail could not be sent; trying again in 5 minutes. ", err)
+				}
+				continue
 			}
 			log.Print("A voicemail e-mail could not be sent for a day, so Ringmeow stopped trying. The message is still in the Dashboard. ", err)
+			if v.notMailed != nil {
+				v.notMailed(m)
+			}
 		}
 		if _, err := v.db.ExecContext(ctx, `UPDATE voicemail SET mail = 0 WHERE id = ?`, m.ID); err != nil {
 			log.Print("Could not note that a voicemail e-mail was sent.")
 			return
 		}
 	}
+}
+
+var errMailWaits = errors.New("An earlier one to the same address could not be sent.")
+
+// mailAddress is where messages to an account are e-mailed.
+func (v *voicemailBox) mailAddress(account string, settings alertSettings) string {
+	if own := v.settings.Load().MailTo[account]; own != "" {
+		return own
+	}
+	return settings.To
 }
 
 func voicemailMail(m voicemailMessage, line string, zone *time.Location) (subject, text string) {

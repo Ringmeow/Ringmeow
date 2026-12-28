@@ -128,7 +128,14 @@ func registerReset(mux *http.ServeMux, connection dashboardConnection, passwords
 			render(w, r, http.StatusConflict, "A backup or restore is in progress. Try again when it has finished.", false)
 			return
 		}
-		if err := saveAdminFile(backup.state+resetMarker, time.Now().UTC()); err != nil {
+		// On the disk before anything is logged out, also if the power fails.
+		err := saveAdminFile(backup.state+resetMarker, time.Now().UTC())
+		if err == nil {
+			if err = syncFolder(filepath.Dir(backup.state)); err != nil {
+				_ = os.Remove(backup.state + resetMarker)
+			}
+		}
+		if err != nil {
 			backup.mu.Unlock()
 			log.Print("Could not start the factory reset")
 			render(w, r, http.StatusInternalServerError, "The reset could not be started. Nothing was changed.", false)

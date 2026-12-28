@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/netip"
 	"slices"
 	"strings"
 	"testing"
@@ -468,6 +469,20 @@ func TestKeysInTheSound(t *testing.T) {
 			t.Errorf("%s: %q, want %q", name, got, c.want)
 		}
 	}
+	// Sound counts on between two keys: after 11 minutes of it a new press
+	// must not look like an old one (CodeRabbit, PR #32).
+	events, number := keyEvents{kind: 101, agreed: true}, uint16(65000)
+	for _, quiet := range []int{0, 100, 40000, 32768, 70000} {
+		for range quiet {
+			number++
+			events.key(rtp.Header{PayloadType: 8, SequenceNumber: number, SSRC: 1}, make([]byte, 160))
+		}
+		number++
+		at := rtp.Header{PayloadType: 101, SequenceNumber: number, SSRC: 1, Timestamp: uint32(number) * 160}
+		if events.key(at, event(5, 0, 0)) != '5' || events.key(at, event(5, 0, 0)) != 0 {
+			t.Error("a key after", quiet, "packets of sound")
+		}
+	}
 	if (&keyEvents{}).key(rtp.Header{}, event(1, 0, 0)) != 0 {
 		t.Error("a phone that never agreed on keys pressed one")
 	}
@@ -501,10 +516,13 @@ func TestMessageLight(t *testing.T) {
 	}
 	own, shared, away := online("6002", "192.0.2.2"), online("6001", "192.0.2.1"), &registrar{user: "6003"}
 	var told []string
-	answer := map[string]int{}
+	answer, lost := map[string]int{}, false
 	accounts := map[*registrar][]string{own: {"441"}, shared: {"442", "443"}, away: {"444"}}
 	lights := &messageLights{box: box, routes: func() map[*registrar][]string { return accounts }, notify: func(_ context.Context, to sip.Uri, fresh, saved int) (int, error) {
 		told = append(told, fmt.Sprintf("%s %d/%d", to.User, fresh, saved))
+		if lost {
+			return 0, errors.New("no answer")
+		}
 		return max(answer[to.User], 200), nil
 	}}
 	expect := func(what string, at time.Time, want ...string) {
@@ -557,4 +575,26 @@ func TestMessageLight(t *testing.T) {
 	answer["6001"] = 200
 	expect("turned off, told in the end", at.Add(21*lightRepeat), "6001 0/0")
 	expect("and that is all", at.Add(40*lightRepeat))
+
+	// CodeRabbit, PR #32.
+	box.settings.Store(&voicemailSettings{On: true})
+	at = now.Add(time.Minute)
+	accounts = map[*registrar][]string{shared: {"445"}}
+	lights.lines = nil
+	expect("dark", at, "6001 0/0")
+	message("e", "445")
+	lost = true
+	expect("it may have heard this", at.Add(time.Second), "6001 1/0")
+	lost = false
+	accounts = nil
+	expect("so it is put out", at.Add(time.Second+lightRetry), "6001 0/0")
+	accounts = map[*registrar][]string{shared: {"445"}}
+	answer["6001"] = 480
+	expect("temporarily unavailable", at.Add(time.Minute), "6001 1/0")
+	answer["6001"] = 200
+	expect("is tried again", at.Add(time.Minute+lightRetry), "6001 1/0")
+	// The line is removed, and with it where its phone is.
+	accounts, shared.disabled, shared.address, shared.bindingExpiry = nil, true, netip.AddrPort{}, time.Time{}
+	expect("removed", at.Add(2*time.Minute), "6001 0/0")
+	expect("once", at.Add(3*time.Minute))
 }

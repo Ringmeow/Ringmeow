@@ -98,7 +98,10 @@ func fingerprint(ctx context.Context, copied *sql.DB, key []byte, lists backupLi
 	}
 	values.RecentCalls, values.DNDHistory, values.CallListsSent = nil, nil, callListsSent{}
 	values.LastBackup, values.SeenVersion, values.UpdateMailVersion = time.Time{}, "", ""
-	values.MFA.LastStep, values.GuidePending, values.BackupMail, values.Menu = 0, false, backupMail{}, menuSettings{}
+	values.MFA.LastStep, values.GuidePending, values.BackupMail, values.Menu = 0, false, backupMail{}, values.Menu.everyday()
+	if !values.Household.set() { // then the pages only say what the menu shows
+		values.Menu = menuSettings{}
+	}
 	greetings, err := loadGreetings(ctx, copied)
 	if err != nil {
 		return "", err
@@ -143,70 +146,78 @@ func (m *backupMailer) check(ctx context.Context, now time.Time) (retry bool) {
 	if !values.Alerts.BackupMail || !values.Alerts.mailReady() || !values.BackupMail.ready() || values.BackupMail.Checked == today || now.Hour() < backupMailHour {
 		return false
 	}
-	err := m.make(ctx, now, false)
+	_, err := m.make(ctx, now, false)
 	if err != nil && ctx.Err() == nil {
 		log.Print("The backup could not be e-mailed; trying again in 30 minutes. ", err)
 	}
 	return err != nil
 }
 
-// mail makes a backup and e-mails it now.
-func (m *backupMailer) mail(ctx context.Context, now time.Time) error { return m.make(ctx, now, true) }
+// mail makes a backup and e-mails it now. to is where it went.
+func (m *backupMailer) mail(ctx context.Context, now time.Time) (to string, err error) {
+	return m.make(ctx, now, true)
+}
 
 // make copies the settings, and e-mails them as a backup if one is due or
 // wanted now.
-func (m *backupMailer) make(ctx context.Context, now time.Time, wanted bool) error {
+func (m *backupMailer) make(ctx context.Context, now time.Time, wanted bool) (to string, err error) {
 	if !m.backup.mu.TryLock() {
-		return errors.New("A backup or restore is already in progress.")
+		return "", errors.New("A backup or restore is already in progress.")
 	}
 	defer m.backup.mu.Unlock()
 	values := m.passwords.snapshot()
 	if !values.BackupMail.ready() {
-		return errors.New("Choose a backup password first.")
+		return "", errors.New("Choose a backup password first.")
 	}
 	if m.callers.invalidFile() || m.callers.blocked.invalidFile() {
-		return errors.New("A caller list cannot be read. Correct it under Call forwarding.")
+		return "", errors.New("A caller list cannot be read. Correct it under Call forwarding.")
 	}
 	copied, dir, close, err := m.backup.liveCopy(ctx)
 	if err != nil {
-		return errors.New("The settings could not be copied. Check the free storage under System.")
+		return "", errors.New("The settings could not be copied. Check the free storage under System.")
 	}
 	defer close()
 	// The caller lists too: dir holds no list files, so only the copy is read.
 	callers, err := openCallerLists(ctx, copied, dir)
 	if err != nil {
-		return errors.New("The caller lists could not be read.")
+		return "", errors.New("The caller lists could not be read.")
 	}
 	lists := backupLists{Allow: callers.list(), Block: callers.blocked.list()}
 	settings, err := fingerprint(ctx, copied, values.BackupMail.Key, lists)
 	if err != nil {
-		return errors.New("The settings could not be read.")
+		return "", errors.New("The settings could not be read.")
 	}
 	today := now.Format(time.DateOnly)
 	if !wanted && !backupMailDue(values.Alerts, values.BackupMail, settings, now) {
-		return m.passwords.update(ctx, func(v *passwordValues) { v.BackupMail.Checked = today })
+		return "", m.passwords.update(ctx, func(v *passwordValues) {
+			// A new password or address saved meanwhile still needs its first
+			// backup today.
+			if bytes.Equal(v.BackupMail.Key, values.BackupMail.Key) && v.Alerts.To == values.Alerts.To {
+				v.BackupMail.Checked = today
+			}
+		})
 	}
 	payload, err := m.backup.payloadFrom(ctx, copied, dir, lists, m.ports)
 	if err != nil {
-		return errors.New("The backup could not be made. Check the free storage under System.")
+		return "", errors.New("The backup could not be made. Check the free storage under System.")
 	}
 	data, err := sealBackupWithKey(payload, values.BackupMail.Key, values.BackupMail.Salt)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if len(data) > maxBackupMail {
-		return fmt.Errorf("The backup is %d MB, too large to e-mail. Download it under Backup and restore instead.", len(data)>>20)
+		return "", fmt.Errorf("The backup is %d MB, too large to e-mail. Download it under Backup and restore instead.", len(data)>>20)
 	}
 	// Making the backup takes a moment: send it by the settings as they are
 	// now, or not at all if it was turned off or has a new password.
 	latest := m.passwords.snapshot()
 	if !latest.Alerts.BackupMail || !latest.Alerts.mailReady() || !bytes.Equal(latest.BackupMail.Key, values.BackupMail.Key) {
-		return errors.New("The e-mail settings were changed while the backup was being made.")
+		return "", errors.New("The e-mail settings were changed while the backup was being made.")
 	}
 	subject, text := backupMailText(now, latest.Alerts.BackupMonthly)
 	file := mailFile{Name: "ringmeow-" + now.UTC().Format("20060102-150405") + ".ringmeow-backup", Type: "application/octet-stream", Data: data}
 	if err := m.send(ctx, latest.Alerts, subject, text, file); err != nil {
-		return err
+		return "", err
 	}
 	if err := m.passwords.update(ctx, func(v *passwordValues) {
 		// Sending can take minutes. A new password or address saved
@@ -217,7 +228,7 @@ func (m *backupMailer) make(ctx context.Context, now time.Time, wanted bool) err
 	}); err != nil {
 		log.Print("The backup was e-mailed, but that could not be noted.")
 	}
-	return nil
+	return latest.Alerts.To, nil
 }
 
 func backupMailText(now time.Time, monthly bool) (subject, text string) {

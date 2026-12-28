@@ -583,16 +583,27 @@ type keyEvents struct {
 	seen   bool
 	ended  bool
 	last   rtp.Header // of the newest packet about a key
+	// newest counts on from there with every packet of the same source, sound
+	// too: the numbers in the packets wrap at 65535, after 20 minutes.
+	newest  int64
+	lastKey int64
 }
 
 func (e *keyEvents) key(packet rtp.Header, payload []byte) rune {
 	const digits = "0123456789*#"
+	same := e.seen && packet.SSRC == e.last.SSRC
+	place := int64(packet.SequenceNumber)
+	if same {
+		place = e.newest + int64(int16(packet.SequenceNumber-uint16(e.newest))) // #nosec G115 -- the distance, forwards or back
+	}
+	lastKey := e.lastKey
+	if same {
+		e.newest = max(e.newest, place)
+	}
 	if !e.agreed || packet.PayloadType != e.kind || len(payload) < 4 || int(payload[0]) >= len(digits) {
 		return 0
 	}
-	same := e.seen && packet.SSRC == e.last.SSRC
-	// Late or repeated: never a new press. The numbers wrap at 65535.
-	if ahead := packet.SequenceNumber - e.last.SequenceNumber; same && (ahead == 0 || ahead >= 1<<15) {
+	if same && place <= lastKey { // late or repeated: never a new press
 		return 0
 	}
 	end := payload[1]&0x80 != 0
@@ -600,7 +611,10 @@ func (e *keyEvents) key(packet rtp.Header, payload []byte) rune {
 	// then the mark on the first packet tells two presses apart.
 	again := same && packet.Timestamp == e.last.Timestamp && !(packet.Marker && !end && e.ended)
 	e.ended = end || again && e.ended
-	e.seen, e.last = true, packet
+	e.seen, e.last, e.lastKey, e.newest = true, packet, place, max(place, e.newest)
+	if !same {
+		e.newest = place
+	}
 	if again {
 		return 0
 	}

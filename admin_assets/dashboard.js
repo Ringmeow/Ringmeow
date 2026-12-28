@@ -1087,14 +1087,15 @@ document.addEventListener("invalid", event => {
 for (const player of document.querySelectorAll("[data-voicemail]")) {
   player.addEventListener("play", () => {
     const item = player.closest(".voicemail-message");
-    if (!item.classList.contains("new")) return;
+    if (!item.classList.contains("new") || item.dataset.telling) return; // once, also when paused and played again
+    item.dataset.telling = "yes";
     const token = document.querySelector('#clear-voicemail [name="token"]').value;
     fetch("/voicemail/message", { method: "POST", body: new URLSearchParams({ token, id: player.dataset.voicemail, action: "heard" }) }).then(reply => {
       if (!reply.ok) return;
       item.classList.remove("new");
       item.querySelector(".voicemail-new")?.remove();
       showVoicemailCount(Number(document.querySelector(".nav-count").textContent) - 1);
-    }).catch(() => {});
+    }).catch(() => {}).finally(() => { delete item.dataset.telling; });
   });
 }
 document.getElementById("clear-voicemail")?.addEventListener("submit", event => {
@@ -1134,41 +1135,51 @@ if (greetingForm) {
     samples.forEach((sample, i) => view.setInt16(44 + i * 2, Math.max(-1, Math.min(1, sample * gain)) * 32767, true));
     return new File([view], "greeting.wav", { type: "audio/wav" });
   };
-  const use = async (data, submit) => {
+  // The last choice counts: an earlier one may still be being prepared.
+  let choice = 0, ready = false;
+  const use = async (sound, mine) => {
     note.textContent = "Preparing the greeting…";
     try {
-      const file = await toWAV(data);
+      const file = await toWAV(await sound.arrayBuffer());
+      if (mine !== choice) return;
       const files = new DataTransfer();
       files.items.add(file);
       input.files = files.files;
-      note.textContent = submit ? "Saving…" : "Ready. Press Save greeting to use it.";
-      if (submit) greetingForm.requestSubmit(greetingForm.querySelector('button[value="save"]'));
+      ready = true;
+      note.textContent = "Ready. Press Save greeting to use it.";
     } catch (problem) {
+      if (mine !== choice) return;
       input.value = "";
       note.textContent = problem.message === "long" ? "That recording is longer than 60 seconds. Choose a shorter one." : "This browser cannot read that sound file. Try an MP3, M4A or WAV file, or another browser.";
     }
   };
   input.addEventListener("change", async () => {
-    const file = input.files[0];
+    const file = input.files[0], mine = ++choice;
+    ready = false;
     if (!file) { note.textContent = ""; return; }
     if (file.size > 50 * 1024 * 1024) { input.value = ""; note.textContent = "That file is too large for a greeting."; return; }
-    await use(await file.arrayBuffer(), false);
+    await use(file, mine);
   });
   greetingForm.addEventListener("submit", event => {
     if (event.submitter?.value === "reset") { input.value = ""; return; }
     if (!input.files.length) { event.preventDefault(); note.textContent = "Choose or record a greeting first."; }
+    else if (!ready) { event.preventDefault(); note.textContent = "Still preparing the greeting. Press Save greeting again when it says Ready."; }
   });
   // Browsers allow the microphone only on HTTPS (or on this computer).
   if (navigator.mediaDevices?.getUserMedia && window.MediaRecorder) {
     record.hidden = false;
     const label = record.innerHTML;
-    let recorder = null, stopTimer = 0;
+    let recorder = null, asking = false;
     record.addEventListener("click", async () => {
       if (recorder) { recorder.stop(); return; }
+      if (asking) return; // the browser is still asking for the microphone
+      asking = true;
       let stream;
       try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
       catch { note.textContent = "The microphone could not be used. Allow it in the browser, or choose a recording instead."; return; }
+      finally { asking = false; }
       const parts = [];
+      let stopTimer = 0;
       recorder = new MediaRecorder(stream);
       recorder.addEventListener("dataavailable", event => parts.push(event.data));
       recorder.addEventListener("stop", async () => {
@@ -1176,7 +1187,8 @@ if (greetingForm) {
         for (const track of stream.getTracks()) track.stop();
         recorder = null;
         record.innerHTML = label;
-        await use(await new Blob(parts).arrayBuffer(), false);
+        ready = false;
+        await use(new Blob(parts), ++choice);
       });
       recorder.start();
       record.textContent = "■ Stop recording";

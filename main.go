@@ -586,10 +586,10 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 			return settings.AccountCallerPolicies[pair.sipIdentity()], settings.AllowAllCalls
 		}, wa: client, voicemail: voicemail, account: pair.sipIdentity, phoneSetUp: func() bool { return passwords.phoneSetUp(registry) }, unlisted: func() bool { return passwords.forCall().values.UnlistedVoicemail }, callEvent: webhooks.callStart(passwords.webhookStateNow, func() string {
 			return titles.now(pair)
-		}), logCall: func(id string, who caller, outcome string, seconds int) {
+		}), logCall: func(id string, who caller, outcome string, seconds int, mailed bool) {
 			saveCtx, cancel := context.WithTimeout(accountCtx, 2*time.Second)
 			defer cancel()
-			entry := callLogEntry{At: time.Now(), Account: pair.sipIdentity(), Caller: callerLabel(who), Outcome: outcome, Number: callerNumber(who), Name: who.Username, Seconds: seconds, ID: id}
+			entry := callLogEntry{At: time.Now(), Account: pair.sipIdentity(), Caller: callerLabel(who), Outcome: outcome, Number: callerNumber(who), Name: who.Username, Seconds: seconds, ID: id, Mailed: mailed}
 			if err := passwords.noteCall(saveCtx, entry); err != nil {
 				log.Print("Could not save the recent call list")
 			}
@@ -717,7 +717,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 	passwords.onCall = func(entry callLogEntry, saved webhookSettings, alerts alertSettings) {
 		line := func() string { return titles.forAccount(entry.Account) }
 		// A message that is e-mailed itself needs no missed-call e-mail too.
-		if entry.Outcome != callVoicemail || !voicemail.settings.Load().Mail {
+		if !entry.Mailed {
 			callMails.callNotice(alerts, entry, line, time.Local)
 		}
 		if !saved.sends(webhookEnded) {
@@ -731,6 +731,9 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		return callLineTitle(accounts, settings, account)
 	}, func() string { return ringmeowHealth(accounts, passwords, registry) }, sendAlertEmail, time.Now, listTicker.C)
 	if voicemail.db != nil {
+		voicemail.notMailed = func(m voicemailMessage) {
+			callMails.callNotice(callMails.current(), callLogEntry{At: m.At, Account: m.Account, Caller: m.Caller, Number: m.Number, Outcome: callVoicemail, Seconds: m.Seconds}, func() string { return titles.forAccount(m.Account) }, time.Local)
+		}
 		go voicemail.run(ctx, callMails.current, sendMailWithFile)
 	}
 	backupTicker := time.NewTicker(time.Minute)

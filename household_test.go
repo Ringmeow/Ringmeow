@@ -198,6 +198,19 @@ func TestHouseholdPassword(t *testing.T) {
 		t.Fatal("a new household password must sign the household out, and nobody else:", got)
 	}
 	family = signIn("other little words")
+	// Guessing the admin password on a page that asks for it is as slow as at
+	// the sign-in (CodeRabbit, PR #32).
+	tick("passwords")
+	guess := func(password string) int {
+		return request("POST", "/household", url.Values{"password": {password}, "household": {"four little new words"}, "confirm-household": {"four little new words"}}, family).Code
+	}
+	limited := false
+	for range 6 {
+		limited = limited || guess("a guess") == http.StatusTooManyRequests
+	}
+	if !limited || guess(admin) != http.StatusTooManyRequests || !passwords.snapshot().Household.matches("other little words") {
+		t.Fatal("the household can guess the admin password")
+	}
 	if got := set(url.Values{"password": {admin}, "action": {"off"}}); got != http.StatusOK || signedIn(family) || signIn("other little words") != nil {
 		t.Fatal("turned off, it must not work any more:", got)
 	}

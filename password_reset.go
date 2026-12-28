@@ -158,8 +158,12 @@ func (r *passwordReset) use(entered, replacement, confirmation string) error {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 			defer cancel()
+			household := ""
+			if values.Household.set() {
+				household = " The household password still works: change it, or turn it off, under Passwords."
+			}
 			if err := r.send(ctx, values.Alerts, "Your Ringmeow password was reset",
-				"The admin password of your Ringmeow Dashboard was just replaced using a one-time code. Everyone was signed out.\n\n"+
+				"The admin password of your Ringmeow Dashboard was just replaced using a one-time code. Everyone who used the old one was signed out."+household+"\n\n"+
 					"If this was not you, reset the password again on the server and check who can read this mailbox.\n"); err != nil {
 				log.Print("The e-mail saying that the password was reset could not be sent. ", err)
 			}

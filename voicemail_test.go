@@ -13,6 +13,7 @@ import (
 	"net/mail"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -78,7 +79,7 @@ func voicemailTestBox(t *testing.T) *voicemailBox {
 	}
 	t.Cleanup(func() { db.Close() })
 	box := newVoicemailBox(db)
-	box.times = voicemailTimes{ready: time.Second, longest: 2 * time.Second, silence: 150 * time.Millisecond}
+	box.times = voicemailTimes{ready: time.Second, longest: 2 * time.Second, silence: 150 * time.Millisecond, save: 5 * time.Second}
 	box.settings.Store(&voicemailSettings{On: true})
 	return box
 }
@@ -328,6 +329,118 @@ func TestVoicemailMailsFollowTheSettingsBetweenMessages(t *testing.T) {
 	}, now)
 	if count != 1 {
 		t.Fatalf("%d e-mails sent without an address", count)
+	}
+}
+
+// CodeRabbit, PR #32: an address that does not work must not hold up the
+// messages for others, and a message nobody was told about still gets its
+// missed-call e-mail.
+func TestOneBadVoicemailAddress(t *testing.T) {
+	ctx, now := t.Context(), time.Now()
+	box := voicemailTestBox(t)
+	box.settings.Store(&voicemailSettings{On: true, Mail: true, MailTo: map[string]string{"441": "wrong@example.com"}})
+	store := func(id, account string, at time.Time) {
+		t.Helper()
+		if err := box.store(ctx, voicemailMessage{ID: id, Account: account, At: at}, make([]byte, 1600), true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store("a", "441", now)
+	store("b", "441", now)
+	store("c", "442", now)
+	alerts := alertSettings{To: "me@example.com", From: "b@example.com", Host: "smtp.example.com", Port: 465, Security: "tls"}
+	var tried, given []string
+	box.notMailed = func(m voicemailMessage) { given = append(given, m.ID) }
+	round := func(now time.Time) {
+		t.Helper()
+		tried = nil
+		box.sendMails(ctx, func() alertSettings { return alerts }, func(_ context.Context, s alertSettings, _, _ string, file mailFile) error {
+			tried = append(tried, s.To)
+			if len(file.Data) != wavHeader+1600 {
+				t.Error("without its recording")
+			}
+			if s.To == "wrong@example.com" {
+				return errors.New("no such mailbox")
+			}
+			return nil
+		}, now)
+	}
+	round(now)
+	if !slices.Equal(tried, []string{"wrong@example.com", "me@example.com"}) || len(given) != 0 {
+		t.Fatal(tried, given)
+	}
+	round(now.Add(5 * time.Minute))
+	if !slices.Equal(tried, []string{"wrong@example.com"}) {
+		t.Fatal("the next round:", tried)
+	}
+	round(now.Add(voicemailMailAge + time.Minute))
+	if !slices.Equal(given, []string{"a", "b"}) {
+		t.Fatal("given up:", given)
+	}
+	if round(now.Add(voicemailMailAge + time.Hour)); len(tried) != 0 {
+		t.Fatal("tried for ever")
+	}
+	// A restored backup may name another address: nothing that waits, or
+	// comes in before the restart, goes there.
+	store("d", "442", now)
+	box.stopMails(ctx)
+	<-box.save(voicemailMessage{ID: "e", Account: "442", At: now}, make([]byte, 1600)).done
+	if round(now); len(tried) != 0 {
+		t.Fatal("sent after a restore:", tried)
+	}
+	if messages, err := box.list(ctx); err != nil || len(messages) != 5 {
+		t.Fatal("the messages must stay in the Dashboard:", len(messages), err)
+	}
+	(*voicemailBox)(nil).stopMails(ctx)
+}
+
+// CodeRabbit, PR #32: Call history must not name a message that is not
+// there, and the missed-call e-mail goes by what this message was saved with.
+func TestCallHistoryWaitsForTheMessage(t *testing.T) {
+	type entry struct {
+		outcome string
+		seconds int
+		mailed  bool
+	}
+	box, entries := voicemailTestBox(t), make(chan entry, 1)
+	b := &bridge{voicemail: box, logCall: func(_ string, _ caller, outcome string, seconds int, mailed bool) {
+		entries <- entry{outcome, seconds, mailed}
+	}}
+	keep := func(id string) entry {
+		t.Helper()
+		b.recordMessage("id", caller{}, box.save(voicemailMessage{ID: id, At: time.Now(), Seconds: 7}, make([]byte, 1600)))
+		box.settings.Store(&voicemailSettings{On: true, Mail: true}) // too late for this one
+		select {
+		case e := <-entries:
+			return e
+		case <-time.After(20 * time.Second):
+			t.Fatal("no entry")
+			return entry{}
+		}
+	}
+	if got := keep("one"); got != (entry{callVoicemail, 7, false}) {
+		t.Error(got)
+	}
+	if got := keep("two"); got != (entry{callVoicemail, 7, true}) {
+		t.Error(got)
+	}
+	// Busy for a moment: saved on the next try.
+	box.times.save = 3 * time.Second
+	break_ := func(sql string) {
+		t.Helper()
+		if _, err := box.db.ExecContext(t.Context(), sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	break_(`ALTER TABLE voicemail RENAME TO away`)
+	time.AfterFunc(600*time.Millisecond, func() { _, _ = box.db.Exec(`ALTER TABLE away RENAME TO voicemail`) })
+	if got := keep("three"); got != (entry{callVoicemail, 7, true}) {
+		t.Error("after a retry:", got)
+	}
+	break_(`DROP TABLE voicemail`)
+	box.times.save = 200 * time.Millisecond
+	if got := keep("four"); got != (entry{callNotAnswered, 0, false}) {
+		t.Error("never saved:", got)
 	}
 }
 

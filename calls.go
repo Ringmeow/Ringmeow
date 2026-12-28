@@ -23,6 +23,8 @@ type callLogEntry struct {
 	Seconds  int    `json:",omitempty"` // how long an answered call lasted
 	// ID is the call's ID in webhook events (from 1.0.22). Not saved.
 	ID string `json:"-"`
+	// Mailed: its voicemail message is e-mailed by itself. Not saved.
+	Mailed bool `json:"-"`
 }
 
 // maxRecentCalls is how many calls Call history keeps.

@@ -1228,11 +1228,12 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 				render(w, r, http.StatusBadRequest, "Settings saved. Tick E-mail me an encrypted backup and fill in the e-mail settings first.", false)
 				return
 			}
-			if err := connection.backupMailer.mail(r.Context(), time.Now()); err != nil {
+			to, err := connection.backupMailer.mail(r.Context(), time.Now())
+			if err != nil {
 				render(w, r, http.StatusBadGateway, "Settings saved. The backup could not be e-mailed. "+err.Error(), false)
 				return
 			}
-			render(w, r, http.StatusOK, "Settings saved. A backup was e-mailed to "+saved.To+".", false)
+			render(w, r, http.StatusOK, "Settings saved. A backup was e-mailed to "+to+".", false)
 			return
 		} else if kind, found := strings.CutPrefix(action, "test-"); found {
 			settings := passwords.snapshot()
@@ -1485,6 +1486,9 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			if restoredAddress.IsLoopback() && connection.canConfigureSIP() {
 				message += " SIP is local to this PC. Add a network SIP device in the Dashboard to create inbound firewall rules."
 			}
+			// They were meant for the address in use now, not for the one in
+			// the backup. They stay on the Voicemail page.
+			connection.voicemail.stopMails(r.Context())
 			show(202, message, address.String())
 			time.AfterFunc(400*time.Millisecond, p.restart)
 		}
@@ -1861,6 +1865,12 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		// Other requests carry on as before: a long upload is not cut off.
 		if signedIn && adminActivity(r) && !using.touch(r) && r.URL.Path == "/activity" {
 			http.Error(w, "Sign in to Ringmeow again.", http.StatusUnauthorized)
+			return
+		}
+		// The household must not be able to guess the admin password on a page
+		// that asks for it: as many tries as at the sign-in, counted together.
+		if forHousehold(r) && r.Method == http.MethodPost && r.PostForm.Get("password")+r.PostForm.Get("current") != "" && !allowLogin(w, r) {
+			render(w, r, http.StatusTooManyRequests, "Too many attempts. Try again in a moment.", false)
 			return
 		}
 		if forHousehold(r) && r.URL.Path == "/dnd" && !passwords.snapshot().Menu.opens(r.Method, r.URL.Path, r.PostForm.Get("id")) {

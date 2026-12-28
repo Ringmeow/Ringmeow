@@ -28,7 +28,9 @@ const (
 
 type lightLine struct {
 	phone string // where and as whom the phone is signed in
-	fresh int    // what it was last told; -1 if that never arrived
+	to    sip.Uri
+	until time.Time // its sign-in lasts until then, also if the line is removed
+	fresh int       // what it shows; -1 if that is not known
 	saved int
 	sent  time.Time
 	retry time.Time // it could not be reached: not before this
@@ -60,7 +62,8 @@ func (l *messageLights) run(ctx context.Context) {
 // on when its line loses its last account, or when this is turned off, is put
 // out before the line is forgotten.
 func (l *messageLights) check(ctx context.Context, now time.Time) {
-	on := l.box.on() && !l.box.settings.Load().PhoneOff
+	settings := l.box.settings.Load()
+	on := l.box.db != nil && settings.On && !settings.PhoneOff
 	if !on && len(l.lines) == 0 {
 		return
 	}
@@ -85,12 +88,23 @@ func (l *messageLights) check(ctx context.Context, now time.Time) {
 		target, reachable := route.target()
 		if !wanted {
 			target, reachable = route.signedIn() // also if the line was switched off
+			if !reachable && known && now.Before(last.until) {
+				target, reachable = last.to, true // or removed, with what it knew
+			}
 		}
 		if !reachable || !wanted && (!known || last.fresh == 0 || last.deaf) {
 			delete(l.lines, route) // told again when it is back
 			continue
 		}
-		next := lightLine{phone: target.String(), sent: now}
+		until := route.signedInUntil()
+		if until.IsZero() {
+			until = last.until
+		}
+		if known && last.phone == target.String() {
+			last.until = until
+			l.lines[route] = last
+		}
+		next := lightLine{phone: target.String(), to: target, until: until, sent: now}
 		for _, message := range messages {
 			if slices.Contains(accounts, message.Account) {
 				if message.Heard {
@@ -111,12 +125,10 @@ func (l *messageLights) check(ctx context.Context, now time.Time) {
 			l.lines = make(map[*registrar]lightLine)
 		}
 		switch {
-		case err != nil || code >= 500: // what the phone shows is still the last it heard
-			if !known || last.phone != next.phone {
-				last = lightLine{phone: next.phone, fresh: -1}
-			}
-			last.retry = now.Add(lightRetry)
-			l.lines[route] = last
+		case err != nil || !lightDone(code):
+			// It may have heard this, and only its answer was lost.
+			next.fresh, next.retry = -1, now.Add(lightRetry)
+			l.lines[route] = next
 		case !wanted:
 			delete(l.lines, route)
 		default:
@@ -126,6 +138,20 @@ func (l *messageLights) check(ctx context.Context, now time.Time) {
 			l.lines[route] = next
 		}
 	}
+}
+
+// lightDone reports whether a phone's answer settles the matter: it did as
+// asked, or it does not know this kind of request. Anything else, such as
+// "temporarily unavailable", is tried again.
+func lightDone(code int) bool {
+	return code >= 200 && code < 300 || slices.Contains([]int{405, 481, 489, 501}, code)
+}
+
+// signedInUntil is when the phone's sign-in runs out, or zero.
+func (r *registrar) signedInUntil() time.Time {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.bindingExpiry
 }
 
 // signedIn is where the line's phone is, even if the line was switched off

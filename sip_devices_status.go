@@ -25,9 +25,17 @@ func (p *adminPasswords) phoneSetUp(shared *registrar) bool {
 	if shared == nil {
 		return false
 	}
-	names := p.forCall().values.SIPDeviceNames
+	state := p.forCall() // never waits: calls ask this too
+	names := state.values.SIPDeviceNames
 	primary, extra := shared.devices()
-	return slices.ContainsFunc(append([]netip.Addr{primary}, extra...), func(address netip.Addr) bool {
+	addresses := append([]netip.Addr{primary}, extra...)
+	for _, route := range state.routes { // a phone on an account's own line only
+		if route != nil {
+			own, more := route.devices()
+			addresses = append(append(addresses, own), more...)
+		}
+	}
+	return slices.ContainsFunc(addresses, func(address netip.Addr) bool {
 		return address.IsValid() && (!address.IsLoopback() || names[address.String()] != "")
 	})
 }
