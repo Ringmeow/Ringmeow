@@ -171,6 +171,15 @@ func (s *adminSessions) logout(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{Name: adminSessionCookie(r), Path: "/", Secure: r.TLS != nil, HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: -1}) // #nosec G124 -- removes the cookie; same attributes as when it was set
 }
 
+// logoutAll signs out every browser, r's included. The Log out button does
+// this (John, 2026-12-28), so a Dashboard left open elsewhere is closed too.
+func (s *adminSessions) logoutAll(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	clear(s.active)
+	s.mu.Unlock()
+	s.logout(w, r)
+}
+
 // mfaSecret keeps unconfirmed enrollment material in the signing-in browser's
 // session for ten minutes. Restarting or signing out discards it.
 func (s *adminSessions) mfaSecret(r *http.Request, credential [32]byte, start bool) []byte {

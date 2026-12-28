@@ -654,7 +654,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		if r.URL.Query().Get("setup") == "complete" && !passwords.setupPending() {
 			message = "Admin password created. Sign in to Ringmeow."
 		} else if r.URL.Query().Get("signedout") == "1" {
-			message = "You are signed out."
+			message = "You are signed out, on every device."
 		} else if r.URL.Query().Get("signedout") == "update" {
 			message = "Sign in to see how the update went."
 		} else if r.URL.Query().Get("signedout") == "expired" {
@@ -790,7 +790,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("POST /logout", func(w http.ResponseWriter, r *http.Request) {
-		sessions.logout(w, r)
+		sessions.logoutAll(w, r)
 		http.Redirect(w, r, "/login?signedout=1", http.StatusSeeOther)
 	})
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {

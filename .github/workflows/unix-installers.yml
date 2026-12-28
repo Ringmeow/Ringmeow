@@ -1080,6 +1080,7 @@ jobs:
           - **Dark mode:** the Dashboard follows your phone or computer. Choose Light or Dark at the bottom of the menu.
           - **Simple view:** turn off **Advanced** at the bottom of the menu to see only the pages you use, and choose which ones. Problems still show on the main page. Your menu stays as it is until you change it.
           - **Forgotten password:** a link on the sign-in page gives you a one-time code to choose a new admin password. Read the code on the server, or tick a box under **Passwords** to get it by e-mail as well. Two-step verification stays on.
+          - **Log out** now signs you out on every device, not only the one you are using.
           - **Tidier settings:** every settings page now has the same boxes as Alerts.
           - **Alerts:** the button at the bottom is now **Save, e-mail and ring** and says when the e-mail or the ringing was left out. If you change your mail server or username, Ringmeow asks for the SMTP password again instead of dropping the saved one without a word.
           - Voicemail and backup e-mails are off until you turn them on. Voicemail never makes a call wait for the disk, your settings or the internet: a message is saved after the caller has hung up.
