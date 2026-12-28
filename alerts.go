@@ -58,7 +58,7 @@ type alertSettings struct {
 	WeeklyOn       string `json:",omitempty"` // its day, such as "Monday"; "" means Monday
 	WeeklyAt       string `json:",omitempty"` // its time, "HH:MM"; "" means 08:00
 	QuietDays      bool   `json:",omitempty"` // send the lists also when there were no calls
-	BackupMail     bool   `json:",omitempty"` // e-mail encrypted backups (from 1.0.36)
+	BackupMail     bool   `json:",omitempty"` // e-mail encrypted backups (from 2.0.0)
 	BackupMonthly  bool   `json:",omitempty"` // every month instead of every week
 }
 

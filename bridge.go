@@ -169,11 +169,28 @@ func numberOf(identities ...types.JID) caller {
 	return caller{}
 }
 
+// withheldReason is why the home phones do not ring for a caller the policy
+// allows, or "" when they do.
+func (b *bridge) withheldReason(identity caller) string {
+	if b.voicemail.only() {
+		return callNotAnswered
+	}
+	if !identity.Important && b.silence != nil && b.silence(identity) {
+		return callSilenced
+	}
+	if _, ready := b.route().target(); !ready {
+		b.note("No active SIP device registration")
+		return callNoPhone
+	}
+	return ""
+}
+
 type admittedCall struct {
 	caller caller
 	group  bool
 	// withheld is why the home phones do not ring for a call that only
-	// voicemail takes (Do Not Disturb, or no phone online), else "".
+	// voicemail takes (Do Not Disturb, no phone online, or voicemail only),
+	// else "".
 	withheld string
 }
 
@@ -213,13 +230,7 @@ func (b *bridge) install(ctx context.Context, slot *callGate) *meowcaller.Client
 			b.record(numberOf(offer.CallCreator, offer.CallCreatorAlt), callBlocked)
 			return false
 		}
-		withheld := ""
-		if !identity.Important && b.silence != nil && b.silence(identity) {
-			withheld = callSilenced
-		} else if _, ready := b.route().target(); !ready {
-			b.note("No active SIP device registration")
-			withheld = callNoPhone
-		}
+		withheld := b.withheldReason(identity)
 		if withheld != "" && (group || !b.voicemail.on()) {
 			b.record(identity, withheld)
 			return false
@@ -283,13 +294,17 @@ func (b *bridge) forward(parent context.Context, call *meowcaller.Call, id strin
 	offered := time.Now()
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
-	call.OnEnd(func(string) { cancel() })
+	var ended atomic.Pointer[string]
+	call.OnEnd(func(reason string) { ended.Store(&reason); cancel() })
 	outcome := callNotAnswered
 	var answeredAt, endedAt time.Time
 	messageSeconds := 0
 	defer func() {
 		if outcome == callNotAnswered && ctx.Err() != nil && parent.Err() == nil {
 			outcome = callHungUp
+			if reason := ended.Load(); reason != nil {
+				outcome = endedOutcome(*reason)
+			}
 		}
 		seconds := messageSeconds
 		if outcome == callAnswered {
@@ -439,9 +454,18 @@ func (b *bridge) withheldCall(parent context.Context, call *meowcaller.Call, acc
 	offered := time.Now()
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
-	call.OnEnd(func(string) { cancel() })
+	var ended atomic.Pointer[string]
+	call.OnEnd(func(reason string) { ended.Store(&reason); cancel() })
 	outcome, seconds := accepted.withheld, 0
-	defer func() { b.recordTalk(newCallID(), accepted.caller, outcome, seconds) }()
+	defer func() {
+		if reason := ended.Load(); reason != nil && outcome != callVoicemail {
+			// Without a home phone to blame, how the call ended is what matters.
+			if how := endedOutcome(*reason); how != callHungUp || outcome == callNotAnswered {
+				outcome = how
+			}
+		}
+		b.recordTalk(newCallID(), accepted.caller, outcome, seconds)
+	}()
 	if !b.untilVoicemail(ctx, call, offered) {
 		return
 	}

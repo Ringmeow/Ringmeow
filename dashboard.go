@@ -187,6 +187,7 @@ type dashboardView struct {
 	Reset                 *resetView // the forgotten password page
 	MailReset             bool
 	Menu                  menuSettings
+	VoicemailOnly         bool // no home phones: nothing asks for one
 	MenuOffer             bool // ask a new installation about the simple view
 	ResetMailReady        bool // the e-mail settings it needs are saved
 }
@@ -504,6 +505,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		view.AllowAll = settings.AllowAllCalls
 		view.SharedLineEnabled = !settings.SharedSIPDisabled
 		view.OutgoingCalls = settings.OutgoingCalls
+		view.VoicemailOnly = settings.Voicemail.noPhones()
 		view.Menu, view.MenuOffer = settings.Menu, settings.Menu.Offer && !settings.Menu.Simple
 		view.MailReset, view.ResetMailReady = settings.MailReset, settings.Alerts.mailReady()
 		view.OutgoingRegion = settings.OutgoingRegion

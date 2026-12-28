@@ -18,7 +18,7 @@ type healthItem struct {
 // a new user would fix it. Empty means everything is working.
 func healthItems(view dashboardView) []healthItem {
 	var items []healthItem
-	if view.MissingBind != "" {
+	if view.MissingBind != "" && !view.VoicemailOnly {
 		items = append(items, healthItem{"Phones cannot connect: the saved IP address " + view.MissingBind + " is unavailable.", "#sip-setup", true})
 	}
 	if view.AllowListWarning || view.BlockWarning {
@@ -31,6 +31,9 @@ func healthItems(view dashboardView) []healthItem {
 		if account.LinkWarning && !account.Hidden {
 			items = append(items, healthItem{accountTitle(account) + " is disconnected from WhatsApp.", "#pairing", false})
 		}
+	}
+	if view.VoicemailOnly {
+		return items
 	}
 	if view.SIPAddress != "" && len(view.SIPDeviceStatuses) == 0 {
 		items = append(items, healthItem{"Set up a phone.", "#sip-setup", false})

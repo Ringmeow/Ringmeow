@@ -606,7 +606,8 @@ const steps = [
   ["sip-setup", "Connect a SIP device", "Follow the steps below to register a phone. Choose Skip for now to set it up later."],
   ["pairing", "Link WhatsApp", "Choose Pair WhatsApp, then scan the QR code from Linked devices on your phone. You can cancel pairing or leave this for later."],
   ["finish", "Finish setup", "The Dashboard shows whether everything is working. Press Ring my phones there to check your phones ring. You can reopen this guide at any time under Help."]
-];
+].filter(([key]) => !("voicemailOnly" in pageRoot.dataset) || (key !== "outgoing" && key !== "sip-setup"));
+if ("voicemailOnly" in pageRoot.dataset) steps[steps.length - 1][2] = "Ask someone to call you on WhatsApp and let it ring. Ringmeow takes a message, which you find under Voicemail. You can reopen this guide at any time under Help.";
 let step = guide ? steps.findIndex(([key]) => key === sessionStorage.getItem(guideKey)) : -1;
 function renderGuide(page) {
   if (!guide) return;
@@ -627,6 +628,7 @@ function renderGuide(page) {
   document.getElementById("guide-next").textContent = last ? "Finish" : "Next";
   document.getElementById("guide-skip").hidden = last;
   document.getElementById("guide-exit").hidden = last;
+  document.getElementById("guide-voicemail").hidden = key !== "outgoing" && key !== "sip-setup";
   document.getElementById("guide-error").hidden = true;
 }
 function guideTarget() {
@@ -685,6 +687,19 @@ if (guide) {
   }
   document.getElementById("guide-next").onclick = () => moveGuide(step+1);
   document.getElementById("guide-skip").onclick = () => moveGuide(step+1);
+  // No home phone: turn on voicemail only and go on with linking WhatsApp.
+  document.getElementById("guide-voicemail").onclick = async () => {
+    try {
+      const reply = await fetch("/voicemail/only", { method: "POST", body: new URLSearchParams({ token: guide.dataset.token }) });
+      if (reply.status !== 204) throw new Error();
+      sessionStorage.setItem(guideKey, "pairing");
+      location.assign("/");
+    } catch {
+      const error = document.getElementById("guide-error");
+      error.textContent = "Could not turn on voicemail. Try again, or turn it on under Voicemail.";
+      error.hidden = false;
+    }
+  };
   document.getElementById("guide-back").onclick = () => moveGuide(step-1);
   document.getElementById("guide-exit").onclick = () => moveGuide(-1);
 }
@@ -847,8 +862,9 @@ function showHealth(status) {
   for (const account of status.Accounts) {
     if (account.LinkWarning && !account.Hidden) items.push([(account.FriendlyName || "WhatsApp account " + account.Number) + " is disconnected from WhatsApp.", "#pairing"]);
   }
-  const devices = status.SIPDevices || [];
-  if (health.dataset.sip && !devices.length) items.push(["Set up a phone.", "#sip-setup"]);
+  const only = "voicemailOnly" in health.dataset;
+  const devices = only ? [] : status.SIPDevices || [];
+  if (!only && health.dataset.sip && !devices.length) items.push(["Set up a phone.", "#sip-setup"]);
   for (const device of devices) {
     const name = device.Name || device.IP;
     if (device.State === "Registered") continue;
@@ -875,11 +891,12 @@ function showHealth(status) {
   health.dataset.state = rows.length ? "attention" : "ok";
   health.querySelector(".health-icon").textContent = rows.length ? "!" : "✓";
   document.getElementById("health-title").textContent = !rows.length ? "Everything is working" : rows.length === 1 ? "1 thing needs attention" : rows.length + " things need attention";
-  document.getElementById("health-detail").textContent = rows.length ? "Fix these so WhatsApp calls can ring your phones." : "WhatsApp calls will ring your phones.";
+  document.getElementById("health-detail").textContent = only ? (rows.length ? "Fix these so voicemail can take WhatsApp calls." : "Voicemail takes WhatsApp calls that nobody answers.") :
+    rows.length ? "Fix these so WhatsApp calls can ring your phones." : "WhatsApp calls will ring your phones.";
   // The setup checklist ticks itself as steps are done.
   const step = name => document.querySelector('[data-guide-step="' + name + '"]');
   if (step("pair")) step("pair").classList.toggle("done", status.LinkedAccounts > 0);
-  if (step("phone")) step("phone").classList.toggle("done", devices.some(device => device.State === "Registered"));
+  if (step("phone")) step("phone").classList.toggle("done", only || devices.some(device => device.State === "Registered"));
 }
 
 // Copy buttons next to the values a phone needs.

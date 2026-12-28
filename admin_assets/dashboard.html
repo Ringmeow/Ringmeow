@@ -43,7 +43,7 @@
   </nav>
   <form class="advanced" action="/menu" method="post"><input type="hidden" name="token" value="{{.FormToken}}"><input type="hidden" name="simple" value="{{if .Menu.Simple}}no{{else}}yes{{end}}"><button class="logout" role="switch" aria-checked="{{if .Menu.Simple}}false{{else}}true{{end}}">Advanced <span class="switch" aria-hidden="true"></span></button><a href="#menu">Choose pages</a></form><label class="appearance" hidden>Appearance <select data-appearance><option value="auto">Automatic</option><option value="light">Light</option><option value="dark">Dark</option></select></label><footer class="detail sidebar-footer"><span>Ringmeow v{{.Version}}</span><span>© Ringmeow.com</span></footer></aside>
   {{end}}
-  <main class="wrapper dashboard-main" id="overview" data-initial-view="{{.InitialView}}">
+  <main class="wrapper dashboard-main" id="overview" data-initial-view="{{.InitialView}}"{{if .VoicemailOnly}} data-voicemail-only{{end}}>
     {{if .PasswordChanged}}
     <section class="panel"><h1>Password updated</h1><p>{{.Message}}</p><a class="button" href="/">Back to dashboard</a></section>
     {{else if .NextAddress}}
@@ -59,6 +59,7 @@
         <button type="button" class="logout" id="guide-back">Back</button>
         <button type="button" id="guide-next">Next</button>
         <button type="button" class="logout" id="guide-skip">Skip for now</button>
+        <button type="button" class="logout" id="guide-voicemail" hidden>I only want voicemail</button>
         <button type="button" class="logout" id="guide-exit">Go to Dashboard</button>
       </div>
       <p role="alert" id="guide-error" hidden>Could not confirm cancellation. Check the pairing status and try again.</p>
@@ -106,12 +107,12 @@
       </section>
       {{end}}
       {{$health := healthItems .}}
-      <section class="panel overview-panel health" id="health" aria-live="polite" data-sip="{{if .SIPAddress}}yes{{end}}" data-state="{{if $health}}attention{{else}}ok{{end}}">
+      <section class="panel overview-panel health" id="health" aria-live="polite" data-sip="{{if .SIPAddress}}yes{{end}}"{{if .VoicemailOnly}} data-voicemail-only{{end}} data-state="{{if $health}}attention{{else}}ok{{end}}">
         <div class="health-head">
           <span class="health-icon" aria-hidden="true">{{if $health}}!{{else}}✓{{end}}</span>
           <div><h2 id="health-title">{{if not $health}}Everything is working{{else if eq (len $health) 1}}1 thing needs attention{{else}}{{len $health}} things need attention{{end}}</h2>
-          <p class="detail" id="health-detail">{{if $health}}Fix these so WhatsApp calls can ring your phones.{{else}}WhatsApp calls will ring your phones.{{end}}</p></div>
-          {{if .SIPDeviceStatuses}}<form action="/test-ring" method="post" class="health-test"><input type="hidden" name="token" value="{{.FormToken}}"><button title="Rings each connected phone for 20 seconds, showing Ringmeow test. Answer to hear a cat meow.">☎ Ring my phones</button></form>{{end}}
+          <p class="detail" id="health-detail">{{if $health}}{{if .VoicemailOnly}}Fix these so voicemail can take WhatsApp calls.{{else}}Fix these so WhatsApp calls can ring your phones.{{end}}{{else if .VoicemailOnly}}Voicemail takes WhatsApp calls that nobody answers.{{else}}WhatsApp calls will ring your phones.{{end}}</p></div>
+          {{if and .SIPDeviceStatuses (not .VoicemailOnly)}}<form action="/test-ring" method="post" class="health-test"><input type="hidden" name="token" value="{{.FormToken}}"><button title="Rings each connected phone for 20 seconds, showing Ringmeow test. Answer to hear a cat meow.">☎ Ring my phones</button></form>{{end}}
         </div>
         <ul id="health-list"{{if not $health}} hidden{{end}}>{{range $health}}<li{{if .Static}} data-static{{end}}><a href="{{.Link}}">{{.Text}} <span aria-hidden="true">›</span></a></li>{{end}}</ul>
         {{if and .BackupDue (linkedAccountCount .Accounts)}}<p class="backup-reminder"><span class="drawn-icon" aria-hidden="true"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M1.5 3a.6.6 0 0 1 .6-.6h11.8a.6.6 0 0 1 .6.6v2.6a.6.6 0 0 1-.6.6H2.1a.6.6 0 0 1-.6-.6z"/><path fill-rule="evenodd" d="M2.5 7.1h11v6.4a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1zM6 8.7a.6.6 0 0 0 0 1.2h4a.6.6 0 0 0 0-1.2z"/></svg></span> {{if .LastBackup}}Your last backup was on {{.LastBackup}}.{{else}}You have not downloaded a backup yet.{{end}} A backup lets you restore your accounts and settings if this machine fails. <a href="#backup">Back up now <span aria-hidden="true">›</span></a></p>{{end}}
@@ -126,8 +127,8 @@
           <li data-guide-step="mfa"{{if .MFAEnabled}} class="done"{{end}}><a href="/mfa">Set up two-step verification</a> and save the recovery codes.</li>
           <li data-guide-step="address"><a href="#connection">Check your server IP address and ports</a>. Reserve this IP address in your router or set a static IP address.</li>
           <li data-guide-step="pair"{{if linkedAccountCount .Accounts}} class="done"{{end}}><a href="#pairing">Pair WhatsApp</a>. Create a dedicated SIP account or enable the shared line under Phones.</li>
-          <li data-guide-step="phone"{{if anyRegistered .SIPDeviceStatuses}} class="done"{{end}}><a href="#sip-setup">Connect your phone or PBX</a> and wait for it to show <strong>Online</strong>. Review outgoing calls and choose your dialling country for national numbers.</li>
-          <li data-guide-step="test">Press <strong>Ring my phones</strong> above to check that your phones ring, then make a WhatsApp call to be sure.</li>
+          <li data-guide-step="phone"{{if or .VoicemailOnly (anyRegistered .SIPDeviceStatuses)}} class="done"{{end}}><a href="#sip-setup">Connect your phone or PBX</a> and wait for it to show <strong>Online</strong>. Review outgoing calls and choose your dialling country for national numbers.</li>
+          {{if .VoicemailOnly}}<li data-guide-step="voicemail">Ask someone to call you on WhatsApp and let it ring, then listen under <a href="#voicemail">Voicemail</a>.</li>{{else}}<li data-guide-step="test">Press <strong>Ring my phones</strong> above to check that your phones ring, then make a WhatsApp call to be sure.</li>{{end}}
         </ol>
         <p>{{if linkedAccountCount .Accounts}}Each step ticks itself when it is done.{{else}}Your linked accounts and phones will appear below.{{end}}</p>
       </details>
@@ -141,14 +142,15 @@
       {{end}}
       <div class="status-grid" aria-live="polite">
         <section class="status-card"><h2>WhatsApp <span aria-hidden="true">◉</span></h2><p id="wa-status" class="state" data-state="{{.Status.WhatsApp}}">{{.Status.WhatsApp}}</p><span id="overview-linked-count">{{linkedAccountCount .Accounts}}{{if eq (linkedAccountCount .Accounts) 1}} linked account{{else}} linked accounts{{end}}</span><a class="status-link" href="#pairing">Manage accounts <span aria-hidden="true">›</span></a></section>
-        <section class="status-card"><h2>Phones <span aria-hidden="true">☎</span></h2><p id="sip-status" class="state" data-state="{{.Status.SIP}}" data-short title="{{.Status.SIP}}">{{badgeText .Status.SIP}}</p><span id="registered-sip-users" data-device-count="{{len .SIPDeviceStatuses}}"{{if not (sipDeviceSummary .SIPDeviceStatuses .Status.RegisteredSIPUsers)}} hidden{{end}}>{{sipDeviceSummary .SIPDeviceStatuses .Status.RegisteredSIPUsers}}</span>{{if .SIPAddress}}<div class="sip-card-server">SIP server {{if .SIPNetworkAddress}}{{.SIPNetworkAddress}}{{else}}{{.SIPAddress}}{{end}}</div>{{end}}{{if .SIPMode}}<div>{{.SIPMode}}{{if .SIPNetworkAddress}} · Network setup required{{end}}</div>{{end}}{{if .SIPAddress}}<a class="status-link" href="#sip-setup">Manage phones <span aria-hidden="true">›</span></a>{{end}}</section>
+        {{if .VoicemailOnly}}<section class="status-card"><h2>Voicemail <span aria-hidden="true">☎</span></h2><p class="state" data-state="Connected">Voicemail only</p><span>{{if .Voicemail.New}}{{.Voicemail.New}} new{{else}}No new messages{{end}}</span><div>Home phones do not ring</div><a class="status-link" href="#voicemail">Listen to messages <span aria-hidden="true">›</span></a></section>{{end}}
+        <section class="status-card"{{if .VoicemailOnly}} hidden{{end}}><h2>Phones <span aria-hidden="true">☎</span></h2><p id="sip-status" class="state" data-state="{{.Status.SIP}}" data-short title="{{.Status.SIP}}">{{badgeText .Status.SIP}}</p><span id="registered-sip-users" data-device-count="{{len .SIPDeviceStatuses}}"{{if not (sipDeviceSummary .SIPDeviceStatuses .Status.RegisteredSIPUsers)}} hidden{{end}}>{{sipDeviceSummary .SIPDeviceStatuses .Status.RegisteredSIPUsers}}</span>{{if .SIPAddress}}<div class="sip-card-server">SIP server {{if .SIPNetworkAddress}}{{.SIPNetworkAddress}}{{else}}{{.SIPAddress}}{{end}}</div>{{end}}{{if .SIPMode}}<div>{{.SIPMode}}{{if .SIPNetworkAddress}} · Network setup required{{end}}</div>{{end}}{{if .SIPAddress}}<a class="status-link" href="#sip-setup">Manage phones <span aria-hidden="true">›</span></a>{{end}}</section>
         <section class="status-card"><h2>Call forwarding <span aria-hidden="true">↗</span></h2><p class="count">{{if or .AllowListWarning .BlockWarning}}Needs attention{{else if .AllowAll}}Allow all{{else}}Allow list only{{end}}</p><span>{{if or .AllowListWarning .BlockWarning}}Caller list needs attention{{else if .AllowAll}}{{len .Blocked}} blocked{{else}}{{len .Callers}} allowed{{end}}</span><a class="status-link" href="#callers">Manage call forwarding <span aria-hidden="true">›</span></a></section>
       </div>
       <div class="overview-columns">
         <section class="panel overview-panel"><div class="section-head"><div><h2>Accounts and devices</h2><p>See what's ready to receive calls.</p></div><a class="button logout" href="#pairing">Manage</a></div>
           {{range .Accounts}}<div class="overview-row" data-overview-account="{{.Number}}"{{if .Hidden}} hidden{{end}}><span class="overview-avatar" aria-hidden="true">☎</span><div class="overview-row-details"><strong class="overview-account-title">{{if .FriendlyName}}{{.FriendlyName}}{{else}}WhatsApp account {{.Number}}{{end}}</strong><p class="detail overview-account-name">{{.Name}}</p></div><span class="overview-badge overview-account-state" data-state="{{.WhatsApp}}">{{.WhatsApp}}</span></div>{{else}}<p class="detail">No linked WhatsApp accounts.</p>{{end}}
           {{range .SIPDeviceStatuses}}<div class="overview-row" data-overview-sip-device="{{.IP}}"><span class="overview-avatar sip-avatar" aria-hidden="true">☎</span><div class="overview-row-details"><strong>{{if .Name}}{{.Name}}{{else}}{{.IP}}{{end}}</strong><p class="detail">{{if .Name}}{{.IP}} · {{end}}<span data-overview-sip-extensions>{{range $i, $e := .Extensions}}{{if $i}}, {{end}}{{$e.User}}{{else}}No extension assigned{{end}}</span></p></div><span class="overview-badge" data-overview-sip-device-state data-state="{{.State}}" title="{{.State}}">{{badgeText .State}}</span></div>{{end}}
-          {{if not .SIPDeviceStatuses}}<div class="overview-row"><span class="overview-avatar sip-avatar" aria-hidden="true">☎</span><div class="overview-row-details"><strong>No phones set up yet</strong>{{if .SIPAddress}}<p class="detail"><a href="#sip-setup">Set up a phone</a></p>{{end}}</div></div>{{end}}
+          {{if not (or .SIPDeviceStatuses .VoicemailOnly)}}<div class="overview-row"><span class="overview-avatar sip-avatar" aria-hidden="true">☎</span><div class="overview-row-details"><strong>No phones set up yet</strong>{{if .SIPAddress}}<p class="detail"><a href="#sip-setup">Set up a phone</a></p>{{end}}</div></div>{{end}}
         </section>
         <section class="panel overview-panel"><div class="section-head"><div><h2>Call forwarding</h2><p>Choose who can ring your phones.</p></div><a class="button logout" href="#callers">Manage</a></div>
           <div class="overview-row"><div class="overview-row-details"><strong>{{if or .AllowListWarning .BlockWarning}}Call forwarding needs attention{{else if .AllowAll}}Allow all except blocked callers{{else}}Allow list only{{end}}</strong><p class="detail">{{if or .AllowListWarning .BlockWarning}}Correct the saved caller lists to resume forwarding.{{else if .AllowAll}}Anyone can ring unless blocked.{{else}}Only approved callers can ring your SIP phones.{{end}}</p></div><span class="overview-badge gold">{{if .AllowAll}}{{len .Blocked}} blocked{{else}}{{len .Callers}} allowed{{end}}</span></div>
@@ -196,6 +198,8 @@
         <h3 class="option-title">Voicemail settings</h3>
         <label class="inline-choice option-choice"><input type="checkbox" name="voicemail" value="yes" {{if .Settings.On}}checked{{end}}> Take a message when nobody answers</label>
         <p class="detail">Your phones and your mobile ring first. Voicemail also takes a message when no home phone is online, and while Do Not Disturb keeps your home phones quiet. Blocked callers and group calls never reach it. While someone leaves a message, the line is busy for other calls.</p>
+        <label class="inline-choice option-choice"><input type="checkbox" name="voicemail-only" value="yes" {{if .Settings.Only}}checked{{end}}> Voicemail only: I don't use a home phone</label>
+        <p class="detail">Your mobile still rings first. Home phones do not ring, even if some are set up, and the Dashboard stops asking for one. This also turns voicemail on.</p>
         <div class="fields">
           <label>Answer after<select name="voicemail-after">{{range .Afters}}<option value="{{.}}" {{if eq . $.Voicemail.Settings.AfterSeconds}}selected{{end}}>{{.}} seconds</option>{{end}}</select></label>
           <label>Keep messages for<select name="voicemail-keep">{{range .Keeps}}<option value="{{.}}" {{if eq . $.Voicemail.Settings.KeepDays}}selected{{end}}>{{.}} days</option>{{end}}</select></label>

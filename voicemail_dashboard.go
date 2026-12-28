@@ -119,7 +119,7 @@ func voicemailRoutes(mux *http.ServeMux, box *voicemailBox, passwords *adminPass
 				to[account.identity], asked[account.identity] = r.PostForm.Get(field), true
 			}
 		}
-		wanted, err := voicemailSettings{On: r.PostForm.Get("voicemail") == "yes", Mail: r.PostForm.Get("voicemail-mail") == "yes", MailTo: to, After: after, Keep: keep}.validate()
+		wanted, err := voicemailSettings{On: r.PostForm.Get("voicemail") == "yes" || r.PostForm.Get("voicemail-only") == "yes", Only: r.PostForm.Get("voicemail-only") == "yes", Mail: r.PostForm.Get("voicemail-mail") == "yes", MailTo: to, After: after, Keep: keep}.validate()
 		if err != nil {
 			render(w, r, http.StatusBadRequest, err.Error(), false)
 			return
@@ -149,8 +149,25 @@ func voicemailRoutes(mux *http.ServeMux, box *voicemailBox, passwords *adminPass
 		message := "Voicemail is on. It answers a WhatsApp call nobody took after " + strconv.Itoa(wanted.AfterSeconds()) + " seconds."
 		if !wanted.On {
 			message = "Voicemail is off."
+		} else if wanted.Only {
+			message = "Voicemail only: your home phones do not ring, and Ringmeow answers a WhatsApp call nobody took after " + strconv.Itoa(wanted.AfterSeconds()) + " seconds."
 		}
 		render(w, r, http.StatusOK, message, false)
+	}))
+	// The setup guide's "I only want voicemail": the other settings stay.
+	mux.HandleFunc("POST /voicemail/only", ready(func(w http.ResponseWriter, r *http.Request) {
+		saving.Lock()
+		defer saving.Unlock()
+		var wanted voicemailSettings
+		if err := passwords.update(r.Context(), func(p *passwordValues) {
+			p.Voicemail.On, p.Voicemail.Only = true, true
+			wanted = p.Voicemail
+		}); err != nil {
+			http.Error(w, "Could not save the voicemail settings.", http.StatusInternalServerError)
+			return
+		}
+		box.settings.Store(&wanted)
+		w.WriteHeader(http.StatusNoContent)
 	}))
 	mux.HandleFunc("POST /voicemail/message", ready(func(w http.ResponseWriter, r *http.Request) {
 		id := r.PostForm.Get("id")

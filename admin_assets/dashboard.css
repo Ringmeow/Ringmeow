@@ -519,6 +519,8 @@ html.christmas { background: #f5f7f2; --accent: #176044; --muted: #53685d; }
 .call-outcome[data-outcome="Blocked"], .call-outcome[data-outcome="No phone online"] { background: #fce8e5; color: #8d3935; }
 .call-outcome[data-outcome="Caller hung up"], .call-outcome[data-outcome="Silenced by Do Not Disturb"] { background: #edf0ed; color: #546257; }
 .call-outcome[data-outcome="Left a voicemail"] { background: #e3ecfb; color: #2c4a7c; }
+.call-outcome[data-outcome="Answered on another device"] { background: #def2e4; color: #23633e; }
+.call-outcome[data-outcome="Declined on another device"] { background: #edf0ed; color: #546257; }
 .more-calls { margin: 0; padding: 9px 0; border-top: 1px solid var(--line); font-weight: 600; }
 @media (max-width: 560px) {
   .call-list li { flex-wrap: wrap; gap: 4px 10px; }
@@ -828,6 +830,8 @@ html[data-dark] .dashboard-sidebar a:hover, html[data-dark] .dashboard-sidebar a
 [data-dark] .overview-badge, [data-dark] .sip-device-row .overview-badge[data-state="No SIP extension assigned"], [data-dark] .call-outcome[data-outcome="Cancelled"], [data-dark] .call-outcome[data-outcome="Caller hung up"], [data-dark] .call-outcome[data-outcome="Silenced by Do Not Disturb"] { background: #2b4056; color: #cbd8e5; }
 [data-dark] .overview-badge[data-state^="From "] { background: var(--rm-teal-tint); color: #a5ece4; }
 [data-dark] .call-outcome[data-outcome="Left a voicemail"] { background: #24406b; color: #c3d8ff; }
+[data-dark] .call-outcome[data-outcome="Answered on another device"] { background: #17452f; color: #a9ebc4; border-color: #3b8a60; }
+[data-dark] .call-outcome[data-outcome="Declined on another device"] { background: #2b4056; color: #cbd8e5; }
 [data-dark] .call-dir { color: #86c5ea; }
 [data-dark] .call-dir[data-direction="Outgoing"] { color: #c6aef0; }
 [data-dark] .dashboard-sidebar a .nav-count { background: #027a82; }
@@ -860,3 +864,4 @@ html[data-dark] .login-layout .sign-in { background: transparent; box-shadow: no
 @media (prefers-reduced-motion: reduce) { .advanced .switch, .advanced .switch::after { transition: none; } }
 .dashboard-sidebar .advanced a[aria-current] { background: none; box-shadow: none; text-decoration: none; }
 html[data-dark] .dashboard-page > .dashboard-sidebar.open { box-shadow: 4px 4px 0 var(--dark-shadow); }
+.status-card[hidden] { display: none; }

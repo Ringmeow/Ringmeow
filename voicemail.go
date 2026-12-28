@@ -31,6 +31,7 @@ type voicemailSettings struct {
 	On    bool `json:",omitempty"`
 	After int  `json:",omitempty"` // seconds before it answers; 0 means the default
 	Keep  int  `json:",omitempty"` // days a message is kept; 0 means the default
+	Only  bool `json:",omitempty"` // no home phones: they never ring, and nothing asks for one
 	Mail  bool `json:",omitempty"` // e-mail each message, with the Alerts e-mail settings
 	// MailTo is where an account's messages go; without one, they go to the
 	// address under Alerts. Replaced, never changed.
@@ -131,6 +132,11 @@ func newVoicemailBox(db *sql.DB) *voicemailBox {
 
 // on reports whether voicemail answers calls. It never waits.
 func (v *voicemailBox) on() bool { return v != nil && v.db != nil && v.settings.Load().On }
+
+// only reports whether voicemail takes every call and no home phone rings.
+func (v *voicemailBox) only() bool { return v.on() && v.settings.Load().Only }
+
+func (s voicemailSettings) noPhones() bool { return s.On && s.Only }
 
 func (v *voicemailBox) after() time.Duration {
 	return time.Duration(v.settings.Load().AfterSeconds()) * time.Second

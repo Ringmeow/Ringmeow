@@ -263,7 +263,12 @@ func watchPhones(ctx context.Context, passwords *adminPasswords, shared *registr
 		case <-ctx.Done():
 			return
 		case now := <-ticker.C:
-			watch.check(ctx, passwords.snapshot().Alerts, passwords.sipDeviceStatuses(shared), now)
+			settings := passwords.snapshot()
+			phones := passwords.sipDeviceStatuses(shared)
+			if settings.Voicemail.noPhones() {
+				phones = nil
+			}
+			watch.check(ctx, settings.Alerts, phones, now)
 		}
 	}
 }
@@ -416,6 +421,9 @@ func ringmeowHealth(accounts *whatsappAccounts, passwords *adminPasswords, regis
 		phones = append(phones, device)
 	}
 	free, total := storageSpace()
+	if passwords.snapshot().Voicemail.noPhones() {
+		return strings.Replace(healthReport(appVersion, nil, linked, free, total), "none set up", "not used, voicemail only", 1)
+	}
 	return healthReport(appVersion, phones, linked, free, total)
 }
 

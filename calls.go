@@ -39,11 +39,26 @@ const (
 	callBusy        = "Line busy"
 	callVideo       = "Video call (not supported yet)"
 	callVoicemail   = "Left a voicemail"
+	callElsewhere   = "Answered on another device" // your mobile, usually
+	callDeclined    = "Declined on another device"
 	// Outgoing calls only.
 	callNoAnswer      = "No answer"
 	callCancelled     = "Cancelled"
 	callCouldNotStart = "Could not start"
 )
+
+// endedOutcome is what became of a call that stopped ringing before Ringmeow
+// answered it. reason is WhatsApp's: your mobile taking or declining the
+// call is not the caller hanging up.
+func endedOutcome(reason string) string {
+	switch reason {
+	case "accepted_elsewhere":
+		return callElsewhere
+	case "rejected_elsewhere":
+		return callDeclined
+	}
+	return callHungUp
+}
 
 // callerNumber is a caller's phone number with +, or "" when unknown.
 func callerNumber(c caller) string {
@@ -161,7 +176,7 @@ const backupReminderAge = 90 * 24 * time.Hour
 // an entry get a plain "updated" note with a link to the release notes.
 func whatsNew(version string) string {
 	notes := map[string]string{
-		"1.0.36": "Voicemail: when nobody answers a WhatsApp call, Ringmeow can take a message. Turn it on under Voicemail, use the ready-made greeting or your own, listen in the Dashboard and get each message by e-mail if you like. Under Alerts, Ringmeow can now e-mail you an encrypted backup every week or month. Dark mode follows your phone or computer; choose Light or Dark at the bottom of the menu. Every settings page now has the same tidy boxes. Log out now signs you out on every device. The sign-in page has a link for a forgotten password. Advanced at the bottom of the menu switches between every page and just the ones you choose. If you change your mail server or username under Alerts, Ringmeow asks for the SMTP password again instead of dropping it without a word. Voicemail and backup e-mails are off until you turn them on.",
+		"2.0.0":  "Welcome to Ringmeow 2! Voicemail: when nobody answers a WhatsApp call, Ringmeow can take a message. No home phone needed: tick Voicemail only. Turn it on under Voicemail, use the ready-made greeting or your own, listen in the Dashboard and get each message by e-mail if you like. Under Alerts, Ringmeow can now e-mail you an encrypted backup every week or month. Dark mode follows your phone or computer; choose Light or Dark at the bottom of the menu. A call you answer or decline on your mobile now says so in Call history and no longer counts as missed. Every settings page now has the same tidy boxes. Log out now signs you out on every device. The sign-in page has a link for a forgotten password. Advanced at the bottom of the menu switches between every page and just the ones you choose. If you change your mail server or username under Alerts, Ringmeow asks for the SMTP password again instead of dropping it without a word. Voicemail and backup e-mails are off until you turn them on.",
 		"1.0.35": "New e-mails under Alerts: one for each missed call (optionally also calls silenced by Do Not Disturb), one when a blocked caller tries to call, a daily and a weekly call list at times you choose, one when a phone or phone system stops logging in and when it is back, and one after an update with what's new. The weekly list ends with a health check of your phones, WhatsApp accounts and storage. The Alerts page is tidier: e-mail settings have their own card with a list of providers that fills in the server details and explains app passwords, and every option has a Send a test button. Your saved alert settings are kept.",
 		"1.0.34": "Ringmeow now checks the call details a home phone or PBX sends: it ignores incomplete details while a phone rings and rejects an incomplete call offer or answer, so a phone sending one can no longer disrupt Ringmeow. Nothing else changes.",
 		"1.0.33": "Clearer messages: before any phone is set up, the Dashboard now says so instead of naming this server's own address, and the Software updates page explains in plain words when an update could not be installed. Ringmeow is now also tested on Debian 13, and the setup guide explains what happens when Fail2Ban blocks a device after wrong passwords. Nothing else changes.",
@@ -229,7 +244,7 @@ func whatsNewSince(seen, version string) string {
 }
 
 // noteVersions lists the versions with a note, newest first.
-var noteVersions = []string{"1.0.36", "1.0.35", "1.0.34", "1.0.33", "1.0.32", "1.0.31", "1.0.30", "1.0.29", "1.0.28", "1.0.27", "1.0.26", "1.0.25", "1.0.24", "1.0.23", "1.0.22", "1.0.21", "1.0.20", "1.0.19", "1.0.18", "1.0.17", "1.0.16", "1.0.15", "1.0.14", "1.0.13", "1.0.12", "1.0.11", "1.0.10", "1.0.9", "1.0.8", "1.0.7", "1.0.6", "1.0.5", "1.0.4", "1.0.3", "1.0.2", "1.0.1", "1.0.0"}
+var noteVersions = []string{"2.0.0", "1.0.35", "1.0.34", "1.0.33", "1.0.32", "1.0.31", "1.0.30", "1.0.29", "1.0.28", "1.0.27", "1.0.26", "1.0.25", "1.0.24", "1.0.23", "1.0.22", "1.0.21", "1.0.20", "1.0.19", "1.0.18", "1.0.17", "1.0.16", "1.0.15", "1.0.14", "1.0.13", "1.0.12", "1.0.11", "1.0.10", "1.0.9", "1.0.8", "1.0.7", "1.0.6", "1.0.5", "1.0.4", "1.0.3", "1.0.2", "1.0.1", "1.0.0"}
 
 func compareVersions(a, b string) int {
 	as, bs := strings.Split(a, "."), strings.Split(b, ".")
