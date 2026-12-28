@@ -16,6 +16,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -36,6 +37,9 @@ var dashboardTemplate = template.Must(template.New("dashboard.html").Funcs(seaso
 	"linkedAccountCount": linkedAccountCount,
 	"linkWarning":        linkWarning,
 	"badgeText":          badgeText,
+	"ticked": func(lines []lineChoice) []lineChoice {
+		return slices.DeleteFunc(slices.Clone(lines), func(line lineChoice) bool { return !line.Ticked })
+	},
 	"sipDeviceSummary":   sipDeviceSummary,
 	"healthItems":        healthItems,
 	"anyRegistered":      anyRegistered,
@@ -54,7 +58,8 @@ type accountStatus struct {
 	ID           string
 	Number       int
 	FriendlyName string
-	identity     string // linked account identity, never sent to the browser
+	Rings        []lineChoice `json:"-"`
+	identity     string       // linked account identity, never sent to the browser
 	liveStatus
 }
 
@@ -83,6 +88,7 @@ type liveStatus struct {
 var appVersion = "0.1.12"
 
 type dashboardView struct {
+	Phones                 phonesView
 	GuidePending           bool
 	SetupPending           bool
 	LinuxSetup             bool
@@ -219,7 +225,11 @@ func dashboardSection(path, dndID string) string {
 		return "alerts"
 	case "/webhook":
 		return "webhook"
-	case "/sip-devices", "/shared-line", "/sip-device-name", "/sip-devices/test-ring", "/sip-devices/add-phone":
+	case "/phones/rings":
+		return "pairing"
+	case "/phones/calls-from":
+		return "outgoing"
+	case "/phones/add", "/phones/remove", "/phones/rename", "/phones/all", "/sip-devices", "/shared-line", "/sip-device-name", "/sip-devices/test-ring", "/sip-devices/add-phone":
 		return "sip-setup"
 	case "/menu":
 		return "menu"
@@ -527,6 +537,14 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		view.UnlistedVoicemail = settings.UnlistedVoicemail
 		view.SharedLineEnabled = !settings.SharedSIPDisabled
 		view.OutgoingCalls = settings.OutgoingCalls
+		if registry != nil {
+			view.Phones = passwords.phonesView(registry, voicemailAccounts())
+			for i := range view.Accounts {
+				if identity := view.Accounts[i].identity; identity != "" {
+					view.Accounts[i].Rings = passwords.ringChoices(registry, identity, view.Phones.Lines)
+				}
+			}
+		}
 		view.VoicemailOnly = settings.Voicemail.On && !passwords.phoneSetUp(registry)
 		view.Menu, view.MenuOffer = settings.Menu, settings.Menu.Offer && !settings.Menu.Simple
 		view.MailReset, view.ResetMailReady = !settings.NoMailReset, settings.Alerts.mailReady()
@@ -866,11 +884,12 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			LinkedAccounts    int
 			SIPDevices        []sipDeviceStatus
 			SharedLineEnabled bool
+			Extensions        map[string]string
 			AddPhone          *addPhoneStatus `json:",omitempty"`
 			VoicemailOnly     bool            `json:",omitempty"`
 			VoicemailNew      *int            `json:",omitempty"`
 			VoicemailLatest   string          `json:",omitempty"`
-		}{appVersion, overview, rows, dndOverview(passwords.snapshot().DND[allAccountsDND], rows, time.Now()), linkedAccountCount(rows), passwords.sipDeviceStatuses(registry), !passwords.snapshot().SharedSIPDisabled, addPhoneJSON(registry), passwords.snapshot().Voicemail.On && !passwords.phoneSetUp(registry), newMessages, latest})
+		}{appVersion, overview, rows, dndOverview(passwords.snapshot().DND[allAccountsDND], rows, time.Now()), linkedAccountCount(rows), passwords.sipDeviceStatuses(registry), !passwords.snapshot().SharedSIPDisabled, passwords.extensionStates(registry, voicemailAccounts()), addPhoneJSON(registry), passwords.snapshot().Voicemail.On && !passwords.phoneSetUp(registry), newMessages, latest})
 	})
 	assets, _ := fs.Sub(dashboardFiles, "admin_assets")
 	for _, filename := range []string{"dashboard.css", "dashboard.js", "setup.js", "theme.js", "login-cartoon.webp", "login-christmas.webp", "ringmeow-logo.svg", "ringmeow-logo-dark.svg", "ringmeow-icon.svg", "favicon.svg"} {
@@ -1128,6 +1147,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 	}
 	mux.HandleFunc("POST /test-ring", phoneTest)
 	registerMenu(mux, passwords, render)
+	registerPhones(mux, passwords, registry, findAccount, voicemailAccounts, render)
 	voicemailRoutes(mux, connection.voicemail, passwords, voicemailAccounts, render)
 	mux.HandleFunc("POST /calls/clear", func(w http.ResponseWriter, r *http.Request) {
 		if err := passwords.clearCalls(r.Context()); err != nil {

@@ -371,11 +371,12 @@ func TestCallsBetweenPhones(t *testing.T) {
 				t.Errorf("%s: %d, want %d", number, code, want)
 			}
 		}
-		stranger := *bedroom
-		stranger.password = "another password, also long enough"
-		if call, code := stranger.dial(h.ctx, "202"); call != nil || code == 480 {
+		right := bedroom.password
+		bedroom.password = "another password, also long enough"
+		if call, code := bedroom.dial(h.ctx, "202"); call != nil || code == 480 {
 			t.Error("a wrong password got through:", code)
 		}
+		bedroom.password = right
 		// Calls to WhatsApp on: an extension still never goes there.
 		h.passwords.mu.Lock()
 		h.passwords.values.OutgoingCalls, h.passwords.values.OutgoingRegion = true, "GB"

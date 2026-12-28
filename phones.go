@@ -186,10 +186,12 @@ func (c callState) lineLabel(name string, device netip.Addr) string {
 // lineChoice is a line as the Dashboard offers it.
 type lineChoice struct {
 	Name      string // "shared", an account or "phone/102"
+	Key       string // the same for the browser, without the account
 	Extension string
 	Label     string // the phone's name, or what the line is for
 	Phone     bool   // a phone of its own, that can be removed
-	Online    bool
+	State     string // as in sipDeviceStatus
+	Diallable bool   // other phones can dial it
 	Ticked    bool
 	Own       bool // the account's own line, which always rings
 }
@@ -211,7 +213,7 @@ func (p *adminPasswords) lineChoices(shared *registrar, accountTitle func(string
 			continue
 		}
 		target, status := line.registrationStatus()
-		choice := lineChoice{Name: name, Extension: state.extension(name), Phone: isPhoneLine(name), Online: status == "Registered"}
+		choice := lineChoice{Name: name, Extension: state.extension(name), Phone: isPhoneLine(name), State: status, Diallable: state.values.diallable(state.extension(name))}
 		device, _ := netip.ParseAddr(target.Host)
 		label := state.lineLabel(name, device)
 		if label == "" {
@@ -306,6 +308,34 @@ func (p *adminPasswords) addPhone(ctx context.Context, shared *registrar, admin,
 	return nil
 }
 
+var (
+	errPhoneGone       = errors.New("That phone is not in the list any more.")
+	errPasswordsDiffer = errors.New("The SIP passwords do not match.")
+	errPairFirst       = errors.New("Pair this WhatsApp account before choosing its phones.")
+)
+
+// renamePhone names a phone of its own; without a name it shows its device's.
+func (p *adminPasswords) renamePhone(ctx context.Context, name, label string) error {
+	label = strings.TrimSpace(label)
+	if !validAccountName(label) {
+		return errors.New("Use a name of up to 60 characters.")
+	}
+	p.mu.Lock()
+	defer p.unlock()
+	entry, ok := p.values.AccountSIP[name]
+	if !ok || !entry.Phone {
+		return errPhoneGone
+	}
+	next := p.values
+	next.AccountSIP = cloneAccountSIP(next.AccountSIP)
+	entry.Label = label
+	next.AccountSIP[name] = entry
+	if err := p.saveNow(ctx, next); err != nil {
+		return errors.New("Could not save the phone's name.")
+	}
+	return nil
+}
+
 // removePhone removes a phone's login and its ticks.
 func (p *adminPasswords) removePhone(ctx context.Context, admin, name string) error {
 	p.mu.Lock()
@@ -314,7 +344,7 @@ func (p *adminPasswords) removePhone(ctx context.Context, admin, name string) er
 		return errors.New("The current admin password is incorrect.")
 	}
 	if _, ok := p.values.AccountSIP[name]; !ok || !isPhoneLine(name) {
-		return errors.New("That phone is not in the list any more.")
+		return errPhoneGone
 	}
 	next := p.values
 	next.AccountSIP = cloneAccountSIP(next.AccountSIP)
@@ -352,7 +382,7 @@ func (v *passwordValues) forgetLine(name string) {
 // setRings saves which phones ring for an account, besides its own line.
 func (p *adminPasswords) setRings(ctx context.Context, account string, chosen []string) error {
 	if account == "" {
-		return errors.New("Pair this WhatsApp account before choosing its phones.")
+		return errPairFirst
 	}
 	p.mu.Lock()
 	defer p.unlock()
@@ -389,7 +419,7 @@ func (p *adminPasswords) setCallsFrom(ctx context.Context, line, account string)
 	p.mu.Lock()
 	defer p.unlock()
 	if _, saved := p.values.AccountSIP[line]; line != sharedLine && !saved {
-		return errors.New("That phone is not in the list any more.")
+		return errPhoneGone
 	}
 	next := p.values
 	next.CallsFrom = maps.Clone(next.CallsFrom)

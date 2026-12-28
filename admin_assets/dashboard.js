@@ -233,6 +233,10 @@ async function refreshStatus() {
         }
         list.replaceChildren(...rows);
       }
+      for (const row of document.querySelectorAll("[data-extension]")) {
+        const state = (status.Extensions || {})[row.dataset.extension];
+        if (state) showState(row.querySelector("[data-extension-state]"), state);
+      }
       if (addPhone && status.AddPhone) showAddPhone(status.AddPhone);
       showHealth(status);
       showVoicemail(status);
