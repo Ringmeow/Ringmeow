@@ -436,7 +436,7 @@ func (o *outgoingCalls) inviteMailbox(next func(), req *sip.Request, respond fun
 		return
 	}
 	defer o.dialogs.active.CompareAndDelete(id, peer)
-	keys := make(chan rune, 16)
+	keys := &phoneKeys{pressed: make(chan rune, 16)}
 	o.listening.Store(id, keys)
 	defer o.listening.Delete(id)
 	o.authorized.Store(id, outgoingTarget{peer: peer, keys: keys, mailbox: &mailbox{box: o.voicemail, accounts: linked, line: route.login(), now: time.Now}})
@@ -463,6 +463,7 @@ func (o *outgoingCalls) callMailbox(d *diago.DialogServerSession, target outgoin
 		}
 		return
 	}
+	target.keys.answered(d.InviteRequest, d.InviteResponse)
 	defer func() {
 		bye, stop := context.WithTimeout(context.Background(), 3*time.Second)
 		defer stop()
@@ -490,7 +491,7 @@ type sipHandset struct {
 	alaw  bool
 }
 
-func newSIPHandset(ctx context.Context, hungUp func(), med *diago.DialogMedia, peer netip.Addr, keys chan rune) (*sipHandset, error) {
+func newSIPHandset(ctx context.Context, hungUp func(), med *diago.DialogMedia, peer netip.Addr, keys *phoneKeys) (*sipHandset, error) {
 	var props diago.MediaProps
 	reader, err := med.AudioReader(diago.WithAudioReaderMediaProps(&props))
 	if err != nil {
@@ -507,7 +508,7 @@ func newSIPHandset(ctx context.Context, hungUp func(), med *diago.DialogMedia, p
 		withKeys.OnDTMF(func(key rune) error {
 			source, ok := med.MediaSession().ReadRTPFromAddr.(*net.UDPAddr)
 			if ok && source.AddrPort().Addr().Unmap() == peer {
-				pressKey(keys, key)
+				keys.press("sound", key)
 			}
 			return nil
 		})
@@ -522,18 +523,66 @@ func newSIPHandset(ctx context.Context, hungUp func(), med *diago.DialogMedia, p
 			}
 		}
 	}()
-	return &sipHandset{ctx: ctx, keys: keys, write: writer.Write, alaw: props.Codec.PayloadType == media.CodecAudioAlaw.PayloadType}, nil
+	return &sipHandset{ctx: ctx, keys: keys.pressed, write: writer.Write, alaw: props.Codec.PayloadType == media.CodecAudioAlaw.PayloadType}, nil
 }
 
-// pressKey never waits: keys nobody is listening for are dropped.
-func pressKey(keys chan rune, key rune) {
+// phoneKeys are the keys pressed on a phone during one call.
+type phoneKeys struct {
+	pressed chan rune
+	mu      sync.Mutex
+	way     string // how this phone sends its keys; some do it both ways at once
+	// The call's own details, so that nothing outside it can press a key.
+	remoteTag, localTag string
+	sequence            uint32
+}
+
+// press never waits: keys nobody is listening for are dropped. A phone that
+// sends each key in the sound and as a request is heard one way only, or one
+// press would count as two.
+func (k *phoneKeys) press(way string, key rune) {
 	if !strings.ContainsRune("0123456789*#", key) {
 		return
 	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.way == "" {
+		k.way = way
+	}
+	if k.way != way {
+		return
+	}
 	select {
-	case keys <- key:
+	case k.pressed <- key:
 	default:
 	}
+}
+
+// answered notes the call's details once it is set up.
+func (k *phoneKeys) answered(invite *sip.Request, response *sip.Response) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if from, to, sequence := invite.From(), response.To(), invite.CSeq(); from != nil && to != nil && sequence != nil {
+		k.remoteTag, _ = from.Params.Get("tag")
+		k.localTag, _ = to.Params.Get("tag")
+		k.sequence = max(k.sequence, sequence.SeqNo)
+	}
+}
+
+// inCall reports whether a request belongs to this call and is a new one.
+func (k *phoneKeys) inCall(req *sip.Request) bool {
+	from, to, sequence := req.From(), req.To(), req.CSeq()
+	if from == nil || to == nil || sequence == nil {
+		return false
+	}
+	remote, _ := from.Params.Get("tag")
+	local, _ := to.Params.Get("tag")
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.localTag == "" || k.remoteTag == "" || remote != k.remoteTag || local != k.localTag || sequence.SeqNo <= k.sequence {
+		return false
+	}
+	k.sequence = sequence.SeqNo
+	return true
 }
 
 const (
@@ -599,19 +648,31 @@ func toUlaw(pcm []byte) []byte {
 	return ulaw[:n]
 }
 
-// infoKey takes a key that a phone sends as a SIP INFO request instead of in
-// the sound.
-func (o *outgoingCalls) infoKey(callID string, body []byte) bool {
-	keys, ok := o.listening.Load(callID)
-	if !ok || len(body) > 256 {
+// infoKey answers a SIP INFO request during a call to the voicemail number:
+// some phones send keys that way instead of in the sound. It reports false if
+// there is no such call.
+func (o *outgoingCalls) infoKey(req *sip.Request, respond func(int, string)) bool {
+	found, ok := o.listening.Load(req.CallID().Value())
+	if !ok {
 		return false
 	}
-	for line := range strings.Lines(string(body)) {
-		if name, value, found := strings.Cut(line, "="); found && strings.EqualFold(strings.TrimSpace(name), "signal") {
-			if value = strings.TrimSpace(value); len(value) == 1 {
-				pressKey(keys.(chan rune), rune(value[0]))
+	keys := found.(*phoneKeys)
+	kind := req.ContentType()
+	switch {
+	case !keys.inCall(req):
+		respond(481, "Call/Transaction Does Not Exist")
+	case kind == nil || !strings.EqualFold(kind.Value(), "application/dtmf-relay") || len(req.Body()) > 256:
+		respond(415, "Unsupported Media Type")
+	default:
+		for line := range strings.Lines(string(req.Body())) {
+			if name, value, found := strings.Cut(line, "="); found && strings.EqualFold(strings.TrimSpace(name), "signal") {
+				if value = strings.TrimSpace(value); len(value) == 1 {
+					keys.press("INFO", rune(value[0]))
+				}
+				break // one key in each request
 			}
 		}
+		respond(200, "OK")
 	}
 	return true
 }

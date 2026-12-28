@@ -236,9 +236,8 @@ func TestMessageLight(t *testing.T) {
 	own, shared, away := online("6002", "192.0.2.2"), online("6001", "192.0.2.1"), &registrar{user: "6003"}
 	var told []string
 	answer := map[string]int{}
-	lights := &messageLights{box: box, routes: func() map[*registrar][]string {
-		return map[*registrar][]string{own: {"441"}, shared: {"442", "443"}, away: {"444"}}
-	}, notify: func(_ context.Context, to sip.Uri, fresh, saved int) (int, error) {
+	accounts := map[*registrar][]string{own: {"441"}, shared: {"442", "443"}, away: {"444"}}
+	lights := &messageLights{box: box, routes: func() map[*registrar][]string { return accounts }, notify: func(_ context.Context, to sip.Uri, fresh, saved int) (int, error) {
 		told = append(told, fmt.Sprintf("%s %d/%d", to.User, fresh, saved))
 		return max(answer[to.User], 200), nil
 	}}
@@ -273,7 +272,23 @@ func TestMessageLight(t *testing.T) {
 	expect("a phone that does not know it", later, "6002 1/0")
 	message("d", "441")
 	expect("is left alone", later.Add(2*lightRepeat), "6001 1/1")
+	// Codex, 2026-12-28: a line that loses its last account must go dark,
+	// also if the phone cannot be told at once or the line was switched off.
+	at := later.Add(time.Second + 2*lightRepeat)
+	accounts = map[*registrar][]string{own: {"441"}}
+	answer["6001"] = 503
+	expect("the shared line's last account moved", at, "6001 0/0")
+	expect("not again at once", at.Add(time.Second))
+	answer["6001"] = 200
+	shared.disabled = true
+	expect("but soon", at.Add(lightRetry), "6001 0/0")
+	expect("and then no more", at.Add(20*lightRepeat))
+	accounts, shared.disabled = map[*registrar][]string{own: {"441"}, shared: {"442", "443"}}, false
+	expect("moved back", at.Add(20*lightRepeat), "6001 1/1")
 	box.settings.Store(&voicemailSettings{On: true, PhoneOff: true})
-	expect("turned off: the light goes out", later.Add(time.Second+2*lightRepeat), "6001 0/0")
-	expect("and that is all", later.Add(10*lightRepeat))
+	answer["6001"] = 500
+	expect("turned off", at.Add(20*lightRepeat+time.Second), "6001 0/0")
+	answer["6001"] = 200
+	expect("turned off, told in the end", at.Add(21*lightRepeat), "6001 0/0")
+	expect("and that is all", at.Add(40*lightRepeat))
 }

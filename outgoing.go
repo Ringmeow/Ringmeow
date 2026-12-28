@@ -59,7 +59,7 @@ type outgoingTarget struct {
 	peer    netip.Addr
 	account string   // linked account identity, for the Recent calls list
 	mailbox *mailbox // the phone dialled the voicemail number, not a call
-	keys    chan rune
+	keys    *phoneKeys
 }
 
 // outgoingLabel is how an outgoing call's number shows in Recent calls: the

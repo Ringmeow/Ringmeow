@@ -138,6 +138,19 @@ func TestDiallingTheVoicemailNumber(t *testing.T) {
 		t.Fatal("a wrong password got through:", code)
 	}
 
+	pressINFO := func(d *diago.DialogClientSession, key string, keep func(*sip.Request)) int {
+		info := sip.NewRequest(sip.INFO, d.RemoteContact().Address)
+		info.AppendHeader(sip.NewHeader("Content-Type", "application/dtmf-relay"))
+		info.SetBody([]byte("Signal=" + key + "\r\nDuration=160\r\nSignal=" + key + "\r\n")) // one key, however often it is said
+		res, err := d.Do(ctx, info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if keep != nil {
+			keep(info)
+		}
+		return res.StatusCode
+	}
 	listen := func(press func(*diago.DialogMedia, *diago.DialogClientSession)) {
 		t.Helper()
 		d, med, code, err := dial("1571", password)
@@ -210,17 +223,59 @@ func TestDiallingTheVoicemailNumber(t *testing.T) {
 			time.Sleep(300 * time.Millisecond)
 		}
 		waitFor("the first message to go", func() bool { return count() == 1 })
+		// The same key as a request too, as some phones send both: one press.
+		if code := pressINFO(d, "3", nil); code != 200 {
+			t.Fatal("INFO while keys come in the sound:", code)
+		}
 		waitFor("the second message to play", fresh(0))
-		// The other way phones send keys.
-		for range 2 {
-			info := sip.NewRequest(sip.INFO, d.RemoteContact().Address)
-			info.AppendHeader(sip.NewHeader("Content-Type", "application/dtmf-relay"))
-			info.SetBody([]byte("Signal=3\r\nDuration=160\r\n"))
-			if res, err := d.Do(ctx, info); err != nil || res.StatusCode != 200 {
-				t.Fatal("a key as SIP INFO:", res, err)
+		if err := keys.WriteDTMF('*'); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if count() != 1 {
+		t.Fatal("one message must be left:", count())
+	}
+	// Another phone, or the same one later: keys as SIP INFO only.
+	if err := box.store(ctx, voicemailMessage{ID: "three", Account: account, Number: "+447700900111", At: time.Now(), Seconds: 1}, make([]byte, 16000), false); err != nil {
+		t.Fatal(err)
+	}
+	if err := box.remove(ctx, "one"); err != nil {
+		t.Fatal(err)
+	}
+	listen(func(_ *diago.DialogMedia, d *diago.DialogClientSession) {
+		waitFor("the message to play", func() bool { n, _, err := box.unheard(ctx); return err == nil && n == 0 })
+		var first *sip.Request
+		if code := pressINFO(d, "3", func(req *sip.Request) { first = req }); code != 200 {
+			t.Fatal("a key as SIP INFO:", code)
+		}
+		// None of these is a second press.
+		again := first.Clone()
+		again.RemoveHeader("Via")
+		if res, err := client.Do(ctx, again); err != nil || res.StatusCode != 481 {
+			t.Error("the same request once more:", res, err)
+		}
+		for _, name := range []string{"From", "To"} {
+			forged := first.Clone()
+			forged.RemoveHeader("Via")
+			forged.CSeq().SeqNo += 10
+			tags := forged.From().Params
+			if name == "To" {
+				tags = forged.To().Params
+			}
+			tags.Remove("tag")
+			tags.Add("tag", "another-call")
+			if res, err := client.Do(ctx, forged); err != nil || res.StatusCode != 481 {
+				t.Error("a request with another", name, "tag:", res, err)
 			}
 		}
-		waitFor("the second message to go", func() bool { return count() == 0 })
+		time.Sleep(500 * time.Millisecond)
+		if count() != 1 {
+			t.Fatal("one press deleted the message")
+		}
+		if code := pressINFO(d, "3", nil); code != 200 {
+			t.Fatal("the second press:", code)
+		}
+		waitFor("the message to go", func() bool { return count() == 0 })
 	})
 	expectLight("no\r\n")
 	if o.playing.Load() || !o.slotFree() {

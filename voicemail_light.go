@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"maps"
 	"net"
 	"net/netip"
 	"slices"
@@ -21,15 +22,17 @@ import (
 // one behind a FRITZ!Box or PBX does not hear of it.
 const (
 	lightCheck  = 5 * time.Second
+	lightRetry  = 30 * time.Second
 	lightRepeat = 5 * time.Minute // a phone that was restarted has forgotten
 )
 
 type lightLine struct {
 	phone string // where and as whom the phone is signed in
-	fresh int
+	fresh int    // what it was last told; -1 if that never arrived
 	saved int
 	sent  time.Time
-	deaf  bool // it answered that it does not know this
+	retry time.Time // it could not be reached: not before this
+	deaf  bool      // it answered that it does not know this
 }
 
 type messageLights struct {
@@ -53,7 +56,9 @@ func (l *messageLights) run(ctx context.Context) {
 	}
 }
 
-// check tells each phone what changed since the last time.
+// check tells each phone what changed since the last time. A light that is
+// on when its line loses its last account, or when this is turned off, is put
+// out before the line is forgotten.
 func (l *messageLights) check(ctx context.Context, now time.Time) {
 	on := l.box.on() && !l.box.settings.Load().PhoneOff
 	if !on && len(l.lines) == 0 {
@@ -67,20 +72,22 @@ func (l *messageLights) check(ctx context.Context, now time.Time) {
 		}
 	}
 	routes := l.routes()
+	lines := slices.Collect(maps.Keys(routes))
 	for route := range l.lines {
 		if _, still := routes[route]; !still {
-			delete(l.lines, route)
+			lines = append(lines, route)
 		}
 	}
-	for route, accounts := range routes {
-		target, online := route.target()
-		if !online {
-			delete(l.lines, route) // told again when it is back
-			continue
-		}
+	for _, route := range lines {
+		accounts := routes[route]
 		last, known := l.lines[route]
-		if !on && last.fresh == 0 {
-			delete(l.lines, route)
+		wanted := on && len(accounts) != 0
+		target, reachable := route.target()
+		if !wanted {
+			target, reachable = route.signedIn() // also if the line was switched off
+		}
+		if !reachable || !wanted && (!known || last.fresh == 0 || last.deaf) {
+			delete(l.lines, route) // told again when it is back
 			continue
 		}
 		next := lightLine{phone: target.String(), sent: now}
@@ -93,23 +100,40 @@ func (l *messageLights) check(ctx context.Context, now time.Time) {
 				}
 			}
 		}
-		if known && last.phone == next.phone && (last.deaf || last.fresh == next.fresh && last.saved == next.saved && now.Sub(last.sent) < lightRepeat) {
+		if known && last.phone == next.phone && (last.deaf || now.Before(last.retry) ||
+			last.fresh == next.fresh && last.saved == next.saved && now.Sub(last.sent) < lightRepeat) {
 			continue
 		}
 		sending, cancel := context.WithTimeout(ctx, 4*time.Second)
 		code, err := l.notify(sending, target, next.fresh, next.saved)
 		cancel()
-		if err != nil || code >= 500 {
-			next.sent = now.Add(30*time.Second - lightRepeat) // try again soon, but not at once
-		} else if code >= 300 {
-			next.deaf = true
-			log.Printf("The phone at %s does not support the message light.", target.Host)
-		}
 		if l.lines == nil {
 			l.lines = make(map[*registrar]lightLine)
 		}
-		l.lines[route] = next
+		switch {
+		case err != nil || code >= 500: // what the phone shows is still the last it heard
+			if !known || last.phone != next.phone {
+				last = lightLine{phone: next.phone, fresh: -1}
+			}
+			last.retry = now.Add(lightRetry)
+			l.lines[route] = last
+		case !wanted:
+			delete(l.lines, route)
+		default:
+			if next.deaf = code >= 300; next.deaf {
+				log.Printf("The phone at %s does not support the message light.", target.Host)
+			}
+			l.lines[route] = next
+		}
 	}
+}
+
+// signedIn is where the line's phone is, even if the line was switched off
+// since the phone signed in.
+func (r *registrar) signedIn() (sip.Uri, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return sip.Uri{User: r.user, Host: r.peer.String(), Port: int(r.address.Port())}, r.peer.IsValid() && time.Now().Before(r.bindingExpiry)
 }
 
 // lineAccounts is which linked accounts ring on each line.
