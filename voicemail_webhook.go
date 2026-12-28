@@ -17,6 +17,9 @@ type voicemailCount struct {
 	told bool // the rest is what it was told last
 	last voicemailTally
 	urls []string
+	// What was queued is dropped once an address was removed or the event was
+	// unticked, also if that was undone at once (webhookSender.stillWanted).
+	generation, kindGeneration uint64
 }
 
 // voicemailTally is compared as a whole: a message can come in while another
@@ -68,11 +71,13 @@ func (c *voicemailCount) check(ctx context.Context, now time.Time) {
 			}
 		}
 	}
-	if c.told && c.last == tally && slices.Equal(c.urls, saved.URLs) {
+	if c.told && c.last == tally && slices.Equal(c.urls, saved.URLs) &&
+		c.generation == saved.Generation && c.kindGeneration == saved.KindGenerations[webhookVoicemail] {
 		return
 	}
 	event.NewMessages, event.Messages = &tally.fresh, &tally.all
 	if c.told = c.send(event, saved); c.told {
 		c.last, c.urls = tally, slices.Clone(saved.URLs)
+		c.generation, c.kindGeneration = saved.Generation, saved.KindGenerations[webhookVoicemail]
 	}
 }
