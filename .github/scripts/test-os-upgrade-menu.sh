@@ -106,6 +106,26 @@ if flock "$T/lock" sh "$T/check.sh"; then fail 'the check ran during a removal';
 sh "$T/check.sh" || :
 grep -qx checking "$T/said" || fail 'the check did not start with the lock free'
 
+# Watching an upgrade: while the C library is replaced, systemctl and sleep
+# can fail to start. That is not the end of it (seen in CI, 2026-12-28).
+{
+  echo 'set -e; os_upgrade_state="$T/state"; os_upgrade_log=log'
+  echo 'os_upgrade_show_steps() { :; }'
+  echo 'os_upgrade_status() { n=$(cat "$T/turn"); echo $((n + 1)) > "$T/turn"; sed -n "${n}p" "$T/turns"; }'
+  echo 'sleep() { echo "sleep $1" >> "$T/log"; [ ! -e "$T/nosleep" ] || { rm "$T/nosleep"; return 1; }; }'
+  sed -n '/^os_upgrade_watch() {/,/^}/p' "$script"
+  echo 'os_upgrade_watch; cat "$T/turn"'
+} > "$T/watch.sh"
+mkdir -p "$T/state"; : > "$T/state/steps"
+watched() { printf '%s\n' "$@" > "$T/turns"; echo 1 > "$T/turn"; rm -f "$T/log"; sh "$T/watch.sh" | tail -n 1; }
+: > "$T/nosleep"
+seen=$(watched running failed failed failed running failed running restart-needed restart-needed restart-needed restart-needed running)
+[ "$seen" = 12 ] || fail "the watch ended at look $seen"
+: > "$T/nosleep"
+seen=$(watched failed failed failed failed failed running)
+[ "$seen" = 6 ] || fail "a pause that never was counted ($seen)"
+rm -rf "$T/state"
+
 # Automatic updates after a hard stop.
 {
   echo 'os_upgrade_state="$T/state"; os_upgrade_run_hold="$T/run-hold"'

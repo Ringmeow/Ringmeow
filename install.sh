@@ -4103,9 +4103,16 @@ os_upgrade_watch() {
   printf 'Full details: sudo tail -f %s\n\n' "$os_upgrade_log"
   shown=0
   for _ in $(seq 1 20); do [ -r "$os_upgrade_state/steps" ] && break; sleep 1; done
-  while :; do
-    os_upgrade_show_steps
-    case "$(os_upgrade_status)" in running|checking) sleep 3 ;; *) break ;; esac
+  # While dpkg replaces the C library, other programs can fail to start for a
+  # moment, systemctl and even sleep among them. So it counts as stopped only
+  # when that was seen a few times, with real pauses in between.
+  stopped_seen=0
+  while [ "$stopped_seen" -lt 4 ]; do
+    os_upgrade_show_steps || :
+    case "$(os_upgrade_status)" in
+      running|checking) stopped_seen=0; sleep 3 || : ;;
+      *) if sleep 2; then stopped_seen=$((stopped_seen + 1)); fi ;;
+    esac
   done
   os_upgrade_show_steps
 }
