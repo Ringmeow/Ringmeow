@@ -21,6 +21,7 @@ import (
 	"github.com/emiago/diago/media"
 	"github.com/emiago/sipgo/sip"
 	"github.com/nyaruka/phonenumbers/v2"
+	"github.com/pion/rtp"
 	"golang.org/x/crypto/argon2"
 )
 
@@ -524,8 +525,7 @@ func newSIPHandset(ctx context.Context, hungUp func(), med *diago.DialogMedia, p
 			if !ok || source.AddrPort().Addr().Unmap() != peer {
 				continue
 			}
-			packet := med.RTPPacketReader.PacketHeader
-			if key := events.key(packet.PayloadType, packet.Timestamp, packet.Marker, buffer[:n]); key != 0 {
+			if key := events.key(med.RTPPacketReader.PacketHeader, buffer[:n]); key != 0 {
 				keys.press("sound", key)
 			}
 		}
@@ -542,22 +542,28 @@ type keyEvents struct {
 	kind   uint8 // the payload type for keys in this call
 	seen   bool
 	ended  bool
-	last   uint32
+	last   rtp.Header // of the newest packet about a key
 }
 
-func (e *keyEvents) key(kind uint8, timestamp uint32, first bool, payload []byte) rune {
+func (e *keyEvents) key(packet rtp.Header, payload []byte) rune {
 	const digits = "0123456789*#"
-	if !e.agreed || kind != e.kind || len(payload) < 4 || int(payload[0]) >= len(digits) {
+	if !e.agreed || packet.PayloadType != e.kind || len(payload) < 4 || int(payload[0]) >= len(digits) {
+		return 0
+	}
+	same := e.seen && packet.SSRC == e.last.SSRC
+	// Late or repeated: never a new press. The numbers wrap at 65535.
+	if ahead := packet.SequenceNumber - e.last.SequenceNumber; same && (ahead == 0 || ahead >= 1<<15) {
 		return 0
 	}
 	end := payload[1]&0x80 != 0
 	// The clock of a phone that sends no sound meanwhile can stand still:
 	// then the mark on the first packet tells two presses apart.
-	if e.seen && timestamp == e.last && !(first && !end && e.ended) {
-		e.ended = e.ended || end
+	again := same && packet.Timestamp == e.last.Timestamp && !(packet.Marker && !end && e.ended)
+	e.ended = end || again && e.ended
+	e.seen, e.last = true, packet
+	if again {
 		return 0
 	}
-	e.seen, e.ended, e.last = true, end, timestamp
 	return rune(digits[payload[0]])
 }
 

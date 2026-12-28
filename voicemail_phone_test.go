@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/emiago/sipgo/sip"
+	"github.com/pion/rtp"
 )
 
 // scriptedPhone presses the next key each time the menu or a question ends.
@@ -218,24 +219,32 @@ func TestKeysInTheSound(t *testing.T) {
 		at    uint32
 		body  []byte
 		first bool
+		late  int // this many packets later than it was sent
+	}
+	header := func(i int, p packet) rtp.Header { // the numbers wrap within the first press
+		return rtp.Header{PayloadType: p.kind, Timestamp: p.at, Marker: i == 0 && p.late == 0 || p.first, SequenceNumber: uint16(65534 + i - p.late), SSRC: 1} // #nosec G115 -- meant to wrap
 	}
 	for name, c := range map[string]struct {
 		packets []packet
 		want    string
 	}{
-		"starts at 0":            {[]packet{{101, 160, event(11, 0, 0), false}, {101, 160, event(11, 0, 160), false}, {101, 160, event(11, 1, 320), false}, {101, 160, event(11, 1, 320), false}, {101, 160, event(11, 1, 320), false}}, "#"},
-		"the end is lost":        {[]packet{{101, 160, event(1, 0, 160), false}, {101, 800, event(2, 0, 0), false}, {101, 800, event(2, 1, 160), false}}, "12"},
-		"only the end":           {[]packet{{101, 160, event(9, 1, 480), false}}, "9"},
-		"the same key twice":     {[]packet{{101, 160, event(3, 0, 0), false}, {101, 160, event(3, 1, 160), false}, {101, 2000, event(3, 0, 0), false}, {101, 2000, event(3, 1, 160), false}}, "33"},
-		"the clock stands still": {[]packet{{101, 160, event(3, 0, 160), true}, {101, 160, event(3, 1, 320), false}, {101, 160, event(3, 1, 320), true}, {101, 160, event(3, 0, 160), true}, {101, 160, event(3, 1, 320), false}}, "33"},
-		"timestamp 0":            {[]packet{{101, 0, event(0, 0, 0), false}, {101, 0, event(0, 1, 160), false}}, "0"},
-		"sound, not a key":       {[]packet{{8, 160, make([]byte, 160), false}, {101, 320, event(10, 0, 0), false}}, "*"},
-		"not on a phone":         {[]packet{{101, 160, event(12, 0, 0), false}, {101, 320, event(200, 0, 0), false}, {101, 480, []byte{1}, false}}, ""},
-		"between two presses":    {[]packet{{101, 160, event(4, 0, 0), false}, {8, 200, make([]byte, 160), false}, {101, 160, event(4, 1, 160), false}}, "4"},
+		"starts at 0":        {[]packet{{101, 160, event(11, 0, 0), false, 0}, {101, 160, event(11, 0, 160), false, 0}, {101, 160, event(11, 1, 320), false, 0}, {101, 160, event(11, 1, 320), false, 0}, {101, 160, event(11, 1, 320), false, 0}}, "#"},
+		"the end is lost":    {[]packet{{101, 160, event(1, 0, 160), false, 0}, {101, 800, event(2, 0, 0), false, 0}, {101, 800, event(2, 1, 160), false, 0}}, "12"},
+		"only the end":       {[]packet{{101, 160, event(9, 1, 480), false, 0}}, "9"},
+		"the same key twice": {[]packet{{101, 160, event(3, 0, 0), false, 0}, {101, 160, event(3, 1, 160), false, 0}, {101, 2000, event(3, 0, 0), false, 0}, {101, 2000, event(3, 1, 160), false, 0}}, "33"},
+		// Codex, 2026-12-28: one press must never count as two.
+		"the start comes last":   {[]packet{{101, 160, event(3, 0, 160), false, -1}, {101, 160, event(3, 1, 320), false, -1}, {101, 160, event(3, 0, 0), true, 2}}, "3"},
+		"the start twice":        {[]packet{{101, 160, event(3, 0, 0), true, 0}, {101, 160, event(3, 1, 320), false, 0}, {101, 160, event(3, 0, 0), true, 2}}, "3"},
+		"the last press late":    {[]packet{{101, 160, event(3, 0, 0), true, 0}, {101, 900, event(4, 0, 0), true, -1}, {101, 160, event(3, 1, 320), false, 1}, {101, 900, event(4, 1, 160), false, 0}}, "34"},
+		"the clock stands still": {[]packet{{101, 160, event(3, 0, 160), true, 0}, {101, 160, event(3, 1, 320), false, 0}, {101, 160, event(3, 1, 320), true, 0}, {101, 160, event(3, 0, 160), true, 0}, {101, 160, event(3, 1, 320), false, 0}}, "33"},
+		"timestamp 0":            {[]packet{{101, 0, event(0, 0, 0), false, 0}, {101, 0, event(0, 1, 160), false, 0}}, "0"},
+		"sound, not a key":       {[]packet{{8, 160, make([]byte, 160), false, 0}, {101, 320, event(10, 0, 0), false, 0}}, "*"},
+		"not on a phone":         {[]packet{{101, 160, event(12, 0, 0), false, 0}, {101, 320, event(200, 0, 0), false, 0}, {101, 480, []byte{1}, false, 0}}, ""},
+		"between two presses":    {[]packet{{101, 160, event(4, 0, 0), false, 0}, {8, 200, make([]byte, 160), false, 0}, {101, 160, event(4, 1, 160), false, 0}}, "4"},
 	} {
 		events, got := keyEvents{kind: 101, agreed: true}, ""
 		for i, p := range c.packets {
-			if key := events.key(p.kind, p.at, i == 0 || p.first, p.body); key != 0 {
+			if key := events.key(header(i, p), p.body); key != 0 {
 				got += string(key)
 			}
 		}
@@ -243,7 +252,7 @@ func TestKeysInTheSound(t *testing.T) {
 			t.Errorf("%s: %q, want %q", name, got, c.want)
 		}
 	}
-	if (&keyEvents{}).key(0, 1, true, event(1, 0, 0)) != 0 {
+	if (&keyEvents{}).key(rtp.Header{}, event(1, 0, 0)) != 0 {
 		t.Error("a phone that never agreed on keys pressed one")
 	}
 }

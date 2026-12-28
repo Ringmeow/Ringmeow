@@ -8,6 +8,7 @@ require (
 	github.com/icholy/digest v1.2.1
 	github.com/mattn/go-sqlite3 v1.14.53
 	github.com/nyaruka/phonenumbers/v2 v2.1.0
+	github.com/pion/rtp v1.10.1
 	github.com/polymorfa/hypermeow v0.0.0-20261217131137-56edee16afc1
 	github.com/purpshell/meowcaller v0.0.0-20261208073839-59cb69003f2b
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
@@ -38,7 +39,6 @@ require (
 	github.com/pion/opus v0.1.0 // indirect
 	github.com/pion/randutil v0.1.0 // indirect
 	github.com/pion/rtcp v1.2.16 // indirect
-	github.com/pion/rtp v1.10.1 // indirect
 	github.com/pion/sctp v1.9.5 // indirect
 	github.com/pion/sdp/v3 v3.0.18 // indirect
 	github.com/pion/srtp/v3 v3.0.10 // indirect
