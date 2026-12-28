@@ -638,6 +638,7 @@ async function finishGuide() {
   const response = await fetch("/guide/finish", {method:"POST", body:new URLSearchParams({token:guide.dataset.token})});
   if (response.status !== 204) throw new Error("Save failed");
   reminder.hidden = true;
+  document.getElementById("menu-offer")?.removeAttribute("hidden");
 }
 async function moveGuide(to) {
   const controls = guide.querySelectorAll("button");
@@ -936,6 +937,29 @@ if (menuToggle && menu) {
     }
   });
 }
+
+// Advanced shows every page in the menu, without leaving the page you are on.
+document.querySelector(".advanced")?.addEventListener("submit", async event => {
+  event.preventDefault();
+  const form = event.target, button = form.querySelector("button"), simple = form.elements.simple.value === "yes";
+  const body = new URLSearchParams(new FormData(form));
+  body.set("quiet", "yes");
+  button.disabled = true;
+  try {
+    const reply = await fetch("/menu", { method: "POST", body });
+    if (reply.status !== 204) throw new Error();
+    menu.classList.toggle("simple", simple);
+    form.elements.simple.value = simple ? "no" : "yes";
+    button.setAttribute("aria-checked", String(!simple));
+    for (const choice of document.querySelectorAll('#menu input[name="simple"]')) choice.checked = choice.value === (simple ? "yes" : "no");
+    document.getElementById("menu-offer")?.remove();
+  } catch {
+    form.submit(); // the page that comes back says what is wrong
+  } finally {
+    button.disabled = false;
+    button.focus();
+  }
+});
 
 // Voicemail: playing a message marks it as heard.
 for (const player of document.querySelectorAll("[data-voicemail]")) {

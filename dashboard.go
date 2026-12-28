@@ -186,6 +186,8 @@ type dashboardView struct {
 	Voicemail             voicemailView
 	Reset                 *resetView // the forgotten password page
 	MailReset             bool
+	Menu                  menuSettings
+	MenuOffer             bool // ask a new installation about the simple view
 	ResetMailReady        bool // the e-mail settings it needs are saved
 }
 
@@ -209,6 +211,8 @@ func dashboardSection(path, dndID string) string {
 		return "webhook"
 	case "/sip-devices", "/shared-line", "/sip-device-name", "/sip-devices/test-ring", "/sip-devices/add-phone":
 		return "sip-setup"
+	case "/menu":
+		return "menu"
 	case "/password", "/password-reset":
 		return "passwords"
 	case "/ports":
@@ -412,7 +416,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		var linked []voicemailAccount
 		for _, pair := range accounts.list() {
 			if identity := pair.sipIdentity(); identity != "" {
-				linked = append(linked, voicemailAccount{ID: pair.id, Name: callLineTitle(accounts, settings, identity), identity: identity})
+				linked = append(linked, voicemailAccount{ID: pair.id + "-" + shortHash(identity), Name: callLineTitle(accounts, settings, identity), identity: identity})
 			}
 		}
 		return linked
@@ -500,6 +504,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		view.AllowAll = settings.AllowAllCalls
 		view.SharedLineEnabled = !settings.SharedSIPDisabled
 		view.OutgoingCalls = settings.OutgoingCalls
+		view.Menu, view.MenuOffer = settings.Menu, settings.Menu.Offer && !settings.Menu.Simple
 		view.MailReset, view.ResetMailReady = settings.MailReset, settings.Alerts.mailReady()
 		view.OutgoingRegion = settings.OutgoingRegion
 		view.DiallingRegions = diallingRegions()
@@ -1060,6 +1065,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		render(w, r, status, message, false)
 	}
 	mux.HandleFunc("POST /test-ring", phoneTest)
+	registerMenu(mux, passwords, render)
 	voicemailRoutes(mux, connection.voicemail, passwords, voicemailAccounts, render)
 	mux.HandleFunc("POST /calls/clear", func(w http.ResponseWriter, r *http.Request) {
 		if err := passwords.clearCalls(r.Context()); err != nil {

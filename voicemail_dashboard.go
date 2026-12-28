@@ -3,10 +3,13 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
 	"log"
 	"net/http"
 	"strconv"
+	"sync"
 	"time"
 )
 
@@ -39,8 +42,15 @@ type greetingRow struct {
 }
 
 // voicemailAccount is a linked account that can have its own greeting. ID
-// names it in forms; identity is its number.
+// names it in forms, and is another one if another number is linked in its
+// place, so a page left open never changes the wrong account; identity is
+// its number.
 type voicemailAccount struct{ ID, Name, identity string }
+
+func shortHash(identity string) string {
+	sum := sha256.Sum256([]byte(identity))
+	return hex.EncodeToString(sum[:4])
+}
 
 // maxGreetingUpload fits the longest greeting and the form around it.
 const maxGreetingUpload = 60*32000 + 64<<10
@@ -99,12 +109,15 @@ func voicemailRoutes(mux *http.ServeMux, box *voicemailBox, passwords *adminPass
 		}
 		return voicemailAccount{}, false
 	}
+	var saving sync.Mutex
 	mux.HandleFunc("POST /voicemail", ready(func(w http.ResponseWriter, r *http.Request) {
 		after, _ := strconv.Atoi(r.PostForm.Get("voicemail-after"))
 		keep, _ := strconv.Atoi(r.PostForm.Get("voicemail-keep"))
-		to := make(map[string]string)
+		to, asked := make(map[string]string), make(map[string]bool)
 		for _, account := range accounts() {
-			to[account.identity] = r.PostForm.Get("voicemail-to-" + account.ID)
+			if field := "voicemail-to-" + account.ID; r.PostForm.Has(field) {
+				to[account.identity], asked[account.identity] = r.PostForm.Get(field), true
+			}
 		}
 		wanted, err := voicemailSettings{On: r.PostForm.Get("voicemail") == "yes", Mail: r.PostForm.Get("voicemail-mail") == "yes", MailTo: to, After: after, Keep: keep}.validate()
 		if err != nil {
@@ -115,7 +128,20 @@ func voicemailRoutes(mux *http.ServeMux, box *voicemailBox, passwords *adminPass
 			render(w, r, http.StatusBadRequest, "Fill in the e-mail settings under Alerts first: Ringmeow sends voicemail e-mails with them.", false)
 			return
 		}
-		if err := passwords.update(r.Context(), func(p *passwordValues) { p.Voicemail = wanted }); err != nil {
+		// Two saves at once must not leave one in use and the other saved.
+		// Calls never take this lock.
+		saving.Lock()
+		defer saving.Unlock()
+		if err := passwords.update(r.Context(), func(p *passwordValues) {
+			// An address not on the form stays as it was: an unlinked account
+			// can have messages waiting, which must not go to another mailbox.
+			for account, address := range p.Voicemail.MailTo {
+				if !asked[account] {
+					wanted.MailTo[account] = address
+				}
+			}
+			p.Voicemail = wanted
+		}); err != nil {
 			render(w, r, http.StatusInternalServerError, "Could not save the voicemail settings. Try again.", false)
 			return
 		}

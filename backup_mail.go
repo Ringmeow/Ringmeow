@@ -87,7 +87,7 @@ type backupMailer struct {
 func (m *backupMailer) fingerprint(ctx context.Context, copied *sql.DB, values passwordValues) (string, error) {
 	values.RecentCalls, values.DNDHistory, values.CallListsSent = nil, nil, callListsSent{}
 	values.LastBackup, values.SeenVersion, values.UpdateMailVersion = time.Time{}, "", ""
-	values.MFA.LastStep, values.GuidePending, values.BackupMail = 0, false, backupMail{}
+	values.MFA.LastStep, values.GuidePending, values.BackupMail, values.Menu = 0, false, backupMail{}, menuSettings{}
 	greetings, err := loadGreetings(ctx, copied)
 	if err != nil {
 		return "", err

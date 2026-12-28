@@ -78,6 +78,16 @@ func TestForgottenPassword(t *testing.T) {
 		fields.Set("token", token)
 		return do(client.PostForm(service.URL+path, fields))
 	}
+	arrived := func() mail {
+		t.Helper()
+		select {
+		case m := <-mails:
+			return m
+		case <-time.After(5 * time.Second):
+			t.Fatal("no e-mail arrived")
+			return mail{}
+		}
+	}
 	reset := func(code, password string) (int, string, string) {
 		t.Helper()
 		return post("/reset", url.Values{"code": {code}, "replacement": {password}, "confirmation": {password}})
@@ -158,7 +168,7 @@ func TestForgottenPassword(t *testing.T) {
 	post("/forgot", url.Values{})
 	post("/forgot", url.Values{})
 	second := code()
-	m := <-mails
+	m := arrived()
 	if second == first || m.to != "me@example.com" || !strings.Contains(m.text, second) || strings.Contains(m.text, "http") {
 		t.Fatal(m)
 	}
@@ -167,6 +177,35 @@ func TestForgottenPassword(t *testing.T) {
 		t.Fatal("a second e-mail:", m.subject)
 	case <-time.After(100 * time.Millisecond):
 	}
+	// Another address, or turning reset by e-mail off, ends a code that was
+	// already sent, and the next one goes to the new address.
+	if err := passwords.update(t.Context(), func(v *passwordValues) { v.Alerts.To = "new@example.com" }); err != nil {
+		t.Fatal(err)
+	}
+	if status, _, _ := reset(second, fresh); status != http.StatusBadRequest {
+		t.Fatal("a code sent to the old address still works:", status)
+	}
+	post("/forgot", url.Values{})
+	moved := code()
+	if m := arrived(); m.to != "new@example.com" || moved == second || !strings.Contains(m.text, moved) {
+		t.Fatal(m)
+	}
+	if status, _, _ := post("/password-reset", url.Values{"password": {old}}); status != http.StatusOK || passwords.snapshot().MailReset {
+		t.Fatal(status)
+	}
+	if status, _, _ := post("/password-reset", on); status != http.StatusOK {
+		t.Fatal(status)
+	}
+	// Turning it on again does not bring the old code back.
+	if status, _, _ := reset(moved, fresh); status != http.StatusBadRequest {
+		t.Fatal("a mailed code still works after reset by e-mail was turned off:", status)
+	}
+	post("/forgot", url.Values{})
+	if second = code(); second == moved {
+		t.Fatal("the ended code was sent again")
+	}
+	arrived()
+
 	// Two-step verification stays, everyone is signed out, and the code is
 	// spent. Spaces and small letters do not matter.
 	if err := passwords.update(t.Context(), func(v *passwordValues) {
@@ -179,11 +218,11 @@ func TestForgottenPassword(t *testing.T) {
 	}
 	post("/forgot", url.Values{})
 	third := code()
-	<-mails
+	arrived()
 	if status, _, to := reset(" "+strings.ToLower(strings.ReplaceAll(third, "-", " ")), fresh); status != http.StatusSeeOther || to != "/login?reset=1" {
 		t.Fatal(status, to)
 	}
-	if m := <-mails; !strings.Contains(m.subject, "was reset") {
+	if m := arrived(); !strings.Contains(m.subject, "was reset") {
 		t.Fatal(m)
 	}
 	if v := passwords.snapshot(); !v.matchesAdmin(fresh) || v.matchesAdmin(old) || len(v.MFA.Secret) != 20 {
@@ -218,7 +257,7 @@ func TestForgottenPasswordWaitsForSetup(t *testing.T) {
 	if err := reset.ask(); err == nil {
 		t.Fatal("a code that nobody can read was reported as made")
 	}
-	if err := passwords.resetAdmin(passwords.snapshot().sessionCredential(), "the password that is chosen now", "the password that is chosen now"); err == nil {
+	if err := passwords.resetAdmin(passwords.currentResetRound(), "the password that is chosen now", "the password that is chosen now"); err == nil {
 		t.Fatal("the setup password was reset")
 	}
 }

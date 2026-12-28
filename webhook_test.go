@@ -299,7 +299,7 @@ func TestDashboardWebhookSection(t *testing.T) {
 		t.Fatal(err)
 	}
 	html := buf.String()
-	for _, part := range []string{`data-dashboard-view="webhook"`, `<a href="#webhook">`, `<form class="add" action="/webhook" method="post">`, `name="webhook-urls"`, ">http://192.168.1.20:8123/api/webhook/a\nhttp://192.168.1.21/b</textarea>", `value="test"`} {
+	for _, part := range []string{`data-dashboard-view="webhook"`, `<a href="#webhook"`, `<form class="add" action="/webhook" method="post">`, `name="webhook-urls"`, ">http://192.168.1.20:8123/api/webhook/a\nhttp://192.168.1.21/b</textarea>", `value="test"`} {
 		if !strings.Contains(html, part) {
 			t.Errorf("missing %s", part)
 		}

@@ -27,6 +27,7 @@ const sipRealm = "Ringmeow"
 
 type passwordValues struct {
 	GuidePending          bool                         `json:",omitempty"`
+	Menu                  menuSettings                 `json:",omitzero"`
 	AdminSetupPending     bool                         `json:",omitempty"`
 	SIPDevices            *sipDevices                  `json:",omitempty"`
 	SIPRealm              string                       `json:",omitempty"` // realm of SIP256 and SIPMD5
@@ -68,6 +69,10 @@ type adminPasswords struct {
 	db     *sql.DB
 	values passwordValues
 	routes map[string]*registrar
+	// resetRound goes up whenever resetFor changes, so that changing a
+	// setting and changing it back still ends a password reset code.
+	resetFor   [32]byte
+	resetRound uint64
 	// unlinked holds numbers whose WhatsApp link ended (or was unpaired)
 	// since their last successful pairing or connection here. A dedicated
 	// login cannot be saved for them, so a save that passed the page's
@@ -134,6 +139,10 @@ func (p *adminPasswords) publishCallState() {
 
 // unlock publishes what changed and releases mu after a change.
 func (p *adminPasswords) unlock() {
+	if now := p.values.resetCredential(); now != p.resetFor {
+		p.resetFor = now
+		p.resetRound++
+	}
 	p.publishCallState()
 	p.mu.Unlock()
 }
@@ -259,6 +268,7 @@ func (p *adminPasswords) replacePassword(current, replacement, confirmation, sip
 	if sip == nil {
 		if setup {
 			next.GuidePending = true
+			next.Menu.Offer = true
 			next.SeenVersion = appVersion // a new installation has nothing new to show
 		}
 		next.AdminSetupPending = false
@@ -422,7 +432,7 @@ func loadAdminPasswordsForSetup(ctx context.Context, db *sql.DB, legacyPath, use
 		}
 		users[route.User] = true
 	}
-	p := &adminPasswords{db: db, values: values}
+	p := &adminPasswords{db: db, values: values, resetFor: values.resetCredential()}
 	p.publishWebhookState()
 	p.publishCallState()
 	if migrate {

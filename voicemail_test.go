@@ -410,6 +410,73 @@ func TestVoicemailMailsGoToEachAccountsAddress(t *testing.T) {
 	}
 }
 
+// Codex, 2026-12-28: a message waiting for an account's own address must not
+// go to another mailbox because the account was unlinked meanwhile.
+func TestVoicemailAddressSurvivesUnlinking(t *testing.T) {
+	ctx := t.Context()
+	db, err := openSessionDB(filepath.Join(t.TempDir(), "state.db"), strings.Repeat("a1", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	passwords, err := loadAdminPasswords(ctx, db, "", "6001", "admin password for voicemail test", "shared SIP password for voicemail")
+	if err != nil {
+		t.Fatal(err)
+	}
+	alerts := alertSettings{To: "me@example.com", From: "b@example.com", Host: "smtp.example.com", Port: 465, Security: "tls", Minutes: 10}
+	if err := passwords.update(ctx, func(v *passwordValues) { v.Alerts = alerts }); err != nil {
+		t.Fatal(err)
+	}
+	box := voicemailTestBox(t)
+	linked := []voicemailAccount{{ID: "p1", Name: "Home", identity: "441"}, {ID: "p2", Name: "Shop", identity: "442"}}
+	mux := http.NewServeMux()
+	var status int
+	voicemailRoutes(mux, box, passwords, func() []voicemailAccount { return linked }, func(_ http.ResponseWriter, _ *http.Request, code int, _ string, _ bool, _ ...string) { status = code })
+	save := func(extra url.Values) {
+		t.Helper()
+		form := url.Values{"voicemail": {"yes"}, "voicemail-after": {"25"}, "voicemail-keep": {"30"}, "voicemail-mail": {"yes"}}
+		for name, value := range extra {
+			form[name] = value
+		}
+		r := httptest.NewRequest("POST", "/voicemail", nil)
+		r.PostForm = form
+		if mux.ServeHTTP(httptest.NewRecorder(), r); status != http.StatusOK {
+			t.Fatal(status)
+		}
+	}
+	save(url.Values{"voicemail-to-p1": {"home@example.com"}, "voicemail-to-p2": {""}})
+	if err := box.store(ctx, voicemailMessage{ID: "a", Account: "441", At: time.Unix(1, 0)}, make([]byte, 1600), true); err != nil {
+		t.Fatal(err)
+	}
+	var to []string
+	online := false
+	send := func(_ context.Context, s alertSettings, _, _ string, _ mailFile) error {
+		if !online {
+			return errors.New("offline")
+		}
+		to = append(to, s.To)
+		return nil
+	}
+	current := func() alertSettings { return passwords.snapshot().Alerts }
+	box.sendMails(ctx, current, send, time.Unix(1, 0))
+	linked = linked[1:]
+	save(url.Values{"voicemail-to-p2": {"shop@example.com"}})
+	online = true
+	box.sendMails(ctx, current, send, time.Unix(2, 0))
+	if len(to) != 1 || to[0] != "home@example.com" {
+		t.Fatal("the waiting message went to", to)
+	}
+	// Linked again, and emptied on the form: now it is gone.
+	linked = []voicemailAccount{{ID: "p1", Name: "Home", identity: "441"}}
+	save(url.Values{"voicemail-to-p1": {""}})
+	if left := box.settings.Load().MailTo; len(left) != 1 || left["442"] != "shop@example.com" {
+		t.Fatal(left)
+	}
+	if left := passwords.snapshot().Voicemail.MailTo; len(left) != 1 || left["442"] != "shop@example.com" {
+		t.Fatal("saved differently from what is in use:", left)
+	}
+}
+
 func hasOwn(box *voicemailBox) bool { return (*box.greetings.Load())[""] != nil }
 
 func TestVoicemailPage(t *testing.T) {

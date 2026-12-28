@@ -1078,6 +1078,7 @@ jobs:
           - **Your greeting:** a ready-made one, or your own recording, and a different one for each WhatsApp account if you like.
           - **Backup by e-mail:** under **Alerts**, get an encrypted backup every week or month, and the morning after you change a setting. It opens only with the backup password you choose, which Ringmeow does not keep.
           - **Dark mode:** the Dashboard follows your phone or computer. Choose Light or Dark at the bottom of the menu.
+          - **Simple view:** turn off **Advanced** at the bottom of the menu to see only the pages you use, and choose which ones. Problems still show on the main page. Your menu stays as it is until you change it.
           - **Forgotten password:** a link on the sign-in page gives you a one-time code to choose a new admin password. Read the code on the server, or tick a box under **Passwords** to get it by e-mail as well. Two-step verification stays on.
           - **Tidier settings:** every settings page now has the same boxes as Alerts.
           - **Alerts:** the button at the bottom is now **Save, e-mail and ring** and says when the e-mail or the ringing was left out. If you change your mail server or username, Ringmeow asks for the SMTP password again instead of dropping the saved one without a word.

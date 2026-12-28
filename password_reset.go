@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"net/netip"
@@ -36,7 +38,7 @@ type passwordReset struct {
 	mu     sync.Mutex
 	code   string
 	made   time.Time
-	signIn [32]byte // the sign-in details the code was made for
+	round  uint64 // adminPasswords.resetRound when the code was made
 	mailed bool
 }
 
@@ -64,7 +66,7 @@ func (v passwordValues) canMailReset() bool { return v.MailReset && v.Alerts.mai
 // live reports whether code can still be used. r.mu is held.
 func (r *passwordReset) live() bool {
 	age := r.now().Sub(r.made)
-	return r.code != "" && age >= 0 && age < resetCodeLife && r.signIn == r.passwords.snapshot().sessionCredential()
+	return r.code != "" && age >= 0 && age < resetCodeLife && r.round == r.passwords.currentResetRound()
 }
 
 // forget ends the code. r.mu is held.
@@ -81,12 +83,11 @@ func (r *passwordReset) forget() {
 func (r *passwordReset) ask() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	values := r.passwords.snapshot()
 	if !r.live() {
 		r.forget()
 		raw := rand.Text() // capital letters and digits; the 16 used are 80 random bits
 		r.code = raw[:4] + "-" + raw[4:8] + "-" + raw[8:12] + "-" + raw[12:16]
-		r.made, r.signIn = r.now(), values.sessionCredential()
+		r.made, r.round = r.now(), r.passwords.currentResetRound()
 		made := r.made
 		time.AfterFunc(resetCodeLife, func() {
 			r.mu.Lock()
@@ -96,6 +97,8 @@ func (r *passwordReset) ask() error {
 			}
 		})
 	}
+	// Read after the round: if a setting changes from here on, the code ends.
+	values := r.passwords.snapshot()
 	saved := false
 	if r.file != "" {
 		if err := os.WriteFile(r.file, []byte(r.code+"\n"), 0o600); err != nil {
@@ -148,7 +151,7 @@ func (r *passwordReset) use(entered, replacement, confirmation string) error {
 	if !r.live() || subtle.ConstantTimeCompare([]byte(plain(entered)), []byte(plain(r.code))) != 1 {
 		return errResetCode
 	}
-	if err := r.passwords.resetAdmin(r.signIn, replacement, confirmation); err != nil {
+	if err := r.passwords.resetAdmin(r.round, replacement, confirmation); err != nil {
 		return err // such as a password that is too short: the code still works
 	}
 	r.forget()
@@ -167,11 +170,26 @@ func (r *passwordReset) use(entered, replacement, confirmation string) error {
 	return nil
 }
 
-// resetAdmin replaces the admin password without the current one. signIn is
-// the sign-in details the owner's code was made for.
-func (p *adminPasswords) resetAdmin(signIn [32]byte, replacement, confirmation string) error {
+// resetCredential changes with the sign-in details and with where codes go.
+// A code made before such a change never works again, even if the change is
+// undone: turning off reset by e-mail, or moving to another mailbox, also
+// ends a code already sent.
+func (v passwordValues) resetCredential() [32]byte {
+	signIn := v.sessionCredential()
+	return sha256.Sum256(fmt.Appendf(signIn[:], "%t %s", v.canMailReset(), v.Alerts.To))
+}
+
+func (p *adminPasswords) currentResetRound() uint64 {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.resetRound
+}
+
+// resetAdmin replaces the admin password without the current one. round is
+// resetRound from when the owner's code was made.
+func (p *adminPasswords) resetAdmin(round uint64, replacement, confirmation string) error {
 	return p.replacePassword("", replacement, confirmation, "", nil, false, func(v passwordValues) bool {
-		return !v.AdminSetupPending && v.sessionCredential() == signIn
+		return !v.AdminSetupPending && p.resetRound == round
 	})
 }
 

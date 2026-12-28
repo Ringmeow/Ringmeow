@@ -16,31 +16,32 @@
     <nav aria-label="Session actions">{{if not (or .PasswordChanged .NextAddress)}}<button type="button" class="menu-toggle logout" aria-expanded="false" aria-controls="dashboard-menu"><span aria-hidden="true">☰</span> Menu</button>{{end}}{{if not .PasswordChanged}}<form action="/logout" method="post"><input type="hidden" name="token" value="{{.FormToken}}"><button class="logout"><span aria-hidden="true">⇥</span> Log out</button></form>{{end}}</nav>
   </div></header>
   {{if not (or .PasswordChanged .NextAddress)}}
-  <aside class="dashboard-sidebar" id="dashboard-menu"><nav aria-label="Dashboard">
+  <aside class="dashboard-sidebar{{if .Menu.Simple}} simple{{end}}" id="dashboard-menu"><nav aria-label="Dashboard">
     <div class="nav-label">Overview</div>
     <a href="#overview" aria-current="location"><span class="house-icon" aria-hidden="true"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M11 2h2v3.6l-2-1.8z"/><path d="M8 1.2.6 8h2.1v6.8h3.8v-4.3h3v4.3h3.8V8h2.1z"/></svg></span> Dashboard</a>
-    <div class="nav-label">Calls &amp; accounts</div>
-    <a href="#call-history"><span aria-hidden="true">☰</span> Call history</a>
-    <a href="#voicemail"><span class="drawn-icon" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="4" cy="8" r="2.9"/><circle cx="12" cy="8" r="2.9"/><path d="M4 10.9h8"/></svg></span> Voicemail{{if .Voicemail.New}} <b class="nav-count" aria-label="{{.Voicemail.New}} new">{{.Voicemail.New}}</b>{{end}}</a>
-    <a href="#callers"><span aria-hidden="true">☎</span> Call forwarding</a>
-    <a href="#pairing"><span aria-hidden="true">◉</span> WhatsApp accounts</a>
-    <a href="#outgoing"><span aria-hidden="true">↗</span> Outgoing calls</a>
-    <a href="#dnd-all"><span aria-hidden="true">◷</span> Do Not Disturb</a>
-    <div class="nav-label">Alerts &amp; home automation</div>
-    <a href="#alerts"><span aria-hidden="true">✉</span> Alerts</a>
-    <a href="#webhook"><span aria-hidden="true">⇢</span> Webhook for calls</a>
-    <div class="nav-label">Settings</div>
-    {{if .SIPAddress}}<a href="#sip-setup"><span aria-hidden="true">▣</span> Phones</a>{{end}}
-    <a href="#passwords"><span class="drawn-icon" aria-hidden="true"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M5 7.2V5a3 3 0 0 1 6 0v2.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path fill-rule="evenodd" d="M3.5 7h9a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1zM8 9.2a1.25 1.25 0 0 0-.6 2.35V13h1.2v-1.45A1.25 1.25 0 0 0 8 9.2z"/></svg></span> Passwords</a>
-    <a href="#connection"><span aria-hidden="true">⚙</span> Connection &amp; ports</a>
-    {{if .CanBackup}}<a href="#updates"><span aria-hidden="true">↻</span> Software updates</a>
-    <a href="#backup"><span class="drawn-icon" aria-hidden="true"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M1.5 3a.6.6 0 0 1 .6-.6h11.8a.6.6 0 0 1 .6.6v2.6a.6.6 0 0 1-.6.6H2.1a.6.6 0 0 1-.6-.6z"/><path fill-rule="evenodd" d="M2.5 7.1h11v6.4a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1zM6 8.7a.6.6 0 0 0 0 1.2h4a.6.6 0 0 0 0-1.2z"/></svg></span> Backup &amp; restore</a>{{end}}
-    <div class="nav-label">System</div>
-    <a href="#system"><span aria-hidden="true">⚙</span> System</a>
-    <a href="#log"><span aria-hidden="true">≡</span> Log</a>
-    {{if .CanScheduleUpdates}}<a href="#help"><span aria-hidden="true">?</span> Help</a>{{end}}
-    <a href="#about"><span aria-hidden="true">ⓘ</span> About</a>
-  </nav><label class="appearance" hidden>Appearance <select data-appearance><option value="auto">Automatic</option><option value="light">Light</option><option value="dark">Dark</option></select></label><footer class="detail sidebar-footer"><span>Ringmeow v{{.Version}}</span><span>© Ringmeow.com</span></footer></aside>
+    <div class="nav-label"{{if not (.Menu.ShowsAny "call-history" "voicemail" "callers" "pairing" "outgoing" "dnd-all")}} data-extra{{end}}>Calls &amp; accounts</div>
+    <a href="#call-history"{{if not (.Menu.Shows "call-history")}} data-extra{{end}}><span aria-hidden="true">☰</span> Call history</a>
+    <a href="#voicemail"{{if not (.Menu.Shows "voicemail")}} data-extra{{end}}><span class="drawn-icon" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="4" cy="8" r="2.9"/><circle cx="12" cy="8" r="2.9"/><path d="M4 10.9h8"/></svg></span> Voicemail{{if .Voicemail.New}} <b class="nav-count" aria-label="{{.Voicemail.New}} new">{{.Voicemail.New}}</b>{{end}}</a>
+    <a href="#callers"{{if not (.Menu.Shows "callers")}} data-extra{{end}}><span aria-hidden="true">☎</span> Call forwarding</a>
+    <a href="#pairing"{{if not (.Menu.Shows "pairing")}} data-extra{{end}}><span aria-hidden="true">◉</span> WhatsApp accounts</a>
+    <a href="#outgoing"{{if not (.Menu.Shows "outgoing")}} data-extra{{end}}><span aria-hidden="true">↗</span> Outgoing calls</a>
+    <a href="#dnd-all"{{if not (.Menu.Shows "dnd-all")}} data-extra{{end}}><span aria-hidden="true">◷</span> Do Not Disturb</a>
+    <div class="nav-label"{{if not (.Menu.ShowsAny "alerts" "webhook")}} data-extra{{end}}>Alerts &amp; home automation</div>
+    <a href="#alerts"{{if not (.Menu.Shows "alerts")}} data-extra{{end}}><span aria-hidden="true">✉</span> Alerts</a>
+    <a href="#webhook"{{if not (.Menu.Shows "webhook")}} data-extra{{end}}><span aria-hidden="true">⇢</span> Webhook for calls</a>
+    <div class="nav-label"{{if not (.Menu.ShowsAny "sip-setup" "passwords" "connection" "updates" "backup")}} data-extra{{end}}>Settings</div>
+    {{if .SIPAddress}}<a href="#sip-setup"{{if not (.Menu.Shows "sip-setup")}} data-extra{{end}}><span aria-hidden="true">▣</span> Phones</a>{{end}}
+    <a href="#passwords"{{if not (.Menu.Shows "passwords")}} data-extra{{end}}><span class="drawn-icon" aria-hidden="true"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M5 7.2V5a3 3 0 0 1 6 0v2.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path fill-rule="evenodd" d="M3.5 7h9a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1zM8 9.2a1.25 1.25 0 0 0-.6 2.35V13h1.2v-1.45A1.25 1.25 0 0 0 8 9.2z"/></svg></span> Passwords</a>
+    <a href="#connection"{{if not (.Menu.Shows "connection")}} data-extra{{end}}><span aria-hidden="true">⚙</span> Connection &amp; ports</a>
+    {{if .CanBackup}}<a href="#updates"{{if not (.Menu.Shows "updates")}} data-extra{{end}}><span aria-hidden="true">↻</span> Software updates</a>
+    <a href="#backup"{{if not (.Menu.Shows "backup")}} data-extra{{end}}><span class="drawn-icon" aria-hidden="true"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M1.5 3a.6.6 0 0 1 .6-.6h11.8a.6.6 0 0 1 .6.6v2.6a.6.6 0 0 1-.6.6H2.1a.6.6 0 0 1-.6-.6z"/><path fill-rule="evenodd" d="M2.5 7.1h11v6.4a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1zM6 8.7a.6.6 0 0 0 0 1.2h4a.6.6 0 0 0 0-1.2z"/></svg></span> Backup &amp; restore</a>{{end}}
+    <div class="nav-label"{{if not (.Menu.ShowsAny "system" "log" "help" "about")}} data-extra{{end}}>System</div>
+    <a href="#system"{{if not (.Menu.Shows "system")}} data-extra{{end}}><span aria-hidden="true">⚙</span> System</a>
+    <a href="#log"{{if not (.Menu.Shows "log")}} data-extra{{end}}><span aria-hidden="true">≡</span> Log</a>
+    {{if .CanScheduleUpdates}}<a href="#help"{{if not (.Menu.Shows "help")}} data-extra{{end}}><span aria-hidden="true">?</span> Help</a>{{end}}
+    <a href="#about"{{if not (.Menu.Shows "about")}} data-extra{{end}}><span aria-hidden="true">ⓘ</span> About</a>
+  </nav>
+  <form class="advanced" action="/menu" method="post"><input type="hidden" name="token" value="{{.FormToken}}"><input type="hidden" name="simple" value="{{if .Menu.Simple}}no{{else}}yes{{end}}"><button class="logout" role="switch" aria-checked="{{if .Menu.Simple}}false{{else}}true{{end}}">Advanced <span class="switch" aria-hidden="true"></span></button><a href="#menu">Choose pages</a></form><label class="appearance" hidden>Appearance <select data-appearance><option value="auto">Automatic</option><option value="light">Light</option><option value="dark">Dark</option></select></label><footer class="detail sidebar-footer"><span>Ringmeow v{{.Version}}</span><span>© Ringmeow.com</span></footer></aside>
   {{end}}
   <main class="wrapper dashboard-main" id="overview" data-initial-view="{{.InitialView}}">
     {{if .PasswordChanged}}
@@ -130,6 +131,13 @@
         </ol>
         <p>{{if linkedAccountCount .Accounts}}Each step ticks itself when it is done.{{else}}Your linked accounts and phones will appear below.{{end}}</p>
       </details>
+      {{end}}
+      {{if .MenuOffer}}
+      <section class="notice menu-offer" id="menu-offer" aria-labelledby="menu-offer-title"{{if .GuidePending}} hidden{{end}}>
+        <h2 id="menu-offer-title">Keep the menu simple?</h2>
+        <p>The simple view shows the pages you use every day: calls, voicemail and Do Not Disturb. Turn on <strong>Advanced</strong> at the bottom of the menu whenever you need the rest.</p>
+        <form action="/menu" method="post"><input type="hidden" name="token" value="{{.FormToken}}"><button name="simple" value="yes">Use the simple view</button> <button name="simple" value="no" class="logout">Show everything</button></form>
+      </section>
       {{end}}
       <div class="status-grid" aria-live="polite">
         <section class="status-card"><h2>WhatsApp <span aria-hidden="true">◉</span></h2><p id="wa-status" class="state" data-state="{{.Status.WhatsApp}}">{{.Status.WhatsApp}}</p><span id="overview-linked-count">{{linkedAccountCount .Accounts}}{{if eq (linkedAccountCount .Accounts) 1}} linked account{{else}} linked accounts{{end}}</span><a class="status-link" href="#pairing">Manage accounts <span aria-hidden="true">›</span></a></section>
@@ -258,6 +266,22 @@
       <p class="detail">Shutting down or restarting the machine ends all calls. After a shutdown, someone must turn the machine back on in person.</p>
       <form class="power-form" action="/system/power" method="post"><input type="hidden" name="token" value="{{.FormToken}}"><input type="hidden" name="action" value="shutdown"><label>Type SHUTDOWN to shut down the machine <input name="confirmation" autocomplete="off" spellcheck="false" required pattern="SHUTDOWN"></label><button class="danger"><span aria-hidden="true">⏻</span> Shut down</button></form>
       <form class="power-form" action="/system/power" method="post"><input type="hidden" name="token" value="{{.FormToken}}"><input type="hidden" name="action" value="reboot"><label>Type RESTART to restart the machine <input name="confirmation" autocomplete="off" spellcheck="false" required pattern="RESTART"></label><button class="danger"><span aria-hidden="true">↻</span> Restart machine</button></form>{{end}}
+    </section>
+    <section class="panel settings-view" id="menu" data-dashboard-view="menu" data-title="Menu" data-description="Choose which pages the menu shows.">
+      <form class="add" action="/menu" method="post">
+        <input type="hidden" name="token" value="{{.FormToken}}"><input type="hidden" name="choose" value="yes">
+        <div class="option-card">
+        <h3 class="option-title">View</h3>
+        <label class="inline-choice"><input type="radio" name="simple" value="yes" {{if .Menu.Simple}}checked{{end}}> Simple: only the pages ticked below</label>
+        <label class="inline-choice"><input type="radio" name="simple" value="no" {{if not .Menu.Simple}}checked{{end}}> Advanced: everything</label>
+        <p class="detail">You can also switch with <strong>Advanced</strong> at the bottom of the menu. Nothing is turned off by hiding its page, and if something needs attention, the main page still says so and links to it.</p>
+        </div>
+        <div class="option-card">
+        <h3 class="option-title">Pages in the simple view</h3>
+        <div class="menu-pages">{{range .MenuPages}}<label class="inline-choice"><input type="checkbox" name="page" value="{{.ID}}" {{if $.Menu.Shows .ID}}checked{{end}}> {{.Name}}</label>{{end}}</div>
+        </div>
+        <div class="form-actions"><button>{{template "save-icon"}} Save menu</button></div>
+      </form>
     </section>
     <section class="panel settings-view" id="about" data-dashboard-view="about" data-title="About Ringmeow" data-description="">
       <img class="brand-image" src="/ringmeow-logo.svg" alt="Ringmeow" width="420" height="112">

@@ -845,3 +845,18 @@ html[data-dark] .login-layout .sign-in { background: transparent; box-shadow: no
 .login-links a { padding: 6px 0; }
 .reset-command code { display: block; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); overflow-wrap: anywhere; font-size: .85rem; }
 .password-grid + form { margin-top: 24px; }
+
+/* The simple view: pages left out of the menu, except the one being looked at. */
+.dashboard-sidebar.simple [data-extra]:not([aria-current]) { display: none; }
+.advanced { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 14px 0 0; padding-top: 12px; border-top: 1px solid var(--line); flex-shrink: 0; }
+.advanced button { display: inline-flex; align-items: center; gap: 10px; margin: 0; }
+.advanced .switch { position: relative; width: 34px; height: 20px; border-radius: 999px; background: #7c8c9b; transition: background .2s; }
+.advanced .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform .2s; }
+.advanced [aria-checked="true"] .switch { background: #027a82; }
+.advanced [aria-checked="true"] .switch::after { transform: translateX(14px); }
+.dashboard-sidebar .advanced a { padding: 4px 8px; font-size: .8rem; }
+.menu-pages { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 4px 18px; }
+.menu-offer form { display: flex; flex-wrap: wrap; gap: 10px; margin: 0; }
+@media (prefers-reduced-motion: reduce) { .advanced .switch, .advanced .switch::after { transition: none; } }
+.dashboard-sidebar .advanced a[aria-current] { background: none; box-shadow: none; text-decoration: none; }
+html[data-dark] .dashboard-page > .dashboard-sidebar.open { box-shadow: 4px 4px 0 var(--dark-shadow); }

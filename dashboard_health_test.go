@@ -67,7 +67,7 @@ func TestOverviewHealthAndChecklist(t *testing.T) {
 		`<dt>Username</dt><dd><span class="copy-value">6001</span></dd>`,
 		`<form action="/sip-devices/test-ring" method="post" class="phone-test">`,
 		`<select name="alert-provider">`,
-		`<a href="#sip-setup"><span aria-hidden="true">▣</span> Phones</a>`,
+		`<a href="#sip-setup" data-extra><span aria-hidden="true">▣</span> Phones</a>`,
 	} {
 		if !strings.Contains(html, part) {
 			t.Errorf("missing %q", part)
