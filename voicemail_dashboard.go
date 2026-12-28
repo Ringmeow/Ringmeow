@@ -37,6 +37,7 @@ type voicemailView struct {
 	Failed       bool          // the messages could not be read
 	Max          int
 	OwnGreetings bool   // some account has its own
+	SomeOff      bool   // voicemail does not answer for some account
 	Latest       string // the newest message, so the page can tell when another comes in
 	// What a new installation uses, marked in the lists.
 	UsualAfter, UsualKeep int
@@ -82,6 +83,7 @@ func (v *voicemailBox) view(ctx context.Context, settings passwordValues, accoun
 	}
 	view.Greetings = append([]greetingRow{all}, rows...)
 	view.OwnGreetings = len(own) != 0
+	view.SomeOff = slices.ContainsFunc(rows, func(row greetingRow) bool { return !row.On })
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	messages, err := v.list(ctx)

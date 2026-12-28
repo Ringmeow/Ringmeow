@@ -1077,6 +1077,12 @@ for (const sound of document.querySelectorAll("#voicemail audio")) {
   show();
 }
 
+// A field that is not right cannot be pointed at inside closed options.
+document.addEventListener("invalid", event => {
+  const options = event.target.closest(".more-options");
+  if (options) options.open = true;
+}, true);
+
 // Voicemail: playing a message marks it as heard.
 for (const player of document.querySelectorAll("[data-voicemail]")) {
   player.addEventListener("play", () => {

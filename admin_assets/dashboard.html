@@ -209,33 +209,41 @@
       </div>
       <form action="/voicemail" method="post" class="option-card">
         <input type="hidden" name="token" value="{{$.FormToken}}">
+        <button class="default-submit" tabindex="-1" aria-hidden="true">Save voicemail settings</button>
         <h3 class="option-title">Voicemail settings</h3>
         <label class="inline-choice option-choice"><input type="checkbox" name="voicemail" value="yes" {{if .Settings.On}}checked{{end}}> Take a message when nobody answers</label>
-        <p class="detail">Your phones and your mobile ring first. Voicemail also takes a message when no home phone is online, and while Do Not Disturb keeps your home phones quiet. Blocked callers and group calls never reach it. While someone leaves a message, the line is busy for other calls.</p>
-        <p class="detail">{{if $.AllowAll}}Everyone who is not blocked can leave a message.{{else if $.UnlistedVoicemail}}Callers who are not on your allow list can leave a message too.{{else}}Only callers on your allow list can leave a message.{{end}} <a href="#callers">Change this under Call forwarding</a>.</p>
+        <p class="detail">Your phones and your mobile ring first. {{if $.AllowAll}}Everyone who is not blocked can leave a message.{{else if $.UnlistedVoicemail}}Everyone who is not blocked can leave a message, on your allow list or not.{{else}}Only callers on your allow list can leave a message.{{end}} <a href="#callers">Change who</a></p>
+        <label class="inline-choice option-choice"><input type="checkbox" name="voicemail-mail" value="yes" {{if .Settings.Mail}}checked{{end}}> E-mail me each message as a sound file</label>
+        {{if not .MailReady}}<p class="detail">Fill in the e-mail settings under <a href="#alerts">Alerts</a> first.</p>{{end}}
+        <details class="more-options">
+        <summary>More options <span class="detail">· answers after {{.Settings.AfterSeconds}} seconds, keeps messages {{.Settings.KeepDays}} days{{if .SomeOff}}, off for some accounts{{end}}</span></summary>
         <div class="fields">
           <label>Answer after<select name="voicemail-after">{{range .Afters}}<option value="{{.}}" {{if eq . $.Voicemail.Settings.AfterSeconds}}selected{{end}}>{{.}} seconds{{if eq . $.Voicemail.UsualAfter}} (usual){{end}}</option>{{end}}</select></label>
           <label>Keep messages for<select name="voicemail-keep">{{range .Keeps}}<option value="{{.}}" {{if eq . $.Voicemail.Settings.KeepDays}}selected{{end}}>{{.}} days{{if eq . $.Voicemail.UsualKeep}} (usual){{end}}</option>{{end}}</select></label>
         </div>
-        <label class="inline-choice option-choice"><input type="checkbox" name="voicemail-mail" value="yes" {{if .Settings.Mail}}checked{{end}}> E-mail me each message as a sound file</label>
-        <p class="detail">{{if .MailReady}}Sent with the e-mail settings under <a href="#alerts">Alerts</a>. If your phone system has its own voicemail, make it wait longer than Ringmeow, or turn one of them off.{{else}}Fill in the e-mail settings under <a href="#alerts">Alerts</a> first. If your phone system has its own voicemail, make it wait longer than Ringmeow, or turn one of them off.{{end}}</p>
+        <button name="usual" value="yes" class="logout">Reset to the usual times</button>
         {{if gt (len .Greetings) 1}}<h3 class="option-title voicemail-accounts-title">WhatsApp accounts</h3>
-        <p class="detail">Untick an account that should not take messages. Its calls ring as they do now. With e-mail on, an account's messages can go to someone else: leave it blank for the address under Alerts.</p>
+        <p class="detail">Untick an account that should not take messages. With e-mail on, its messages can go to someone else; leave the address blank for the one under Alerts.</p>
         <ul class="voicemail-accounts">{{range .Greetings}}{{if ne .ID "all"}}
           <li><input type="hidden" name="voicemail-account" value="{{.ID}}"><label class="inline-choice option-choice"><input type="checkbox" name="voicemail-for-{{.ID}}" value="yes" {{if .On}}checked{{end}}> {{.Name}}</label>
           <input type="email" name="voicemail-to-{{.ID}}" value="{{.MailTo}}" maxlength="254" placeholder="The address under Alerts" autocomplete="off" aria-label="E-mail address for messages to {{.Name}}" data-alert-reveal="voicemail-mail"></li>{{end}}{{end}}</ul>{{end}}
+        <h3 class="option-title voicemail-accounts-title">Good to know</h3>
+        <p class="detail">Voicemail also answers when no home phone is online and while Do Not Disturb is on. Blocked callers and group calls never reach it. While someone leaves a message, the line is busy for other calls. If your phone system has its own voicemail, make it wait longer than Ringmeow, or turn one of them off.</p>
+        </details>
         <button>{{template "save-icon"}} Save voicemail settings</button>
-        <button name="usual" value="yes" class="logout">Reset to the usual times</button>
       </form>
       <div class="option-card">
         <h3 class="option-title">Greeting</h3>
-        <p class="detail">What callers hear before the beep. An account can have its own greeting; every other account uses the one for all accounts. Your own greetings are included in backups.</p>
+        <p class="detail">What callers hear before the beep.</p>
         <ul class="greeting-list">{{range .Greetings}}
           <li><div class="voicemail-who"><strong>{{.Name}}</strong><small>{{if .Own}}Your own greeting{{else if eq .ID "all"}}The ready-made greeting{{else}}Uses the greeting for all accounts{{end}}</small></div>
           <audio controls preload="none" src="/voicemail/greeting?account={{.ID}}&amp;v={{.Version}}" data-seconds="{{.Seconds}}" aria-label="The greeting for {{.Name}}"></audio>
           {{if .Own}}<form action="/voicemail/greeting" method="post" enctype="multipart/form-data"><input type="hidden" name="token" value="{{$.FormToken}}"><input type="hidden" name="account" value="{{.ID}}"><button name="action" value="reset" class="logout">{{if eq .ID "all"}}Use the ready-made greeting{{else}}Use the greeting for all accounts{{end}}</button></form>{{end}}</li>{{end}}</ul>
         {{if .OwnGreetings}}<form action="/voicemail/greeting" method="post" enctype="multipart/form-data"><input type="hidden" name="token" value="{{$.FormToken}}"><button name="action" value="reset-all" class="danger"><span aria-hidden="true">✕</span> Delete all my recordings</button>
         <p class="detail">Every account then uses the ready-made greeting.</p></form>{{end}}
+      <details class="more-options">
+      <summary>Record or choose your own greeting</summary>
+      <p class="detail">An account can have its own greeting; every other account uses the one for all accounts. Your own greetings are included in backups.</p>
       <form action="/voicemail/greeting" method="post" enctype="multipart/form-data" id="greeting-form">
         <input type="hidden" name="token" value="{{$.FormToken}}">
         <div class="fields">
@@ -246,6 +254,7 @@
         <div class="form-actions"><button name="action" value="save">{{template "save-icon"}} Save greeting</button>
         <button type="button" class="logout" id="greeting-record" hidden><span aria-hidden="true">●</span> Record a greeting</button></div>
       </form>
+      </details>
       </div>
       {{end}}{{end}}
     </section>

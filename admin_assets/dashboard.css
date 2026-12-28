@@ -903,3 +903,8 @@ html[data-dark] .dashboard-page > .dashboard-sidebar.open { box-shadow: 4px 4px 
 .guide-choice strong { font-size: 1.1rem; }
 .guide-choice button > span { font-weight: 500; }
 @media (max-width: 600px) { .guide-choice { grid-template-columns: minmax(0, 1fr); } }
+/* Settings most people never need, on a page that is otherwise short. */
+.more-options { margin: 14px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.more-options > summary { padding: 12px 2px; cursor: pointer; font-weight: 700; color: var(--accent); }
+.more-options[open] { padding-bottom: 14px; }
+.more-options > summary .detail { font-weight: 500; }

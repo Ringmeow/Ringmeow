@@ -90,7 +90,7 @@ func newSessionKey(secrets string) error {
 		err = closed
 	}
 	if err == nil {
-		err = os.Rename(file.Name(), filepath.Join(secrets, "session-key"))
+		err = os.Rename(file.Name(), filepath.Join(secrets, "session-key")) // #nosec G703 -- Ringmeow's own data folder, set by the service
 	}
 	if err != nil {
 		return err
@@ -99,7 +99,7 @@ func newSessionKey(secrets string) error {
 }
 
 func syncFolder(folder string) error {
-	f, err := os.Open(folder) // #nosec G304 -- one of Ringmeow's own folders
+	f, err := os.Open(folder) // #nosec G304 G703 -- one of Ringmeow's own folders, set by the service
 	if err != nil {
 		return err
 	}
