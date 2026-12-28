@@ -79,8 +79,18 @@ func (s phoneSettings) setPIN(ctx context.Context, account string, opened phoneP
 	return err
 }
 
+// tell says something. A key pressed meanwhile answers the next question.
+func (m *mailbox) tell(names ...string) (ok bool) {
+	m.early, ok = m.words(names...)
+	return ok
+}
+
 // ask says something and waits for a key.
 func (m *mailbox) ask(names ...string) (rune, bool) {
+	if key := m.early; key != 0 {
+		m.early = 0
+		return key, true
+	}
 	key, ok := m.words(names...)
 	if ok && key == 0 {
 		key, ok = m.phone.wait(keyWait)
@@ -172,8 +182,7 @@ func (m *mailbox) keep(ctx context.Context, done string, save func(context.Conte
 	} else {
 		log.Print("A voicemail greeting or PIN was changed on a home phone.")
 	}
-	_, ok := m.words(done, ",")
-	return ok
+	return m.tell(done, ",")
 }
 
 const shortestGreeting = voicemailRate // samples: a second
@@ -184,7 +193,7 @@ func (m *mailbox) changeGreeting(ctx context.Context, account string) bool {
 		back := false // to this menu
 		switch key {
 		case '1':
-			_, ok = m.phone.say(greetingUlaw(m.box.greeting(account)))
+			m.early, ok = m.phone.say(greetingUlaw(m.box.greeting(account)))
 			back = true
 		case '2':
 			for again := true; ok && again; {
@@ -205,16 +214,15 @@ func (m *mailbox) recordGreeting(ctx context.Context, account string) (again, ba
 	if key, ok := m.words("record"); !ok || key == '*' {
 		return false, true, ok
 	}
-	if _, ok = m.phone.say(greetingUlaw(voicemailBeep())); !ok {
-		return false, false, false
+	if key, ok := m.phone.say(greetingUlaw(voicemailBeep())); !ok || key == '*' {
+		return false, true, ok
 	}
 	pcm, key, ok := m.phone.record(maxGreeting)
 	if !ok || key == '*' {
 		return false, true, ok
 	}
 	if pcm = spokenPart(pcm); len(pcm) < shortestGreeting*2 {
-		_, ok = m.words("nothing", ",")
-		return false, true, ok
+		return false, true, m.tell("nothing", ",")
 	}
 	key, ok = m.phone.say(toUlaw(pcm))
 	for range 2 {
@@ -242,7 +250,13 @@ func (m *mailbox) changePIN(ctx context.Context, account string) bool {
 		case typed == "":
 			return m.keep(ctx, "pinremoved", func(ctx context.Context) error { return m.setPIN(ctx, account, nil) })
 		case !pinDigits.MatchString(typed):
-			_, ok = m.words("pinlength", ",")
+			// More digits may follow. They must not choose from the menu.
+			for key := rune(1); ok && key != 0; {
+				key, ok = m.phone.wait(time.Second)
+			}
+			if ok {
+				ok = m.tell("pinlength", ",")
+			}
 			return ok
 		}
 		if again, ok = m.askPIN("pinagain"); !ok {
@@ -250,8 +264,7 @@ func (m *mailbox) changePIN(ctx context.Context, account string) bool {
 		}
 	}
 	if again != typed {
-		_, ok := m.words("pindiffer", ",")
-		return ok
+		return m.tell("pindiffer", ",")
 	}
 	return m.keep(ctx, "pinsaved", func(ctx context.Context) error {
 		pin, err := newPhonePIN(typed)

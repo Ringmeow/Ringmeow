@@ -148,6 +148,7 @@ type mailbox struct {
 	now      func() time.Time
 	phone    handset
 	settings mailboxSettings
+	early    rune                // a key pressed before the question, see tell
 	pins     map[string]phonePIN // as they were when it opened
 }
 

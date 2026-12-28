@@ -18,11 +18,12 @@ import (
 
 // scriptedPhone presses the next key each time the menu or a question ends.
 type scriptedPhone struct {
-	names map[*byte]string
-	heard []string
-	keys  []rune // 0 presses nothing
-	hung  bool
-	said  []byte // what it records
+	names  map[*byte]string
+	heard  []string
+	keys   []rune // 0 presses nothing
+	hung   bool
+	said   []byte          // what it records
+	during map[string]rune // pressed while this is said, once
 }
 
 func newScriptedPhone(keys ...rune) *scriptedPhone {
@@ -43,7 +44,9 @@ func (p *scriptedPhone) say(sound []byte) (rune, bool) {
 		name = fmt.Sprintf("<%d>", len(sound)) // a message
 	}
 	p.heard = append(p.heard, name)
-	return 0, !p.hung
+	key := p.during[name]
+	delete(p.during, name)
+	return key, !p.hung
 }
 
 func (p *scriptedPhone) wait(d time.Duration) (rune, bool) {
@@ -346,6 +349,33 @@ func TestChangingTheMailboxOnAPhone(t *testing.T) {
 		}
 		if len(kept.greetings)+len(kept.pins) > 1 {
 			t.Errorf("%s: changed more than one thing", c.what)
+		}
+	}
+}
+
+// Codex, 2026-12-28: * during the beep went unheard, and the recording began.
+func TestKeysWhileSomethingIsSaid(t *testing.T) {
+	const home = "447700900123@s.whatsapp.net"
+	box := voicemailTestBox(t)
+	beep := fmt.Sprintf("<%d>", len(greetingUlaw(voicemailBeep())))
+	greeting := fmt.Sprintf("<%d>", len(greetingUlaw(box.greeting(home))))
+	for _, c := range []struct {
+		during, keys, want string
+		key                rune
+	}{
+		{"record", "412.", "record greeting back settings back goodbye", '*'},
+		{beep, "412.", "record " + beep + " greeting back settings back goodbye", '*'},
+		// A choice made before the menu was read out again counts.
+		{greeting, "41" + "1*.", "greeting back " + greeting + " settings back goodbye", '*'},
+		{"pinsaved", "422580#2580#.", "pinagain pinsaved goodbye", '*'},
+		{"pindiffer", "422580#2581#1111#1111#.", "pinagain pindiffer newpin back pinagain pinsaved settings back goodbye", '2'},
+	} {
+		p := newScriptedPhone([]rune(strings.ReplaceAll(c.keys, ".", "\x00"))...)
+		p.during = map[string]rune{c.during: c.key}
+		kept := &keptSettings{greetings: make(map[string][]byte), pins: make(map[string]*phonePIN)}
+		(&mailbox{box: box, accounts: []string{home}, line: "6001", now: time.Now, phone: p, settings: kept}).run(t.Context())
+		if got := strings.Join(p.heard, " "); !strings.HasSuffix(strings.ReplaceAll(got, "options ", ""), c.want) || len(kept.greetings) != 0 || strings.Contains(got, "REC") {
+			t.Errorf("%c during %s:\n got %s\nwant %s", c.key, c.during, got, c.want)
 		}
 	}
 }
