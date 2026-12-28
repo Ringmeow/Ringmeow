@@ -1071,7 +1071,13 @@ jobs:
           (cd dist && printf '%s  Ringmeow.deb\n' "$(cat Ringmeow.deb.sha256)" | sha256sum -c -)
           tag="v$(dpkg-deb -f dist/Ringmeow.deb Version)"
           cat > release-notes.md <<'NOTES'
-          ### Voicemail, backups by e-mail and dark mode
+          ### The Voicemail page on tablets and in small windows
+
+          - On a tablet, or in a browser window about half a screen wide, the names and times on the **Voicemail** page were squeezed into a very narrow column. They have their full width again, and so do the greetings.
+          - The Dashboard's three cards and the lists under **Call forwarding** no longer squeeze their text there either.
+          - Nothing else changes. Calls, voicemail and your settings work as before.
+
+          ### Earlier in 2.0.0: voicemail, backups by e-mail and dark mode
 
           - **Voicemail:** when nobody answers a WhatsApp call, Ringmeow can answer after 25 seconds (you can change that), play a greeting and take a message. It also answers when no home phone is online and while Do Not Disturb keeps your home phones quiet. Blocked callers and group calls never reach it. Turn it on under **Voicemail**.
           - **No home phone needed:** the setup guide first asks what you would like, **Home phones** or **Just voicemail**. With just voicemail, Ringmeow is an answering machine for WhatsApp.

@@ -280,3 +280,16 @@ func TestMenuBackToTheUsualPages(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestShellQuoted(t *testing.T) {
+	for path, want := range map[string]string{
+		"/var/lib/ringmeow/state/data.reset": "/var/lib/ringmeow/state/data.reset",
+		"/srv/my phone/data.reset":           "'/srv/my phone/data.reset'",
+		"/srv/$(id)/data.reset":              "'/srv/$(id)/data.reset'",
+		"/srv/Mum's/data.reset":              `'/srv/Mum'\''s/data.reset'`,
+	} {
+		if got := shellQuoted(path); got != want {
+			t.Errorf("%s: %s, want %s", path, got, want)
+		}
+	}
+}

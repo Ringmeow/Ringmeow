@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -151,7 +152,7 @@ func registerReset(mux *http.ServeMux, connection dashboardConnection, passwords
 		if pending {
 			// backup.mu stays locked, so nothing is backed up or restored on a
 			// disk in this state, and the page does not offer a backup either.
-			marker := backup.state + resetMarker
+			marker := shellQuoted(backup.state + resetMarker)
 			log.Print("The disk has a problem: it is not certain whether the factory reset is cancelled. The next start of Ringmeow may delete everything. To cancel it: sudo rm -f " + marker + " && sync")
 			render(w, r, http.StatusInternalServerError, "The disk has a problem, so it is not certain whether the reset is cancelled. Do not restart Ringmeow or the server yet: that could delete everything. On the server, first copy the folder "+filepath.Dir(filepath.Dir(backup.state))+" to another disk. Then cancel the reset with: sudo rm -f "+marker+" && sync. If that shows no error, restart Ringmeow. If it does, the disk needs attention first.", false)
 			return
@@ -209,4 +210,15 @@ func (a *whatsappAccounts) logoutEverywhere(ctx context.Context) {
 		})
 	}
 	wait.Wait()
+}
+
+// shellQuoted writes a path so that it can be pasted into a command as it is.
+// The usual folders need no quotes; one chosen by the owner may.
+func shellQuoted(path string) string {
+	for _, c := range path {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.ContainsRune("/._-", c)) {
+			return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
+		}
+	}
+	return path
 }
