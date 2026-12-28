@@ -59,12 +59,24 @@ func (b *backupManager) backupInstallationID() string {
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-func backupCipher(passphrase string, salt []byte) (cipher.AEAD, error) {
+// backupKey makes the encryption key from a backup passphrase.
+func backupKey(passphrase string, salt []byte) ([]byte, error) {
 	if len(passphrase) < 16 || len(passphrase) > 256 {
 		return nil, errors.New("Use a backup passphrase of 16 to 256 characters.")
 	}
-	key := argon2.IDKey([]byte(passphrase), salt, 3, 64*1024, 1, 32)
+	return argon2.IDKey([]byte(passphrase), salt, 3, 64*1024, 1, 32), nil
+}
+
+func backupCipher(passphrase string, salt []byte) (cipher.AEAD, error) {
+	key, err := backupKey(passphrase, salt)
+	if err != nil {
+		return nil, err
+	}
 	defer clear(key)
+	return backupKeyCipher(key)
+}
+
+func backupKeyCipher(key []byte) (cipher.AEAD, error) {
 	block, err := aes.NewCipher(key)
 	if err != nil {
 		return nil, err
@@ -77,7 +89,19 @@ func sealBackup(data backupPayload, passphrase string) ([]byte, error) {
 	if _, err := rand.Read(salt[:]); err != nil {
 		return nil, err
 	}
-	aead, err := backupCipher(passphrase, salt[:])
+	key, err := backupKey(passphrase, salt[:])
+	if err != nil {
+		return nil, err
+	}
+	defer clear(key)
+	return sealBackupWithKey(data, key, salt[:])
+}
+
+// sealBackupWithKey encrypts a backup with the key made from a passphrase
+// and salt. Every backup gets its own random nonce, so using a key for more
+// than one is safe.
+func sealBackupWithKey(data backupPayload, key, salt []byte) ([]byte, error) {
+	aead, err := backupKeyCipher(key)
 	if err != nil {
 		return nil, err
 	}
@@ -93,7 +117,7 @@ func sealBackup(data backupPayload, passphrase string) ([]byte, error) {
 	if _, err := rand.Read(nonce); err != nil {
 		return nil, err
 	}
-	prefix := append([]byte(backupMagic), salt[:]...)
+	prefix := append([]byte(backupMagic), salt...)
 	prefix = append(prefix, nonce...)
 	return aead.Seal(append([]byte(nil), prefix...), nonce, plain, prefix), nil
 }
@@ -149,23 +173,33 @@ func exportSessionDB(ctx context.Context, db *sql.DB, path, key string) error {
 }
 
 func (b *backupManager) download(ctx context.Context, lists backupLists, ports servicePorts, passphrase string) ([]byte, error) {
-	dir, err := os.MkdirTemp(filepath.Dir(b.state), ".backup-")
+	data, err := b.payload(ctx, lists, ports)
 	if err != nil {
 		return nil, err
+	}
+	return sealBackup(data, passphrase)
+}
+
+// payload copies everything a backup holds.
+func (b *backupManager) payload(ctx context.Context, lists backupLists, ports servicePorts) (backupPayload, error) {
+	var none backupPayload
+	dir, err := os.MkdirTemp(filepath.Dir(b.state), ".backup-")
+	if err != nil {
+		return none, err
 	}
 	defer os.RemoveAll(dir)
 	var raw [32]byte
 	if _, err := rand.Read(raw[:]); err != nil {
-		return nil, err
+		return none, err
 	}
 	key := hex.EncodeToString(raw[:])
 	path := filepath.Join(dir, "snapshot.db")
 	if err := exportSessionDB(ctx, b.db, path, key); err != nil {
-		return nil, err
+		return none, err
 	}
 	snapshot, err := openSessionDB(path, key)
 	if err != nil {
-		return nil, err
+		return none, err
 	}
 	settings, err := loadAdminPasswords(ctx, snapshot, "", b.user, "", "")
 	if err == nil {
@@ -181,24 +215,24 @@ func (b *backupManager) download(ctx context.Context, lists backupLists, ports s
 	}
 	closeErr := snapshot.Close()
 	if err != nil {
-		return nil, err
+		return none, err
 	}
 	if closeErr != nil {
-		return nil, closeErr
+		return none, closeErr
 	}
 	file, err := os.Open(path)
 	if err != nil {
-		return nil, err
+		return none, err
 	}
 	defer file.Close()
 	data, err := io.ReadAll(io.LimitReader(file, backupLimit+1))
 	if err != nil {
-		return nil, err
+		return none, err
 	}
 	if len(data) > backupLimit {
-		return nil, errors.New("The backup is too large.")
+		return none, errors.New("The backup is too large.")
 	}
-	return sealBackup(backupPayload{Database: data, Key: key, Lists: lists, Installation: b.backupInstallationID()}, passphrase)
+	return backupPayload{Database: data, Key: key, Lists: lists, Installation: b.backupInstallationID()}, nil
 }
 
 type restoreDashboardAccess struct {

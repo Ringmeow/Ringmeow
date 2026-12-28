@@ -58,6 +58,8 @@ type alertSettings struct {
 	WeeklyOn       string `json:",omitempty"` // its day, such as "Monday"; "" means Monday
 	WeeklyAt       string `json:",omitempty"` // its time, "HH:MM"; "" means 08:00
 	QuietDays      bool   `json:",omitempty"` // send the lists also when there were no calls
+	BackupMail     bool   `json:",omitempty"` // e-mail encrypted backups (from 1.0.36)
+	BackupMonthly  bool   `json:",omitempty"` // every month instead of every week
 }
 
 var alertDelays = []int{5, 10, 30, 60}
@@ -149,7 +151,7 @@ func (s alertSettings) validate() (alertSettings, error) {
 	}
 	if !s.Enabled && !s.callMails() && strings.TrimSpace(s.To+s.From+s.Host+s.Username) == "" {
 		return alertSettings{Ring: s.Ring, Minutes: s.Minutes, RingSeconds: s.RingSeconds,
-			MissedSilenced: s.MissedSilenced, DailyAt: s.DailyAt, WeeklyOn: s.WeeklyOn, WeeklyAt: s.WeeklyAt, QuietDays: s.QuietDays}, nil
+			MissedSilenced: s.MissedSilenced, DailyAt: s.DailyAt, WeeklyOn: s.WeeklyOn, WeeklyAt: s.WeeklyAt, QuietDays: s.QuietDays, BackupMonthly: s.BackupMonthly}, nil
 	}
 	var err error
 	if strings.TrimSpace(s.To+s.From+s.Host) == "" {

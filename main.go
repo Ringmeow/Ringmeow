@@ -405,6 +405,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 	if err != nil {
 		return err
 	}
+	connection.backupMailer = &backupMailer{backup: connection.backup, passwords: passwords, callers: callers, ports: connection.ports, send: sendMailWithFile, busy: callSlot.busy}
 	defer callSlot.close()
 	outgoing := &outgoingCalls{passwords: passwords, accounts: accounts, shared: registry, dialogs: dialogPeers, slot: callSlot, callers: callers}
 	dialogPeers.outgoing = outgoing
@@ -717,6 +718,9 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 	if voicemail.db != nil {
 		go voicemail.run(ctx, callMails.current, sendMailWithFile)
 	}
+	backupTicker := time.NewTicker(time.Minute)
+	defer backupTicker.Stop()
+	go connection.backupMailer.run(ctx, time.Now, backupTicker.C)
 	go watchPhones(ctx, passwords, registry)
 	go sendUpdateMail(ctx, passwords, appVersion, sendAlertEmail, updateMailSettle, []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute, time.Hour})
 	for _, account := range accounts.list() {

@@ -55,7 +55,7 @@ func (s alertSettings) weeklyOn() string {
 
 // callMails reports whether any call history e-mail is switched on.
 func (s alertSettings) callMails() bool {
-	return s.Missed || s.Blocked || s.Daily || s.Weekly || s.PhoneOffline || s.Updates
+	return s.Missed || s.Blocked || s.Daily || s.Weekly || s.PhoneOffline || s.Updates || s.BackupMail
 }
 
 // missedCall reports whether a call counts as missed: an incoming call that

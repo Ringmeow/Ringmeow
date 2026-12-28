@@ -785,6 +785,26 @@
           <button name="action" value="test-update" class="logout test-button"><span aria-hidden="true">✉</span> Send a test</button>
         </div>
         </div>
+        {{if .CanMailBackup}}<div class="option-card">
+        <h3 class="option-title">Backup by e-mail</h3>
+        <p class="detail">The same encrypted backup as under <a href="#backup">Backup and restore</a>, sent by itself. Voicemail messages are not in it; your own voicemail greeting is.</p>
+        <label class="inline-choice option-choice"><input type="checkbox" name="backup-mail" value="yes" {{if .Alerts.BackupMail}}checked{{end}}> E-mail me an encrypted backup</label>
+        <div class="option-sub" data-alert-reveal="backup-mail">
+          <p class="detail">Sent early in the morning, and also the morning after you change a setting.{{if .LastBackupMail}} Last sent on {{.LastBackupMail}}.{{end}}</p>
+          <div class="fields">
+          <label>Send it
+            <select name="backup-mail-every">
+              <option value="week" {{if not .Alerts.BackupMonthly}}selected{{end}}>Every week</option>
+              <option value="month" {{if .Alerts.BackupMonthly}}selected{{end}}>Every month</option>
+            </select>
+          </label>
+          <label>Backup password<input type="password" name="backup-mail-password" minlength="16" maxlength="256" autocomplete="new-password"{{if .BackupMailSaved}} placeholder="Saved. Leave blank to keep it."{{end}}></label>
+          <label>Confirm backup password<input type="password" name="backup-mail-confirm" minlength="16" maxlength="256" autocomplete="new-password"{{if .BackupMailSaved}} placeholder="Leave blank to keep it."{{end}}></label>
+          </div>
+          <p class="detail"><strong>Keep this password somewhere safe, away from this computer.</strong> A backup cannot be opened without it, and nobody can recover it for you, Ringmeow included. It needs at least 16 characters, for example four random words. A new password works for new backups only; older ones still need the old password.</p>
+          <button name="action" value="test-backup" class="logout test-button"><span aria-hidden="true">✉</span> Send a backup now</button>
+        </div>
+        </div>{{end}}
         <div class="option-card">
         <h3 class="option-title">WhatsApp disconnected</h3>
         <p class="detail">While a linked WhatsApp account is disconnected, its calls cannot ring your phones. The Dashboard always shows a warning; choose one or both alerts as well. Each is sent once per disconnection.</p>
@@ -947,8 +967,9 @@
       <form class="option-card" action="/backup" method="post">
         <input type="hidden" name="token" value="{{.FormToken}}">
         <h3 class="option-title">Back up</h3>
-      <p class="backup-last" role="status">{{if .LastBackup}}Last backup downloaded on {{.LastBackup}}.{{else}}No backup has been downloaded from this Dashboard yet.{{end}}</p>
-      <p class="detail">An encrypted backup includes linked WhatsApp sessions, admin and SIP credentials, MFA, global and per-account caller lists, Do Not Disturb settings, shared SIP line preference and ports. Keep the backup passphrase separately.</p>
+      <p class="backup-last" role="status">{{if .LastBackup}}Last backup downloaded on {{.LastBackup}}.{{else}}No backup has been downloaded from this Dashboard yet.{{end}}{{if .LastBackupMail}} Last backup e-mailed on {{.LastBackupMail}}.{{end}}</p>
+      {{if .CanMailBackup}}<p class="detail">Ringmeow can also e-mail you a backup by itself: see <a href="#alerts">Alerts</a>.</p>{{end}}
+      <p class="detail">An encrypted backup includes linked WhatsApp sessions, admin and SIP credentials, MFA, global and per-account caller lists, Do Not Disturb settings, shared SIP line preference, ports, and your own voicemail greeting. Voicemail messages are not included. Keep the backup passphrase separately.</p>
       {{if not .BackupOverTLS}}
       <p class="detail">The downloaded file is encrypted. Over HTTP your admin password and backup passphrase travel unencrypted. Use HTTPS if anyone else can monitor the connection.</p>
       {{end}}

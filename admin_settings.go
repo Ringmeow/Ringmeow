@@ -57,6 +57,7 @@ type passwordValues struct {
 	MFA                   adminMFA
 	MFAVersion            [16]byte
 	RecentCalls           []callLogEntry `json:",omitempty"`
+	BackupMail            backupMail     `json:",omitzero"`
 	LastBackup            time.Time      `json:",omitzero"`
 	SeenVersion           string         `json:",omitempty"` // version whose "What's new" was dismissed
 }

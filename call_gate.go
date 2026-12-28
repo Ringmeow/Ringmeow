@@ -51,6 +51,9 @@ func (g *callGate) acquire() bool {
 	return true
 }
 
+// busy reports, without waiting, whether a call is ringing or in progress.
+func (g *callGate) busy() bool { return len(g.slot) > 0 }
+
 func (g *callGate) release() {
 	if g.lock != nil {
 		_ = syscall.Flock(int(g.lock.Fd()), syscall.LOCK_UN)

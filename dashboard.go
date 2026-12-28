@@ -178,6 +178,9 @@ type dashboardView struct {
 	MaxCalls              int
 	BackupDue             bool
 	LastBackup            string
+	LastBackupMail        string
+	CanMailBackup         bool
+	BackupMailSaved       bool // a backup password is saved
 	WhatsNew              string
 	UpdatePending         bool
 	Voicemail             voicemailView
@@ -411,7 +414,15 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		if !saved.LastBackup.IsZero() {
 			view.LastBackup = saved.LastBackup.In(time.Local).Format("2 January 2006")
 		}
-		view.BackupDue = connection.backup != nil && p.restart != nil && (saved.LastBackup.IsZero() || time.Since(saved.LastBackup) > backupReminderAge)
+		if !saved.BackupMail.Sent.IsZero() {
+			view.LastBackupMail = saved.BackupMail.Sent.In(time.Local).Format("2 January 2006")
+		}
+		view.CanMailBackup, view.BackupMailSaved = connection.backupMailer != nil, saved.BackupMail.ready()
+		lastBackup := saved.LastBackup
+		if saved.BackupMail.Sent.After(lastBackup) {
+			lastBackup = saved.BackupMail.Sent
+		}
+		view.BackupDue = connection.backup != nil && p.restart != nil && (lastBackup.IsZero() || time.Since(lastBackup) > backupReminderAge)
 		if saved.SeenVersion != appVersion && !passwords.setupPending() {
 			view.WhatsNew = whatsNewSince(saved.SeenVersion, appVersion)
 		}
@@ -1068,12 +1079,30 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			WeeklyOn:       r.PostForm.Get("call-weekly-on"),
 			WeeklyAt:       strings.TrimSpace(r.PostForm.Get("call-weekly-at")),
 			QuietDays:      r.PostForm.Get("call-quiet-days") == "yes",
+			BackupMail:     connection.backupMailer != nil && r.PostForm.Get("backup-mail") == "yes",
+			BackupMonthly:  r.PostForm.Get("backup-mail-every") == "month",
 		}
 		requested = useMailProvider(requested, r.PostForm.Get("alert-provider"))
-		if err := passwords.saveAlerts(r.Context(), requested, r.PostForm.Get("password")); err != nil {
+		backupPassword := r.PostForm.Get("backup-mail-password")
+		err := checkBackupMailPassword(requested.BackupMail, passwords.snapshot().BackupMail.ready(), backupPassword, r.PostForm.Get("backup-mail-confirm"))
+		if err == nil {
+			err = passwords.saveAlerts(r.Context(), requested, r.PostForm.Get("password"))
+		}
+		if err != nil {
 			// The page keeps what was typed, except the passwords.
 			render(w, r.WithContext(context.WithValue(r.Context(), typedAlertsKey{}, requested)), http.StatusBadRequest, err.Error(), false)
 			return
+		}
+		if requested.BackupMail && backupPassword != "" {
+			made, err := newBackupMailKey(backupPassword)
+			if err == nil {
+				// A new password: the next backup goes out in the morning.
+				err = passwords.update(r.Context(), func(v *passwordValues) { v.BackupMail = made })
+			}
+			if err != nil {
+				render(w, r, http.StatusInternalServerError, "The alert settings were saved, but not the backup password. Enter it again.", false)
+				return
+			}
 		}
 		saved := passwords.snapshot().Alerts
 		message := "Alert settings saved."
@@ -1084,6 +1113,18 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 				status = http.StatusBadRequest
 			}
 			render(w, r, status, "Settings saved. "+result, false)
+			return
+		} else if action == "test-backup" && connection.backupMailer != nil {
+			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(6 * time.Minute))
+			if !saved.BackupMail || !saved.mailReady() {
+				render(w, r, http.StatusBadRequest, "Settings saved. Tick E-mail me an encrypted backup and fill in the e-mail settings first.", false)
+				return
+			}
+			if err := connection.backupMailer.mail(r.Context(), time.Now()); err != nil {
+				render(w, r, http.StatusBadGateway, "Settings saved. The backup could not be e-mailed. "+err.Error(), false)
+				return
+			}
+			render(w, r, http.StatusOK, "Settings saved. A backup was e-mailed to "+saved.To+".", false)
 			return
 		} else if kind, found := strings.CutPrefix(action, "test-"); found {
 			settings := passwords.snapshot()
@@ -1678,8 +1719,11 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 				r, parseErr = parseRestoreForm(r)
 			} else {
 				limit := int64(4096)
-				if r.URL.Path == "/dnd" {
+				switch r.URL.Path {
+				case "/dnd":
 					limit = 24 << 10
+				case "/alerts":
+					limit = 8 << 10
 				}
 				r.Body = http.MaxBytesReader(w, r.Body, limit)
 				parseErr = r.ParseForm()
