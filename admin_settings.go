@@ -71,7 +71,7 @@ type adminPasswords struct {
 	routes map[string]*registrar
 	// resetRound goes up whenever resetFor changes, so that changing a
 	// setting and changing it back still ends a password reset code.
-	resetFor   [32]byte
+	resetFor   resetKey
 	resetRound uint64
 	// unlinked holds numbers whose WhatsApp link ended (or was unpaired)
 	// since their last successful pairing or connection here. A dedicated

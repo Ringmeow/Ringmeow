@@ -307,3 +307,64 @@ func TestACallNeverWaitsForABackup(t *testing.T) {
 		other.Close()
 	}
 }
+
+// The checksum that decides whether to send comes from the same copy as the
+// backup: a change to a caller list counts, what changes by itself does not,
+// and nobody can work out the settings from it without the backup key.
+func TestBackupFingerprint(t *testing.T) {
+	ctx, key := t.Context(), []byte("a key made from the backup password")
+	db, err := openSessionDB(filepath.Join(t.TempDir(), "state.db"), strings.Repeat("a1", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	passwords, err := loadAdminPasswords(ctx, db, "", "6001", "admin password for the checksum", "shared SIP password for the sum")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sqlstore.NewWithDB(db, "sqlite3", nil).Upgrade(ctx); err != nil {
+		t.Fatal(err)
+	}
+	sum := func(key []byte) string {
+		t.Helper()
+		callers, err := openCallerLists(ctx, db, t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		made, err := fingerprint(ctx, db, key, backupLists{Allow: callers.list(), Block: callers.blocked.list()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return made
+	}
+	first := sum(key)
+	if err := passwords.noteCall(ctx, callLogEntry{At: time.Now(), Caller: "Mum"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := passwords.update(ctx, func(v *passwordValues) { v.Menu.Simple = true }); err != nil {
+		t.Fatal(err)
+	}
+	if sum(key) != first {
+		t.Fatal("a call or the menu counts as a changed setting")
+	}
+	if sum([]byte("another key")) == first {
+		t.Fatal("the checksum does not depend on the key")
+	}
+	callers, err := openCallerLists(ctx, db, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := callers.blocked.change("", &caller{Phone: "+447700900999"}); err != nil {
+		t.Fatal(err)
+	}
+	second := sum(key)
+	if second == first {
+		t.Fatal("a newly blocked caller does not count")
+	}
+	if err := passwords.update(ctx, func(v *passwordValues) { v.OutgoingCalls = !v.OutgoingCalls }); err != nil {
+		t.Fatal(err)
+	}
+	if sum(key) == second {
+		t.Fatal("a changed setting does not count")
+	}
+}

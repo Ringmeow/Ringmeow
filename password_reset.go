@@ -3,10 +3,8 @@ package main
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/subtle"
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
 	"net/netip"
@@ -170,13 +168,20 @@ func (r *passwordReset) use(entered, replacement, confirmation string) error {
 	return nil
 }
 
-// resetCredential changes with the sign-in details and with where codes go.
+// resetKey changes with the sign-in details and with where codes go. It is
+// only compared, in memory, and never saved or shown.
+type resetKey struct {
+	admin [32]byte // the Argon2 hash
+	mfa   [16]byte
+	mail  bool
+	to    string
+}
+
 // A code made before such a change never works again, even if the change is
 // undone: turning off reset by e-mail, or moving to another mailbox, also
 // ends a code already sent.
-func (v passwordValues) resetCredential() [32]byte {
-	signIn := v.sessionCredential()
-	return sha256.Sum256(fmt.Appendf(signIn[:], "%t %s", v.canMailReset(), v.Alerts.To))
+func (v passwordValues) resetCredential() resetKey {
+	return resetKey{admin: v.Admin, mfa: v.MFAVersion, mail: v.canMailReset(), to: v.Alerts.To}
 }
 
 func (p *adminPasswords) currentResetRound() uint64 {
