@@ -88,27 +88,42 @@ func (m *mailbox) ask(names ...string) (rune, bool) {
 	return key, ok
 }
 
-// change is the menu behind key 4, the last thing in a call.
-func (m *mailbox) change(ctx context.Context, accounts []string) {
-	account, ok := m.which(accounts)
-	for ok {
-		var key rune
-		key, ok = m.ask("settings")
-		switch {
-		case !ok:
-			return
-		case key == '1':
-			ok = m.changeGreeting(ctx, account)
-		case key == '2':
-			ok = m.changePIN(ctx, account)
-		case key == 0 || key == '*':
-			m.words("goodbye")
-			return
+// change is the menu behind key 4. * goes back a step everywhere in it
+// without changing anything. It reports false when the call is over, and true
+// when the caller went back to the messages.
+func (m *mailbox) change(ctx context.Context, accounts []string) bool {
+	for {
+		account, ok := m.which(accounts)
+		if !ok || account == "" {
+			return ok
+		}
+		for back := false; !back; {
+			key, ok := m.ask("settings", "back")
+			switch {
+			case !ok:
+				return false
+			case key == '1':
+				ok = m.changeGreeting(ctx, account)
+			case key == '2':
+				ok = m.changePIN(ctx, account)
+			case key == '*':
+				back = true
+			case key == 0:
+				m.words("goodbye")
+				return false
+			}
+			if !ok {
+				return false
+			}
+		}
+		if len(accounts) == 1 {
+			return true
 		}
 	}
 }
 
-// which asks for the account, if the messages of several were open.
+// which asks for the account, if the messages of several were open; "" goes
+// back.
 func (m *mailbox) which(accounts []string) (string, bool) {
 	if len(accounts) == 1 {
 		return accounts[0], true
@@ -119,15 +134,16 @@ func (m *mailbox) which(accounts []string) (string, bool) {
 		names = append(append(names, lineEnding(account)...), "press"+strconv.Itoa(i+1), ",")
 	}
 	for {
-		key, ok := m.ask(names...)
-		if n := int(key - '1'); ok && n >= 0 && n < len(accounts) {
-			return accounts[n], true
-		}
-		if ok && (key == 0 || key == '*') {
-			m.words("goodbye")
+		key, ok := m.ask(append(names, "back")...)
+		switch n := int(key - '1'); {
+		case !ok:
 			return "", false
-		}
-		if !ok {
+		case n >= 0 && n < len(accounts):
+			return accounts[n], true
+		case key == '*':
+			return "", true
+		case key == 0:
+			m.words("goodbye")
 			return "", false
 		}
 	}
@@ -163,40 +179,47 @@ func (m *mailbox) keep(ctx context.Context, done string, save func(context.Conte
 const shortestGreeting = voicemailRate // samples: a second
 
 func (m *mailbox) changeGreeting(ctx context.Context, account string) bool {
-	key, ok := m.ask("greeting")
-	switch key {
-	case '1':
-		_, ok = m.phone.say(greetingUlaw(m.box.greeting(account)))
-	case '2':
-		for again := true; ok && again; {
-			again, ok = m.recordGreeting(ctx, account)
+	for {
+		key, ok := m.ask("greeting", "back")
+		back := false // to this menu
+		switch key {
+		case '1':
+			_, ok = m.phone.say(greetingUlaw(m.box.greeting(account)))
+			back = true
+		case '2':
+			for again := true; ok && again; {
+				again, back, ok = m.recordGreeting(ctx, account)
+			}
+		case '3':
+			ok = m.keep(ctx, "greetgone", func(ctx context.Context) error { return m.settings.setGreeting(ctx, account, m.pins[account], nil) })
 		}
-	case '3':
-		ok = m.keep(ctx, "greetgone", func(ctx context.Context) error { return m.settings.setGreeting(ctx, account, m.pins[account], nil) })
+		if !ok || !back {
+			return ok
+		}
 	}
-	return ok
 }
 
 // recordGreeting records one, plays it back and keeps it when told to.
-func (m *mailbox) recordGreeting(ctx context.Context, account string) (again, ok bool) {
-	if _, ok = m.words("record"); !ok {
-		return false, false
+// again: record another. back: nothing was kept, and * was pressed.
+func (m *mailbox) recordGreeting(ctx context.Context, account string) (again, back, ok bool) {
+	if key, ok := m.words("record"); !ok || key == '*' {
+		return false, true, ok
 	}
 	if _, ok = m.phone.say(greetingUlaw(voicemailBeep())); !ok {
-		return false, false
+		return false, false, false
 	}
 	pcm, key, ok := m.phone.record(maxGreeting)
 	if !ok || key == '*' {
-		return false, ok
+		return false, true, ok
 	}
 	if pcm = spokenPart(pcm); len(pcm) < shortestGreeting*2 {
 		_, ok = m.words("nothing", ",")
-		return false, ok
+		return false, true, ok
 	}
 	key, ok = m.phone.say(toUlaw(pcm))
 	for range 2 {
 		if ok && key == 0 {
-			key, ok = m.ask(",", "useit")
+			key, ok = m.ask(",", "useit", "back")
 		}
 	}
 	if ok && key == '1' {
@@ -204,28 +227,30 @@ func (m *mailbox) recordGreeting(ctx context.Context, account string) (again, ok
 			return m.settings.setGreeting(ctx, account, m.pins[account], greetingWAV(pcm))
 		})
 	}
-	return key == '2', ok
+	return key == '2', key != '1', ok
 }
 
 // changePIN asks for a new one twice; # alone means none. Whoever has come
 // this far knew the old one.
 func (m *mailbox) changePIN(ctx context.Context, account string) bool {
-	typed, ok := m.askPIN("newpin")
-	switch {
-	case !ok:
-		return false
-	case typed == "":
-		return m.keep(ctx, "pinremoved", func(ctx context.Context) error { return m.setPIN(ctx, account, nil) })
-	case !pinDigits.MatchString(typed):
-		_, ok = m.words("pinlength", ",")
-		return ok
-	}
-	again, ok := m.askPIN("pinagain")
-	if !ok {
-		return false
+	typed, again := "", "*"
+	for ok := true; again == "*"; { // * at the second question asks the first again
+		typed, ok = m.askPIN("newpin", "back")
+		switch {
+		case !ok || typed == "*":
+			return ok
+		case typed == "":
+			return m.keep(ctx, "pinremoved", func(ctx context.Context) error { return m.setPIN(ctx, account, nil) })
+		case !pinDigits.MatchString(typed):
+			_, ok = m.words("pinlength", ",")
+			return ok
+		}
+		if again, ok = m.askPIN("pinagain"); !ok {
+			return false
+		}
 	}
 	if again != typed {
-		_, ok = m.words("pindiffer", ",")
+		_, ok := m.words("pindiffer", ",")
 		return ok
 	}
 	return m.keep(ctx, "pinsaved", func(ctx context.Context) error {

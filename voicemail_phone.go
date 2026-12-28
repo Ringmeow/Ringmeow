@@ -213,9 +213,11 @@ func (m *mailbox) open() (accounts []string, ok bool) {
 	return nil, false
 }
 
-func (m *mailbox) askPIN(question string) (string, bool) {
+// askPIN returns "*" if that is pressed to go back: only a new PIN has
+// something to go back to.
+func (m *mailbox) askPIN(question ...string) (string, bool) {
 	var pin strings.Builder
-	key, ok := m.words(question)
+	key, ok := m.words(question...)
 	if ok && key == 0 {
 		key, ok = m.phone.wait(2 * keyWait)
 	}
@@ -228,6 +230,8 @@ func (m *mailbox) askPIN(question string) (string, bool) {
 		}
 		if key >= '0' && key <= '9' {
 			pin.WriteRune(key)
+		} else if key == '*' && question[0] != "pin" {
+			return "*", true
 		} else if key == 0 { // nothing typed at all
 			m.words("goodbye")
 			return "", false
@@ -291,8 +295,10 @@ func (m *mailbox) run(ctx context.Context) {
 			}
 			saved, lead = nil, []string{"nomore", ","}
 		case key == '4' && len(accounts) != 0:
-			m.change(ctx, accounts)
-			return
+			if !m.change(ctx, accounts) {
+				return
+			}
+			lead = nil // back at this menu
 		default:
 			m.words("goodbye")
 			return

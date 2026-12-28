@@ -527,10 +527,38 @@ func (v *voicemailBox) store(ctx context.Context, m voicemailMessage, pcm []byte
 }
 
 // list returns the messages, newest first.
+// private reports whether an account has a PIN. Someone signed in with the
+// household password then does not get its messages, greeting or settings in
+// the Dashboard: they are for whoever knows the PIN, and for the admin.
+func (v *voicemailBox) private(account string) bool {
+	return len(v.settings.Load().PINs[account].Hash) != 0
+}
+
+// listFor is list without what is private, for the household.
+func (v *voicemailBox) listFor(ctx context.Context, household bool) ([]voicemailMessage, error) {
+	messages, err := v.list(ctx)
+	if household {
+		messages = slices.DeleteFunc(messages, func(m voicemailMessage) bool { return v.private(m.Account) })
+	}
+	return messages, err
+}
+
 // unheard is the number of new messages and the newest message's ID.
-func (v *voicemailBox) unheard(ctx context.Context) (count int, latest string, err error) {
+func (v *voicemailBox) unheard(ctx context.Context, household bool) (count int, latest string, err error) {
 	if v == nil || v.db == nil {
 		return 0, "", nil
+	}
+	if household {
+		messages, err := v.listFor(ctx, true)
+		for _, m := range messages {
+			if !m.Heard {
+				count++
+			}
+		}
+		if len(messages) != 0 {
+			latest = messages[0].ID
+		}
+		return count, latest, err
 	}
 	err = v.db.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM voicemail WHERE heard=0), coalesce((SELECT id FROM voicemail ORDER BY at DESC, rowid DESC LIMIT 1), '')`).Scan(&count, &latest)
 	return count, latest, err

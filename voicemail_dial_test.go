@@ -219,7 +219,7 @@ func TestDiallingTheVoicemailNumber(t *testing.T) {
 			t.Errorf("a second listener: %d %v", code, err)
 		}
 		fresh := func(want int) func() bool {
-			return func() bool { n, _, err := box.unheard(ctx); return err == nil && n == want }
+			return func() bool { n, _, err := box.unheard(ctx, false); return err == nil && n == want }
 		}
 		waitFor("the first message to play", fresh(1))
 		for range 2 { // to delete, and to confirm it
@@ -249,7 +249,7 @@ func TestDiallingTheVoicemailNumber(t *testing.T) {
 		t.Fatal(err)
 	}
 	listen(func(_ *diago.DialogMedia, d *diago.DialogClientSession) {
-		waitFor("the message to play", func() bool { n, _, err := box.unheard(ctx); return err == nil && n == 0 })
+		waitFor("the message to play", func() bool { n, _, err := box.unheard(ctx, false); return err == nil && n == 0 })
 		var first *sip.Request
 		if code := pressINFO(d, "3", func(req *sip.Request) { first = req }); code != 200 {
 			t.Fatal("a key as SIP INFO:", code)
@@ -314,7 +314,7 @@ func TestDiallingTheVoicemailNumber(t *testing.T) {
 		for _, key := range []byte{2, 5, 8, 0, 11} {
 			press(key)
 		}
-		waitFor("the PIN to open the messages", func() bool { n, _, err := box.unheard(ctx); return err == nil && n == 0 })
+		waitFor("the PIN to open the messages", func() bool { n, _, err := box.unheard(ctx, false); return err == nil && n == 0 })
 		press(10)
 	})
 
@@ -356,7 +356,9 @@ func TestDiallingTheVoicemailNumber(t *testing.T) {
 		press('#')
 		press('1')
 		waitFor("the greeting to be saved", func() bool { return len(box.greeting(account)) != len(box.readyMade) })
-		press('*')
+		for range 3 { // back, back and goodbye
+			press('*')
+		}
 	})
 	own := box.greeting(account)
 	own = own[:max(0, len(own)-len(withBeep(nil)))]

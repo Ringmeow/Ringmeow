@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"maps"
 	"math"
 	"net/http"
 	"os"
@@ -40,6 +42,7 @@ type voicemailView struct {
 	Failed       bool          // the messages could not be read
 	Max          int
 	OwnGreetings bool   // some account has its own
+	Private      bool   // some account has a PIN, and is not shown to the household
 	SomeOff      bool   // voicemail does not answer for some account
 	Latest       string // the newest message, so the page can tell when another comes in
 	// What a new installation uses, marked in the lists.
@@ -72,14 +75,20 @@ func shortHash(identity string) string {
 // maxGreetingUpload fits the longest greeting and the form around it.
 const maxGreetingUpload = 60*32000 + 64<<10
 
-func (v *voicemailBox) view(ctx context.Context, settings passwordValues, accounts []voicemailAccount, zone *time.Location) voicemailView {
+func (v *voicemailBox) view(ctx context.Context, settings passwordValues, accounts []voicemailAccount, household bool, zone *time.Location) voicemailView {
 	view := voicemailView{Settings: settings.Voicemail, Afters: voicemailAfters, Keeps: voicemailKeeps, MailReady: settings.Alerts.mailReady(), Max: maxVoicemails,
 		UsualAfter: voicemailSettings{}.AfterSeconds(), UsualKeep: voicemailSettings{}.KeepDays()}
 	if v == nil || v.db == nil {
 		return view
 	}
 	view.Available = true
-	own := *v.greetings.Load()
+	own := maps.Clone(*v.greetings.Load())
+	if household {
+		linked := len(accounts)
+		accounts = slices.DeleteFunc(slices.Clone(accounts), func(a voicemailAccount) bool { return v.private(a.identity) })
+		view.Private = len(accounts) != linked
+		maps.DeleteFunc(own, func(account string, _ []float32) bool { return v.private(account) })
+	}
 	all := greetingRow{ID: "all", Name: "All accounts", Own: own[""] != nil, Seconds: greetingSeconds(v.greeting("")), Version: greetingVersion(v.greeting(""))}
 	var rows []greetingRow
 	for _, account := range accounts {
@@ -90,7 +99,7 @@ func (v *voicemailBox) view(ctx context.Context, settings passwordValues, accoun
 	view.SomeOff = slices.ContainsFunc(rows, func(row greetingRow) bool { return !row.On })
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	messages, err := v.list(ctx)
+	messages, err := v.listFor(ctx, household)
 	view.Failed = err != nil
 	if len(messages) != 0 {
 		view.Latest = messages[0].ID
@@ -121,16 +130,24 @@ func voicemailRoutes(mux *http.ServeMux, box *voicemailBox, passwords *adminPass
 		}
 	}
 	// find is the account a form names: "" for all accounts.
-	find := func(id string) (account voicemailAccount, ok bool) {
+	find := func(r *http.Request, id string) (account voicemailAccount, ok bool) {
 		if id == "" || id == "all" {
 			return voicemailAccount{}, true
 		}
 		for _, account := range accounts() {
-			if account.ID == id {
+			if account.ID == id && !(forHousehold(r) && box.private(account.identity)) {
 				return account, true
 			}
 		}
 		return voicemailAccount{}, false
+	}
+	// allowed reports whether a message may be played or deleted.
+	allowed := func(r *http.Request, id string) bool {
+		if !forHousehold(r) {
+			return true
+		}
+		messages, err := box.listFor(r.Context(), true)
+		return err == nil && slices.ContainsFunc(messages, func(m voicemailMessage) bool { return m.ID == id })
 	}
 	mux.HandleFunc("POST /voicemail", ready(func(w http.ResponseWriter, r *http.Request) {
 		if r.PostForm.Get("usual") == "yes" { // only the two times go back
@@ -150,7 +167,7 @@ func voicemailRoutes(mux *http.ServeMux, box *voicemailBox, passwords *adminPass
 		to, asked, off := make(map[string]string), make(map[string]bool), make(map[string]bool)
 		pins, noPIN := make(map[string]phonePIN), make(map[string]bool)
 		for _, account := range accounts() {
-			if slices.Contains(r.PostForm["voicemail-account"], account.ID) {
+			if _, open := find(r, account.ID); open && slices.Contains(r.PostForm["voicemail-account"], account.ID) {
 				to[account.identity], asked[account.identity] = r.PostForm.Get("voicemail-to-"+account.ID), true
 				if r.PostForm.Get("voicemail-for-"+account.ID) != "yes" {
 					off[account.identity] = true
@@ -176,6 +193,15 @@ func voicemailRoutes(mux *http.ServeMux, box *voicemailBox, passwords *adminPass
 			return
 		}
 		if _, err := box.changeSettings(r.Context(), passwords, func(p *passwordValues) error {
+			for account := range p.Voicemail.PINs {
+				if forHousehold(r) { // private, also since the form was sent
+					delete(asked, account)
+					delete(pins, account)
+					delete(noPIN, account)
+					delete(wanted.MailTo, account)
+					delete(wanted.Off, account)
+				}
+			}
 			// What is not on the form stays as it was: an unlinked account
 			// can have messages waiting, which must not go to another mailbox.
 			for account, address := range p.Voicemail.MailTo {
@@ -225,6 +251,10 @@ func voicemailRoutes(mux *http.ServeMux, box *voicemailBox, passwords *adminPass
 	}))
 	mux.HandleFunc("POST /voicemail/message", ready(func(w http.ResponseWriter, r *http.Request) {
 		id := r.PostForm.Get("id")
+		if id != "all" && !allowed(r, id) {
+			http.NotFound(w, r)
+			return
+		}
 		switch r.PostForm.Get("action") {
 		case "heard":
 			if err := box.markHeard(r.Context(), id); err != nil {
@@ -233,7 +263,11 @@ func voicemailRoutes(mux *http.ServeMux, box *voicemailBox, passwords *adminPass
 			}
 			w.WriteHeader(http.StatusNoContent)
 		case "delete":
-			if err := box.remove(r.Context(), id); err != nil {
+			remove := func(ctx context.Context) error { return box.remove(ctx, id) }
+			if id == "all" && forHousehold(r) {
+				remove = box.removeShared
+			}
+			if err := remove(r.Context()); err != nil {
 				render(w, r, http.StatusInternalServerError, "Could not delete the message. Try again.", false)
 				return
 			}
@@ -249,7 +283,7 @@ func voicemailRoutes(mux *http.ServeMux, box *voicemailBox, passwords *adminPass
 	mux.HandleFunc("POST /voicemail/greeting", ready(func(w http.ResponseWriter, r *http.Request) {
 		var wav []byte
 		var samples []float32
-		account, ok := find(r.PostForm.Get("account"))
+		account, ok := find(r, r.PostForm.Get("account"))
 		if !ok {
 			render(w, r, http.StatusBadRequest, "That account is no longer linked. Reload the page.", false)
 			return
@@ -260,6 +294,9 @@ func voicemailRoutes(mux *http.ServeMux, box *voicemailBox, passwords *adminPass
 		}
 		if r.PostForm.Get("action") == "reset-all" {
 			if err := box.change(r.Context(), func(ctx context.Context) error {
+				if forHousehold(r) {
+					return box.clearShared(ctx, passwords.db)
+				}
 				err := clearGreetings(ctx, passwords.db)
 				if err == nil {
 					box.noGreetings()
@@ -292,6 +329,9 @@ func voicemailRoutes(mux *http.ServeMux, box *voicemailBox, passwords *adminPass
 			}
 		}
 		if err := box.change(r.Context(), func(ctx context.Context) error {
+			if forHousehold(r) && box.private(account.identity) {
+				return errPINChanged // since the form was sent
+			}
 			err := saveGreeting(ctx, passwords.db, account.identity, wav)
 			if err == nil {
 				box.useGreeting(account.identity, samples)
@@ -304,6 +344,10 @@ func voicemailRoutes(mux *http.ServeMux, box *voicemailBox, passwords *adminPass
 		render(w, r, http.StatusOK, message, false)
 	}))
 	mux.HandleFunc("GET /voicemail/audio", ready(func(w http.ResponseWriter, r *http.Request) {
+		if !allowed(r, r.URL.Query().Get("id")) {
+			http.NotFound(w, r)
+			return
+		}
 		wav, at, err := box.audio(r.Context(), r.URL.Query().Get("id"))
 		if err != nil {
 			http.NotFound(w, r)
@@ -312,7 +356,7 @@ func voicemailRoutes(mux *http.ServeMux, box *voicemailBox, passwords *adminPass
 		serveSound(w, r, at, wav)
 	}))
 	mux.HandleFunc("GET /voicemail/greeting", ready(func(w http.ResponseWriter, r *http.Request) {
-		account, ok := find(r.URL.Query().Get("account"))
+		account, ok := find(r, r.URL.Query().Get("account"))
 		if !ok {
 			http.NotFound(w, r)
 			return
@@ -337,6 +381,29 @@ func greetingVersion(samples []float32) string {
 		_, _ = sum.Write(raw[:])
 	}
 	return strconv.FormatUint(sum.Sum64(), 36)
+}
+
+// removeShared deletes every message the household may see.
+func (v *voicemailBox) removeShared(ctx context.Context) error {
+	messages, err := v.listFor(ctx, true)
+	for _, m := range messages {
+		err = errors.Join(err, v.remove(ctx, m.ID))
+	}
+	return err
+}
+
+// clearShared deletes every greeting the household may change.
+func (v *voicemailBox) clearShared(ctx context.Context, db *sql.DB) error {
+	for account := range *v.greetings.Load() {
+		if v.private(account) {
+			continue
+		}
+		if err := saveGreeting(ctx, db, account, nil); err != nil {
+			return err
+		}
+		v.useGreeting(account, nil)
+	}
+	return nil
 }
 
 // startVoicemail opens the messages and loads the settings and greeting. If

@@ -88,7 +88,7 @@ func (k *keptSettings) setPIN(_ context.Context, account string, _ phonePIN, pin
 func TestEverySpokenWordExists(t *testing.T) {
 	words := phoneWords()
 	need := []string{"youhave", "new1", "new", "saved1", "saved", "nonew", "none", "listen", "from", "withheld", "line", "menu", "sure", "kept", "deleted", "nomore", "goodbye", "pin", "wrong", "locked", "sorry", "today", "yesterday", "oclock", "am", "pm",
-		"options", "settings", "greeting", "record", "useit", "greetsaved", "greetgone", "nothing", "newpin", "pinagain", "pindiffer", "pinlength", "pinsaved", "pinremoved"}
+		"options", "settings", "back", "greeting", "record", "useit", "greetsaved", "greetgone", "nothing", "newpin", "pinagain", "pindiffer", "pinlength", "pinsaved", "pinremoved"}
 	for n := range 101 {
 		need = append(need, fmt.Sprint("n", n))
 	}
@@ -271,7 +271,8 @@ func TestChangingTheMailboxOnAPhone(t *testing.T) {
 		return strings.Join(told, " ")
 	}
 	one, both := []string{home}, []string{home, shop}
-	const top = "none options settings "
+	const set, greet = "settings back ", "greeting back "
+	const top, which = "none options " + set, "line n1 n2 n3 press1 line n4 n5 n6 press2 back "
 	for _, c := range []struct {
 		what     string
 		accounts []string
@@ -283,26 +284,37 @@ func TestChangingTheMailboxOnAPhone(t *testing.T) {
 		pin      string // the new PIN, "removed" or ""
 	}{
 		{"nothing pressed", one, nil, nil, ".", "none options goodbye", "", ""},
-		{"nothing changed", one, nil, nil, "4*", top + "goodbye", "", ""},
-		{"a wrong key asks again", one, nil, nil, "47*", top + "settings goodbye", "", ""},
-		{"hear the greeting", one, nil, nil, "411*", top + "greeting SOUND settings goodbye", "", ""},
-		{"record", one, said, nil, "412#1*", top + "greeting record SOUND REC SOUND useit greetsaved settings goodbye", "saved", ""},
-		{"record twice", one, said, nil, "412#2#1*", top + "greeting record SOUND REC SOUND useit record SOUND REC SOUND useit greetsaved settings goodbye", "saved", ""},
-		{"not kept", one, said, nil, "412#..*", top + "greeting record SOUND REC SOUND useit useit settings goodbye", "", ""},
-		{"stopped with *", one, said, nil, "412**", top + "greeting record SOUND REC settings goodbye", "", ""},
-		{"no voice", one, quiet, nil, "412#*", top + "greeting record SOUND REC nothing settings goodbye", "", ""},
-		{"not saved", one, said, errors.New("disk full"), "412#1*", top + "greeting record SOUND REC SOUND useit sorry settings goodbye", "", ""},
-		{"remove", one, nil, nil, "413*", top + "greeting greetgone settings goodbye", "removed", ""},
-		{"new PIN", one, nil, nil, "422580#2580#*", top + "newpin pinagain pinsaved settings goodbye", "", "2580"},
-		{"longest PIN", one, nil, nil, "42123456789012#123456789012#*", top + "newpin pinagain pinsaved settings goodbye", "", "123456789012"},
-		{"too long", one, nil, nil, "421234567890123*", top + "newpin pinlength settings goodbye", "", ""},
-		{"too short", one, nil, nil, "42258#*", top + "newpin pinlength settings goodbye", "", ""},
-		{"typed differently", one, nil, nil, "422580#2581#*", top + "newpin pinagain pindiffer settings goodbye", "", ""},
-		{"no PIN", one, nil, nil, "42#*", top + "newpin pinremoved settings goodbye", "", "removed"},
-		{"PIN not saved", one, nil, errors.New("disk full"), "422580#2580#*", top + "newpin pinagain sorry settings goodbye", "", ""},
-		{"nothing typed", one, nil, nil, "42.", top + "newpin goodbye", "", ""},
-		{"shared line, the second", both, nil, nil, "42" + "13*", "none options line n1 n2 n3 press1 line n4 n5 n6 press2 settings greeting greetgone settings goodbye", "removed", ""},
-		{"shared line, none chosen", both, nil, nil, "4.", "none options line n1 n2 n3 press1 line n4 n5 n6 press2 goodbye", "", ""},
+		{"nothing changed", one, nil, nil, "4.", top + "goodbye", "", ""},
+		{"a wrong key asks again", one, nil, nil, "47.", top + set + "goodbye", "", ""},
+		{"hear the greeting", one, nil, nil, "411..", top + greet + "SOUND " + greet + set + "goodbye", "", ""},
+		{"record", one, said, nil, "412#1.", top + greet + "record SOUND REC SOUND useit back greetsaved " + set + "goodbye", "saved", ""},
+		{"record twice", one, said, nil, "412#2#1.", top + greet + "record SOUND REC SOUND useit back record SOUND REC SOUND useit back greetsaved " + set + "goodbye", "saved", ""},
+		{"no answer", one, said, nil, "412#....", top + greet + "record SOUND REC SOUND useit back useit back " + greet + set + "goodbye", "", ""},
+		{"no voice", one, quiet, nil, "412#..", top + greet + "record SOUND REC nothing " + greet + set + "goodbye", "", ""},
+		{"not saved", one, said, errors.New("disk full"), "412#1.", top + greet + "record SOUND REC SOUND useit back sorry " + set + "goodbye", "", ""},
+		{"remove", one, nil, nil, "413.", top + greet + "greetgone " + set + "goodbye", "removed", ""},
+		{"new PIN", one, nil, nil, "422580#2580#.", top + "newpin back pinagain pinsaved " + set + "goodbye", "", "2580"},
+		{"longest PIN", one, nil, nil, "42123456789012#123456789012#.", top + "newpin back pinagain pinsaved " + set + "goodbye", "", "123456789012"},
+		{"too long", one, nil, nil, "421234567890123.", top + "newpin back pinlength " + set + "goodbye", "", ""},
+		{"too short", one, nil, nil, "42258#.", top + "newpin back pinlength " + set + "goodbye", "", ""},
+		{"typed differently", one, nil, nil, "422580#2581#.", top + "newpin back pinagain pindiffer " + set + "goodbye", "", ""},
+		{"no PIN", one, nil, nil, "42#.", top + "newpin back pinremoved " + set + "goodbye", "", "removed"},
+		{"PIN not saved", one, nil, errors.New("disk full"), "422580#2580#.", top + "newpin back pinagain sorry " + set + "goodbye", "", ""},
+		{"nothing typed", one, nil, nil, "42.", top + "newpin back goodbye", "", ""},
+		// John, 2026-12-28: a way to go back a step without changing anything.
+		{"back to the messages", one, nil, nil, "4*.", top + "options goodbye", "", ""},
+		{"and in again", one, nil, nil, "4*4**", top + "options " + set + "options goodbye", "", ""},
+		{"back from a new PIN", one, nil, nil, "42*.", top + "newpin back " + set + "goodbye", "", ""},
+		{"with some digits typed", one, nil, nil, "4225*.", top + "newpin back " + set + "goodbye", "", ""},
+		{"back from typing it again", one, nil, nil, "422580#25*1111#1111#.", top + "newpin back pinagain newpin back pinagain pinsaved " + set + "goodbye", "", "1111"},
+		{"back twice", one, nil, nil, "422580#**.", top + "newpin back pinagain newpin back " + set + "goodbye", "", ""},
+		{"back from the greeting", one, nil, nil, "41*.", top + greet + set + "goodbye", "", ""},
+		{"back while recording", one, said, nil, "412**.", top + greet + "record SOUND REC " + greet + set + "goodbye", "", ""},
+		{"back after recording", one, said, nil, "412#**.", top + greet + "record SOUND REC SOUND useit back " + greet + set + "goodbye", "", ""},
+		{"shared line, the second", both, nil, nil, "4213.", "none options " + which + set + greet + "greetgone " + set + "goodbye", "removed", ""},
+		{"shared line, back to choose", both, nil, nil, "41*213.", "none options " + which + set + which + set + greet + "greetgone " + set + "goodbye", "removed", ""},
+		{"shared line, back to the messages", both, nil, nil, "41***", "none options " + which + set + which + "options goodbye", "", ""},
+		{"shared line, none chosen", both, nil, nil, "4.", "none options " + which + "goodbye", "", ""},
 		{"no account on this line", nil, nil, nil, "4", "none goodbye", "", ""},
 	} {
 		kept := &keptSettings{fail: c.fail}

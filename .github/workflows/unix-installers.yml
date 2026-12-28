@@ -1085,7 +1085,7 @@ jobs:
           - **Dark mode:** the Dashboard follows your phone or computer. Choose Light or Dark at the bottom of the menu.
           - **Simple view:** turn off **Advanced** at the bottom of the menu to see only the pages you use, and choose which ones. Problems still show on the main page. Your menu stays as it is until you change it.
           - **Forgotten password:** a link on the sign-in page gives you a one-time code to choose a new admin password. Read the code on the server, or tick a box under **Passwords** to get it by e-mail as well. Two-step verification stays on.
-          - **Household password:** let others in your home use the Dashboard without your admin password. They see the main page and only the pages you ticked under **Choose pages**; Ringmeow refuses the rest. Set it under **Passwords**.
+          - **Household password:** let others in your home use the Dashboard without your admin password. They see the main page and only the pages you ticked under **Choose pages**; Ringmeow refuses the rest. Voicemail of an account with a PIN stays private. Set it under **Passwords**.
           - **Factory reset:** on Debian, the last card under **Backup and restore** deletes everything in Ringmeow and goes back to the welcome screen. It asks for your admin password and the word RESET.
           - **Log out** now signs you out on every device, not only the one you are using.
           - **Tidier settings:** every settings page now has the same boxes as Alerts.

@@ -205,6 +205,7 @@
           </li>{{end}}</ul>
         <form action="/voicemail/message" method="post" id="clear-voicemail"><input type="hidden" name="token" value="{{$.FormToken}}"><input type="hidden" name="id" value="all"><button name="action" value="delete" class="logout">Delete all messages</button></form>
         {{else if not .Failed}}<p class="detail">No messages yet.</p>{{end}}
+        {{if .Private}}<p class="detail">Messages of an account with a PIN are not shown here. {{with .Settings.DialNumber}}Dial {{.}} on a home phone and type the PIN, or ask{{else}}Ask{{end}} whoever has the admin password.</p>{{end}}
         <p class="detail">The last {{.Max}} messages are stored encrypted on this computer. They are not in backups.</p>
       </div>
       <form action="/voicemail" method="post" class="option-card">
@@ -229,7 +230,7 @@
           <label>Number to dial<input name="voicemail-dial" value="{{or .Settings.Dial "1571"}}" inputmode="tel" maxlength="7" pattern="\*?[0-9]{2,6}" autocomplete="off"><small>1571 is usual. Choose another, such as *97, if your phone system keeps it for itself.</small></label>
         </div>
         {{if gt (len .Greetings) 1}}<h3 class="option-title voicemail-accounts-title">WhatsApp accounts</h3>
-        <p class="detail">Untick an account that should not take messages. With e-mail on, its messages can go to someone else; leave the address blank for the one under Alerts. With a PIN, its messages can be heard on a home phone only by whoever knows it; on a shared line, the PIN also chooses whose messages you hear.</p>
+        <p class="detail">Untick an account that should not take messages. With e-mail on, its messages can go to someone else; leave the address blank for the one under Alerts. With a PIN, its messages can be heard on a home phone only by whoever knows it, and the household password does not show them; on a shared line, the PIN also chooses whose messages you hear.</p>
         <ul class="voicemail-accounts">{{range .Greetings}}{{if ne .ID "all"}}
           <li><input type="hidden" name="voicemail-account" value="{{.ID}}"><label class="inline-choice option-choice"><input type="checkbox" name="voicemail-for-{{.ID}}" value="yes" {{if .On}}checked{{end}}> {{.Name}}</label>
           <input type="email" name="voicemail-to-{{.ID}}" value="{{.MailTo}}" maxlength="254" placeholder="The address under Alerts" autocomplete="off" aria-label="E-mail address for messages to {{.Name}}" data-alert-reveal="voicemail-mail">
@@ -764,7 +765,7 @@
         <input type="hidden" name="token" value="{{$.FormToken}}">
         <div class="option-card">
         <h3 class="option-title">Household password{{if .HouseholdSet}} <span class="detail">· on</span>{{end}}</h3>
-        <p class="detail">For others in your home. Whoever signs in with it sees the main page and the pages ticked under <a href="#menu">Choose pages</a>; everything else needs your admin password. It needs no code, so keep it to yourselves. Changing it, or turning it off, signs them out.</p>
+        <p class="detail">For others in your home. Whoever signs in with it sees the main page and the pages ticked under <a href="#menu">Choose pages</a>; everything else needs your admin password. Voicemail of an account with a PIN stays private. It needs no code, so keep it to yourselves. Changing it, or turning it off, signs them out.</p>
         <div class="fields">
           <label>{{if .HouseholdSet}}New household password{{else}}Household password{{end}}<input type="password" name="household" autocomplete="new-password" minlength="12" maxlength="128" required><small>At least 12 characters, such as three or four words.</small></label>
           <label>Confirm household password<input type="password" name="confirm-household" autocomplete="new-password" minlength="12" maxlength="128" required></label>

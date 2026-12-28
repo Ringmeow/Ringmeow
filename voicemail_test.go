@@ -702,6 +702,119 @@ func TestVoicemailAddressSurvivesUnlinking(t *testing.T) {
 	}
 }
 
+// John, 2026-12-28: "anyone who uses that password can also see each others
+// voicemails too". Not those of an account with a PIN.
+func TestVoicemailOfAnAccountWithAPINIsPrivate(t *testing.T) {
+	ctx := t.Context()
+	linked := func() []voicemailAccount {
+		return []voicemailAccount{{ID: "p1", Name: "Home", identity: "441"}, {ID: "p2", Name: "Shop", identity: "442"}}
+	}
+	passwords, _ := testPasswords(t)
+	box := voicemailTestBox(t)
+	pin, err := newPhonePIN("2580")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := box.changeSettings(ctx, passwords, func(p *passwordValues) error {
+		p.Voicemail = voicemailSettings{On: true, PINs: map[string]phonePIN{"442": pin}, MailTo: map[string]string{"442": "shop@example.com"}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for i, id := range []string{"a", "b", "c"} { // the newest is private
+		account := map[string]string{"a": "441", "b": "441", "c": "442"}[id]
+		if err := box.store(ctx, voicemailMessage{ID: id, Account: account, At: time.Unix(int64(1000+i), 0), Caller: "Caller " + id}, make([]byte, 1600), false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	own := voicemailWAV(make([]byte, 64000), 16000)
+	samples, err := parseGreeting(own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, account := range []string{"", "441", "442"} {
+		if err := saveGreeting(ctx, passwords.db, account, own); err != nil {
+			t.Fatal(err)
+		}
+		box.useGreeting(account, samples)
+	}
+	mux, status := http.NewServeMux(), 0
+	voicemailRoutes(mux, box, passwords, linked, func(_ http.ResponseWriter, _ *http.Request, code int, _ string, _ bool, _ ...string) { status = code })
+	send := func(household bool, method, path string, form url.Values) int {
+		r := httptest.NewRequest(method, path, nil)
+		r.PostForm = form
+		if household {
+			r = asHousehold(r)
+		}
+		w := httptest.NewRecorder()
+		status = 0
+		mux.ServeHTTP(w, r)
+		return max(status, w.Code)
+	}
+	show := func(household bool) string {
+		t.Helper()
+		var page bytes.Buffer
+		if err := dashboardTemplate.Execute(&page, dashboardView{Version: "test", DNDOverview: "Off", Household: household, Menu: menuSettings{}.everyday(), Voicemail: box.view(ctx, passwords.snapshot(), linked(), household, time.UTC)}); err != nil {
+			t.Fatal(err)
+		}
+		return page.String()
+	}
+	page := show(true)
+	if strings.Contains(page, "Caller c") || strings.Contains(page, `value="p2"`) || strings.Contains(page, "account=p2") || strings.Contains(page, "shop@example.com") || !strings.Contains(page, "Caller a") || !strings.Contains(page, "Dial 1571 on a home phone and type the PIN") {
+		t.Fatal("the page for the household")
+	}
+	if page = show(false); !strings.Contains(page, "Caller c") || !strings.Contains(page, `value="p2"`) || strings.Contains(page, "and type the PIN") {
+		t.Fatal("the page for the admin")
+	}
+	if n, latest, err := box.unheard(ctx, true); n != 2 || latest != "b" || err != nil {
+		t.Fatal("counted for the household:", n, latest, err)
+	}
+	if n, latest, err := box.unheard(ctx, false); n != 3 || latest != "c" || err != nil {
+		t.Fatal("counted for the admin:", n, latest, err)
+	}
+	for path, want := range map[string]int{"/voicemail/audio?id=c": 404, "/voicemail/audio?id=a": 200, "/voicemail/greeting?account=p2": 404, "/voicemail/greeting?account=p1": 200} {
+		if got := send(true, "GET", path, nil); got != want {
+			t.Errorf("%s: %d, want %d", path, got, want)
+		}
+		if got := send(false, "GET", path, nil); got != 200 {
+			t.Errorf("%s for the admin: %d", path, got)
+		}
+	}
+	// Forged forms change nothing of it.
+	for _, action := range []string{"heard", "delete"} {
+		if got := send(true, "POST", "/voicemail/message", url.Values{"action": {action}, "id": {"c"}}); got != 404 {
+			t.Errorf("%s: %d", action, got)
+		}
+	}
+	if got := send(true, "POST", "/voicemail/greeting", url.Values{"action": {"reset"}, "account": {"p2"}}); got != 400 {
+		t.Error("greeting:", got)
+	}
+	if got := send(true, "POST", "/voicemail", url.Values{"voicemail": {"yes"}, "voicemail-phone": {"yes"}, "voicemail-dial": {"1571"}, "voicemail-after": {"15"}, "voicemail-keep": {"30"}, "voicemail-account": {"p1", "p2"}, "voicemail-for-p1": {"yes"}, "voicemail-no-pin-p2": {"yes"}, "voicemail-to-p2": {"me@example.com"}}); got != 200 {
+		t.Fatal("settings:", got)
+	}
+	if now := passwords.snapshot().Voicemail; now.After != 15 || now.Off["442"] || now.MailTo["442"] != "shop@example.com" || !now.PINs["442"].matches("2580") {
+		t.Fatalf("settings of the private account: %+v", now)
+	}
+	// "All" means all they see.
+	if got := send(true, "POST", "/voicemail/message", url.Values{"action": {"delete"}, "id": {"all"}}); got != 200 {
+		t.Fatal(got)
+	}
+	if messages, _ := box.list(ctx); len(messages) != 1 || messages[0].ID != "c" || messages[0].Heard {
+		t.Fatal("after deleting all:", messages)
+	}
+	if got := send(true, "POST", "/voicemail/greeting", url.Values{"action": {"reset-all"}}); got != 200 {
+		t.Fatal(got)
+	}
+	if greetings, _ := loadGreetings(ctx, passwords.db); len(greetings) != 1 || greetings["442"] == nil || len(*box.greetings.Load()) != 1 {
+		t.Fatal("after deleting all recordings:", len(greetings))
+	}
+	if send(false, "POST", "/voicemail/message", url.Values{"action": {"delete"}, "id": {"all"}}); len(must(box.list(ctx))) != 0 {
+		t.Fatal("the admin's all is all")
+	}
+}
+
+func must[T any](value T, _ error) T { return value }
+
 func hasOwn(box *voicemailBox) bool { return (*box.greetings.Load())[""] != nil }
 
 func TestVoicemailPage(t *testing.T) {
@@ -833,7 +946,7 @@ func TestVoicemailPage(t *testing.T) {
 			t.Fatal("a recording is still in use for", account)
 		}
 	}
-	if view := box.view(ctx, passwords.snapshot(), linked(), time.UTC); view.OwnGreetings {
+	if view := box.view(ctx, passwords.snapshot(), linked(), false, time.UTC); view.OwnGreetings {
 		t.Fatal("still offers to delete recordings")
 	}
 
@@ -853,7 +966,7 @@ func TestVoicemailPage(t *testing.T) {
 		t.Fatal(reply.Code)
 	}
 	var page bytes.Buffer
-	view := dashboardView{Version: "test", DNDOverview: "Off", Voicemail: box.view(ctx, passwords.snapshot(), linked(), time.UTC)}
+	view := dashboardView{Version: "test", DNDOverview: "Off", Voicemail: box.view(ctx, passwords.snapshot(), linked(), false, time.UTC)}
 	if err := dashboardTemplate.Execute(&page, view); err != nil {
 		t.Fatal(err)
 	}
@@ -863,11 +976,11 @@ func TestVoicemailPage(t *testing.T) {
 		}
 	}
 	post("/voicemail/message", url.Values{"action": {"heard"}, "id": {"abc"}})
-	if box.view(ctx, passwords.snapshot(), linked(), time.UTC).New != 0 {
+	if box.view(ctx, passwords.snapshot(), linked(), false, time.UTC).New != 0 {
 		t.Fatal("playing the message did not mark it as heard")
 	}
 	post("/voicemail/message", url.Values{"action": {"delete"}, "id": {"abc"}})
-	if len(box.view(ctx, passwords.snapshot(), linked(), time.UTC).Messages) != 0 {
+	if len(box.view(ctx, passwords.snapshot(), linked(), false, time.UTC).Messages) != 0 {
 		t.Fatal("the message was not deleted")
 	}
 	box.close()
@@ -876,7 +989,7 @@ func TestVoicemailPage(t *testing.T) {
 	}
 	// Without its file, voicemail is off and calls are as before.
 	var none *voicemailBox
-	if none.on() || newVoicemailBox(nil).on() || none.view(ctx, passwords.snapshot(), linked(), time.UTC).Available {
+	if none.on() || newVoicemailBox(nil).on() || none.view(ctx, passwords.snapshot(), linked(), false, time.UTC).Available {
 		t.Fatal("voicemail without its messages must be off")
 	}
 }

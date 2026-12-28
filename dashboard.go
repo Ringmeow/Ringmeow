@@ -527,7 +527,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		view.OutgoingRegion = settings.OutgoingRegion
 		view.DiallingRegions = diallingRegions()
 		view.ShowOutgoing = r.URL.Path == "/outgoing"
-		view.Voicemail = connection.voicemail.view(r.Context(), settings, voicemailAccounts(), time.Local)
+		view.Voicemail = connection.voicemail.view(r.Context(), settings, voicemailAccounts(), forHousehold(r), time.Local)
 		view.Alerts = settings.Alerts
 		if typed, ok := r.Context().Value(typedAlertsKey{}).(alertSettings); ok {
 			view.Alerts, view.AlertsNotSaved = typed, true
@@ -848,7 +848,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		var newMessages *int // left out if they cannot be counted now
 		counting, cancel := context.WithTimeout(r.Context(), time.Second)
 		defer cancel()
-		count, latest, err := connection.voicemail.unheard(counting)
+		count, latest, err := connection.voicemail.unheard(counting, forHousehold(r))
 		if err == nil {
 			newMessages = &count
 		}
