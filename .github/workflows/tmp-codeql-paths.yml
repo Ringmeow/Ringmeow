@@ -1,0 +1,41 @@
+name: Temporary CodeQL paths
+on:
+  push:
+    branches: [tmp/codeql-paths]
+permissions:
+  contents: read
+jobs:
+  paths:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3
+        with:
+          languages: go
+          build-mode: autobuild
+      - uses: github/codeql-action/autobuild@819595899d1cfe1cc8699600736abce75d59edb3
+      - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3
+        with:
+          upload: never
+          output: sarif
+      - name: Print the paths
+        run: |
+          python3 - <<'PY'
+          import glob, json
+          for f in glob.glob("sarif/*.sarif"):
+              for r in json.load(open(f))["runs"][0]["results"]:
+                  at = r["locations"][0]["physicalLocation"]
+                  out = [r["ruleId"]]
+                  for flow in r.get("codeFlows", []):
+                      steps = []
+                      for l in flow["threadFlows"][0]["locations"]:
+                          p = l["location"]["physicalLocation"]
+                          s = "%s:%d" % (p["artifactLocation"]["uri"], p["region"]["startLine"])
+                          if not steps or steps[-1] != s:
+                              steps.append(s)
+                      out.append(" > ".join(steps))
+                  text = "\n".join(out)[:60000].replace("%", "%25").replace("\n", "%0A")
+                  print("::notice file=%s,line=%d::%s" % (at["artifactLocation"]["uri"], at["region"]["startLine"], text))
+          PY
