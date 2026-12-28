@@ -209,6 +209,9 @@ Ringmeow is licensed under [GNU GPL version 3](LICENSE). Its dependencies retain
 - See your recent WhatsApp calls on the Dashboard and what happened to each one: answered, not answered, blocked, silenced by Do Not Disturb, or no phone online.
 - See a Dashboard warning when a linked WhatsApp account stays disconnected, and optionally ring your SIP phones or receive an encrypted e-mail alert.
 - Get e-mails about missed and blocked calls, a daily or weekly call list, phones that go offline and installed updates.
+- Take a voicemail message when nobody answers a WhatsApp call, listen in the Dashboard and get it by e-mail.
+- Get an encrypted backup by e-mail every week or month.
+- Use the Dashboard in light or dark mode.
 - Send each call to your home automation, such as Home Assistant, with a webhook, and read Ringmeow's latest messages on the Dashboard's Log page.
 - Install verified updates automatically or from the Dashboard, view system information, and restart or shut down the machine from the Dashboard on Debian installations.
 
@@ -241,6 +244,8 @@ For HTTPS, place `server.crt` and `server.key` in the private TLS directory. The
 
 Settings use the `RINGMEOW_` names. Administrators can set `RINGMEOW_ADMIN_MODE` in the Compose environment to pin `http`, `https`, `both`, or `https-mtls`. The last mode also requires an admin CA and browser client certificate. All modes use the same dashboard port and password/MFA settings. **Connection and ports** lets you change the web and SIP ports. Ringmeow saves them and restarts. Update the SIP registrar port on your SIP device and any host firewall rules tied to the previous ports. Initially, `RINGMEOW_WEB_PORT` and `RINGMEOW_SIP_PORT` set the defaults. Keep the dashboard on a trusted LAN or limit access to your VPN. HTTP does not encrypt browser traffic. These settings do not change encrypted storage or SIP transport.
 
+The Dashboard follows the light or dark mode of your phone or computer. **Appearance**, at the bottom of the menu, sets **Light** or **Dark** for the browser you are using.
+
 ## Call forwarding
 
 **Call forwarding** offers allow-list-only mode and **Allow all calls except blocked callers**. The block list takes priority in both modes and checks the caller’s visible phone number and WhatsApp LID when available. If only an LID is known, add that LID to block the caller. For group calls the rules apply to the caller who started the group call. Both modes forward supported incoming voice calls. Each linked WhatsApp/SIP account can inherit the global policy (the default), use its own allow list or allow all nonblocked callers. Global and account block lists always override allow rules and Important caller flags.
@@ -267,9 +272,21 @@ Outgoing voice calls are enabled on new installations. The shared SIP line start
 
 A shared SIP line can place a call when exactly one linked WhatsApp account uses it. If several linked accounts share the line, configure a dedicated SIP login for the account you want to call from. Ringmeow uses WhatsApp voice calling for this route. Keep your normal phone service for emergency calls.
 
+## Voicemail
+
+Under **Voicemail**, tick **Take a message when nobody answers** to have Ringmeow answer WhatsApp calls that nobody took. It is off by default.
+
+- **When it answers:** after 25 seconds, or 10, 15, 20, 30 or 40 if you prefer. Your home phones and your mobile ring first. It also answers when no home phone is online, and while Do Not Disturb keeps your home phones quiet. Blocked callers and group calls never reach it. WhatsApp shows a call that voicemail took as answered on another device.
+- **What callers hear:** a ready-made greeting, or your own of up to 60 seconds: choose a recording made on your phone or computer, or record one on the page (browsers allow the microphone only over HTTPS). After the beep they have up to 2 minutes; Ringmeow hangs up after 10 seconds of silence. If nothing is said, no message is kept.
+- **Messages** are on the Voicemail page, with a number in the menu for new ones. Play, download or delete them there. They are kept for 30 days (or 7, 14, 90 or 365), at most 100 of them, encrypted on this computer and left out of backups. Your own greeting is in backups.
+- **E-mail me each message as a sound file** sends each one with the e-mail settings under **Alerts**. An e-mail that cannot be sent is tried again every 5 minutes for a day, also after a restart. A message that is e-mailed has no separate missed-call e-mail.
+- While someone leaves a message, the line is busy for other calls. If your phone system has its own voicemail, make it wait longer than Ringmeow or turn one of them off.
+
+Check the rules where you live: some places require that callers know they are being recorded. The ready-made greeting asks them to leave a message after the beep.
+
 ## Alerts
 
-**Alerts** has four parts: **E-mail settings**, **Call history**, **Phones and updates** and **WhatsApp disconnected**. Every e-mail is off until you tick it, and each option has a **Send a test** button. Save with your current admin password; a test button saves first.
+**Alerts** has five parts: **E-mail settings**, **Call history**, **Phones and updates**, **Backup by e-mail** and **WhatsApp disconnected**. Every e-mail is off until you tick it, and each option has a **Send a test** button. Save with your current admin password; a test button saves first.
 
 ### E-mail settings
 
@@ -277,7 +294,7 @@ Every e-mail is sent through your own e-mail account, straight from your Ringmeo
 
 Many providers want an **app password**: a separate password made just for Ringmeow, so your normal password stays private. You can delete it at any time to stop Ringmeow sending. Outlook.com, Hotmail and Live addresses cannot be used, because Microsoft no longer lets apps send with a password; work Microsoft 365 accounts work only if the administrator allows SMTP sending.
 
-The connection is always encrypted and the mail server's certificate is checked; Ringmeow never sends mail unencrypted. The SMTP password is stored in the encrypted settings database, included in encrypted backups, and never shown in the Dashboard.
+The connection is always encrypted and the mail server's certificate is checked; Ringmeow never sends mail unencrypted. The SMTP password is stored in the encrypted settings database, included in encrypted backups, and never shown in the Dashboard. If you change the mail server or username, enter the password again: a saved password is never sent to a different server.
 
 ### Call history e-mails
 
@@ -292,6 +309,15 @@ The lists come from Call history, oldest call first, with missed calls listed se
 
 - **E-mail me when a phone goes offline**: when a phone that was online has not logged in to Ringmeow for 10 minutes, and again when it is back. Ringmeow sees whatever logs in to it: with a phone system such as a FRITZ!Box or a PBX, this is the box itself, not a handset behind it. The e-mail uses the name you gave the phone on the Phones page.
 - **E-mail me when Ringmeow updates**: a few minutes after an update is installed and running, the new version and what's new. One e-mail per update.
+
+### Backup by e-mail
+
+Tick **E-mail me an encrypted backup** and choose a **backup password** of at least 16 characters. Ringmeow then e-mails you the same encrypted backup as under **Backup and restore**, every week or every month, and also the morning after you change a setting. **Send a backup now** sends one straight away.
+
+- To use one, open **Backup and restore**, choose the file under **Restore a backup** and enter the backup password. WhatsApp may need linking again.
+- **Keep the backup password somewhere safe, away from this computer.** Without it a backup cannot be opened, and nobody can recover it. Ringmeow does not keep the password itself, only the key made from it, in the encrypted settings database. A new password works for new backups only.
+- Backups are made from 05:00 by this computer's clock, never while a call is in progress. If one cannot be sent, Ringmeow tries again every 30 minutes.
+- A backup larger than 18 MB is not e-mailed, because most mail providers refuse it; the Log says so.
 
 ### WhatsApp disconnected
 

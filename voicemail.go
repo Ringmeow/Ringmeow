@@ -130,9 +130,19 @@ func (v *voicemailBox) useGreeting(own []float32) {
 	v.greeting.Store(&full)
 }
 
-// readyMadeGreeting is a friendly meow, made like the one in a test call.
+// The ready-made greeting: "Hi! Sorry, we can't come to the phone right
+// now. Please leave a message after the beep, and we'll call you back." It is
+// the Isabella voice (bf_isabella) of the Kokoro speech model, Apache 2.0.
+var readyMadeGreetingWAV, _ = dashboardFiles.ReadFile("admin_assets/voicemail-greeting.wav")
+
 func readyMadeGreeting() []float32 {
-	return samplesFromPCM(testTone(meowcaller.SampleRate, 1))
+	samples, err := parseGreeting(readyMadeGreetingWAV)
+	if err != nil {
+		// Never in a release (a test checks the file); a meow is better
+		// than silence.
+		return samplesFromPCM(testTone(meowcaller.SampleRate, 1))
+	}
+	return samples
 }
 
 // voicemailBeep is the tone after which the message is recorded.
@@ -478,15 +488,13 @@ const voicemailMailAge = 24 * time.Hour
 // kept with the message, so a restart loses none. Unticking the box stops
 // those already waiting.
 func (v *voicemailBox) sendMails(ctx context.Context, alerts func() alertSettings, send func(context.Context, alertSettings, string, string, mailFile) error, now time.Time) {
-	settings := alerts()
-	if !v.settings.Load().Mail {
-		_, _ = v.db.ExecContext(ctx, `UPDATE voicemail SET mail = 0 WHERE mail != 0`)
-		return
-	}
-	if !settings.mailReady() {
-		return
-	}
 	for {
+		// Read again before each message: a new address, or a box unticked
+		// while one is being sent, counts from the next one on.
+		if !v.settings.Load().Mail {
+			_, _ = v.db.ExecContext(ctx, `UPDATE voicemail SET mail = 0 WHERE mail != 0`)
+			return
+		}
 		var m voicemailMessage
 		var at int64
 		var wav []byte
@@ -500,6 +508,14 @@ func (v *voicemailBox) sendMails(ctx context.Context, alerts func() alertSetting
 		}
 		m.At = time.Unix(at, 0)
 		subject, text := voicemailMail(m, v.line(m.Account), time.Local)
+		// Reading a long message can take a moment, so these are last.
+		settings := alerts()
+		if !settings.mailReady() {
+			return
+		}
+		if !v.settings.Load().Mail {
+			continue
+		}
 		if err := send(ctx, settings, subject, text, mailFile{Name: voicemailFileName(m, time.Local), Type: "audio/wav", Data: wav}); err != nil {
 			if ctx.Err() != nil {
 				return

@@ -280,7 +280,86 @@ func TestVoicemailMailsCarryTheMessageAndSurviveARestart(t *testing.T) {
 	}
 }
 
+// Settings changed while one e-mail is being sent count for the next one.
+func TestVoicemailMailsFollowTheSettingsBetweenMessages(t *testing.T) {
+	ctx, now := t.Context(), time.Now()
+	pcm := make([]byte, 1600)
+	fill := func() *voicemailBox {
+		box := voicemailTestBox(t)
+		box.settings.Store(&voicemailSettings{On: true, Mail: true})
+		for i, id := range []string{"one", "two"} {
+			if err := box.store(ctx, voicemailMessage{ID: id, At: now.Add(time.Duration(i) * time.Second), Caller: id}, pcm, true); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return box
+	}
+	alerts := alertSettings{To: "old@example.com", From: "b@example.com", Host: "smtp.example.com", Port: 465, Security: "tls"}
+	var to []string
+	send := func(_ context.Context, s alertSettings, _, _ string, _ mailFile) error {
+		to = append(to, s.To)
+		alerts.To = "new@example.com"
+		return nil
+	}
+	fill().sendMails(ctx, func() alertSettings { return alerts }, send, now)
+	if len(to) != 2 || to[0] != "old@example.com" || to[1] != "new@example.com" {
+		t.Fatalf("sent to %v", to)
+	}
+
+	box := fill()
+	count := 0
+	box.sendMails(ctx, func() alertSettings { return alerts }, func(context.Context, alertSettings, string, string, mailFile) error {
+		count++
+		box.settings.Store(&voicemailSettings{On: true})
+		return nil
+	}, now)
+	box.settings.Store(&voicemailSettings{On: true, Mail: true})
+	box.sendMails(ctx, func() alertSettings { return alerts }, func(context.Context, alertSettings, string, string, mailFile) error { count++; return nil }, now)
+	if count != 1 {
+		t.Fatalf("%d e-mails sent, want only the one before the box was unticked", count)
+	}
+
+	// Settings emptied in between: the second waits.
+	box, count = fill(), 0
+	box.sendMails(ctx, func() alertSettings { return alerts }, func(context.Context, alertSettings, string, string, mailFile) error {
+		count++
+		alerts.To = ""
+		return nil
+	}, now)
+	if count != 1 {
+		t.Fatalf("%d e-mails sent without an address", count)
+	}
+}
+
+type ringingCall struct{ phase meowcaller.CallPhase }
+
+func (c ringingCall) State() meowcaller.CallPhase { return c.phase }
+
+// The wait is shared by calls that ring the phones and calls that do not.
+func TestVoicemailTurnedOffWhileACallRings(t *testing.T) {
+	box := voicemailTestBox(t)
+	b := &bridge{voicemail: box}
+	offered := time.Now().Add(-box.after() + 60*time.Millisecond) // due in 60 ms
+	if !b.untilVoicemail(t.Context(), ringingCall{meowcaller.CallPhaseRinging}, offered) {
+		t.Fatal("voicemail did not take a ringing call")
+	}
+	if time.Since(offered) < box.after() {
+		t.Fatal("voicemail did not wait its full time")
+	}
+	if b.untilVoicemail(t.Context(), ringingCall{meowcaller.CallPhaseEnded}, offered) {
+		t.Fatal("voicemail took a call that had ended")
+	}
+	offered = time.Now().Add(-box.after() + 60*time.Millisecond)
+	time.AfterFunc(20*time.Millisecond, func() { box.settings.Store(&voicemailSettings{}) })
+	if b.untilVoicemail(t.Context(), ringingCall{meowcaller.CallPhaseRinging}, offered) {
+		t.Fatal("voicemail took a call after it was turned off")
+	}
+}
+
 func TestGreetingFormat(t *testing.T) {
+	if samples, err := parseGreeting(readyMadeGreetingWAV); err != nil || len(samples) < 4*16000 || len(readyMadeGreeting()) != len(samples) {
+		t.Fatal("the ready-made greeting cannot be used:", len(samples), err)
+	}
 	second := make([]byte, 32000)
 	good := voicemailWAV(second, 16000)
 	if samples, err := parseGreeting(good); err != nil || len(samples) != 16000 {

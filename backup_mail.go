@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -171,9 +172,15 @@ func (m *backupMailer) mail(ctx context.Context, now time.Time) error {
 	if len(data) > maxBackupMail {
 		return fmt.Errorf("The backup is %d MB, too large to e-mail. Download it under Backup and restore instead.", len(data)>>20)
 	}
-	subject, text := backupMailText(now, values.Alerts.BackupMonthly)
+	// Making the backup takes a moment: send it by the settings as they are
+	// now, or not at all if it was turned off or has a new password.
+	latest := m.passwords.snapshot()
+	if !latest.Alerts.BackupMail || !latest.Alerts.mailReady() || !bytes.Equal(latest.BackupMail.Key, values.BackupMail.Key) {
+		return errors.New("The e-mail settings were changed while the backup was being made.")
+	}
+	subject, text := backupMailText(now, latest.Alerts.BackupMonthly)
 	file := mailFile{Name: "ringmeow-" + now.UTC().Format("20060102-150405") + ".ringmeow-backup", Type: "application/octet-stream", Data: data}
-	if err := m.send(ctx, values.Alerts, subject, text, file); err != nil {
+	if err := m.send(ctx, latest.Alerts, subject, text, file); err != nil {
 		return err
 	}
 	if err := m.passwords.update(ctx, func(v *passwordValues) {

@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Ringmeow Admin</title>
+  <script src="/theme.js"></script>
   <link rel="stylesheet" href="/dashboard.css">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   {{if not (or .PasswordChanged .NextAddress)}}<script src="/dashboard.js" defer></script>{{end}}
@@ -39,7 +40,7 @@
     <a href="#log"><span aria-hidden="true">≡</span> Log</a>
     {{if .CanScheduleUpdates}}<a href="#help"><span aria-hidden="true">?</span> Help</a>{{end}}
     <a href="#about"><span aria-hidden="true">ⓘ</span> About</a>
-  </nav><footer class="detail sidebar-footer"><span>Ringmeow v{{.Version}}</span><span>© Ringmeow.com</span></footer></aside>
+  </nav><label class="appearance" hidden>Appearance <select data-appearance><option value="auto">Automatic</option><option value="light">Light</option><option value="dark">Dark</option></select></label><footer class="detail sidebar-footer"><span>Ringmeow v{{.Version}}</span><span>© Ringmeow.com</span></footer></aside>
   {{end}}
   <main class="wrapper dashboard-main" id="overview" data-initial-view="{{.InitialView}}">
     {{if .PasswordChanged}}

@@ -394,8 +394,9 @@ func (b *bridge) forward(parent context.Context, call *meowcaller.Call, id strin
 }
 
 // untilVoicemail waits until voicemail may answer a call offered at offered.
-// It reports false if the call ended or was answered on WhatsApp first.
-func (b *bridge) untilVoicemail(ctx context.Context, call *meowcaller.Call, offered time.Time) bool {
+// It reports false if the call ended or was answered on WhatsApp first, or
+// if voicemail was turned off meanwhile.
+func (b *bridge) untilVoicemail(ctx context.Context, call interface{ State() meowcaller.CallPhase }, offered time.Time) bool {
 	timer := time.NewTimer(time.Until(offered.Add(b.voicemail.after())))
 	defer timer.Stop()
 	select {
@@ -403,7 +404,7 @@ func (b *bridge) untilVoicemail(ctx context.Context, call *meowcaller.Call, offe
 		return false
 	case <-timer.C:
 	}
-	return ctx.Err() == nil && call.State() == meowcaller.CallPhaseRinging
+	return b.voicemail.on() && ctx.Err() == nil && call.State() == meowcaller.CallPhaseRinging
 }
 
 // takeMessage has voicemail answer the call, and ends it. It returns how

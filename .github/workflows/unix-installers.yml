@@ -1071,7 +1071,18 @@ jobs:
           (cd dist && printf '%s  Ringmeow.deb\n' "$(cat Ringmeow.deb.sha256)" | sha256sum -c -)
           tag="v$(dpkg-deb -f dist/Ringmeow.deb Version)"
           cat > release-notes.md <<'NOTES'
-          ### E-mails about your calls, phones and updates, and a tidier Alerts page
+          ### Voicemail, backups by e-mail and dark mode
+
+          - **Voicemail:** when nobody answers a WhatsApp call, Ringmeow can answer after 25 seconds (you can change that), play a greeting and take a message. It also answers when no home phone is online and while Do Not Disturb keeps your home phones quiet. Blocked callers and group calls never reach it. Turn it on under **Voicemail**.
+          - **Your messages:** listen, download or delete them on the new Voicemail page, and tick a box to get each one by e-mail as a sound file. They are encrypted on your computer and deleted after 30 days, or as long as you choose.
+          - **Your greeting:** a ready-made one, or your own recording.
+          - **Backup by e-mail:** under **Alerts**, get an encrypted backup every week or month, and the morning after you change a setting. It opens only with the backup password you choose, which Ringmeow does not keep.
+          - **Dark mode:** the Dashboard follows your phone or computer. Choose Light or Dark at the bottom of the menu.
+          - **Tidier settings:** every settings page now has the same boxes as Alerts.
+          - **Alerts:** the button at the bottom is now **Save, e-mail and ring** and says when the e-mail or the ringing was left out. If you change your mail server or username, Ringmeow asks for the SMTP password again instead of dropping the saved one without a word.
+          - Voicemail and backup e-mails are off until you turn them on. Voicemail never makes a call wait for the disk, your settings or the internet: a message is saved after the caller has hung up.
+
+          ### Earlier in 1.0.35: e-mails about your calls, phones and updates, and a tidier Alerts page
 
           - **Call e-mails:** under **Alerts**, tick an e-mail for each missed call (who called, on which line, when and why it was missed), optionally also for calls silenced by Do Not Disturb, and one when a blocked caller tries to call.
           - **Call lists:** a daily list of yesterday's calls and a weekly list of the 7 days before, each at a time you choose (and a day for the weekly one). Missed calls come first, with how long each answered call lasted. Tick **Send the lists even when there were no calls** if you want one every time. Each list sent is noted, so a restart does not send it again.

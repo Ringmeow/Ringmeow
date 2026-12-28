@@ -223,6 +223,10 @@ Ringmeow can e-mail you about missed and blocked calls, send a daily or weekly c
 
 A WhatsApp disconnection sends at most one ring and one e-mail, plus a second e-mail when the account connects again. See [Alerts](../README.md#alerts) for details.
 
+**Backup by e-mail:** under **Backup by e-mail**, tick **E-mail me an encrypted backup**, choose every week or every month and a backup password of at least 16 characters, and save. Keep that password somewhere safe, away from this computer: a backup cannot be opened without it.
+
+**Voicemail:** open **Voicemail**, tick **Take a message when nobody answers** and save. Callers hear a ready-made greeting; to use your own, choose a recording under **Greeting** and select **Save greeting**. Tick **E-mail me each message as a sound file** to get messages by e-mail, with the e-mail settings above. Then ask someone to call you on WhatsApp and let it ring. See [Voicemail](../README.md#voicemail) for details.
+
 ## 11. Webhook for calls (optional)
 
 To send each call to your home automation, such as Home Assistant, ioBroker or Node-RED:

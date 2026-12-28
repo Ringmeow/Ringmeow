@@ -757,3 +757,81 @@ html.christmas .dashboard-sidebar { border-right: 2px solid var(--rm-navy); }
 .save-icon svg { width: 1em; height: 1em; vertical-align: -0.12em; }
 /* The drawn house of the Dashboard menu item, also shown in front of the page heading. */
 .house-icon svg, .drawn-icon svg, .heading-icon svg { width: 1em; height: 1em; vertical-align: -0.12em; }
+
+.appearance { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 12px; font-size: .78rem; font-weight: 600; }
+.appearance select { width: auto; margin: 0; padding: 5px 8px; font-size: .78rem; }
+
+/* ---- Dark mode ----------------------------------------------------------
+   theme.js sets data-dark. Colours only, so the light look above is the one
+   place for everything else. Night-blue cards on a darker page, the same
+   teal, and outlines and shadows that stay visible on a dark page. */
+html[data-dark] {
+  color-scheme: dark;
+  --rm-navy: #e4edf7;
+  --rm-teal: #18cdbd;
+  --rm-teal-dark: #4fd3c8;
+  --rm-teal-tint: #12403f;
+  --rm-sun-tint: #40351a;
+  --rm-sky-tint: #1b3856;
+  --rm-line: #35506c;
+  --rm-muted: #b1c1d2;
+  --dark-page: #0c1826;
+  --dark-card: #13263a;
+  --dark-soft: #182e45;
+  --dark-field: #0f2032;
+  --dark-edge: #41607f;
+  --dark-shadow: #040a11;
+  --surface: #13263a;
+  --raised: #1c3a4b;
+  --line: #2d4660;
+  --muted: #adbdce;
+  --accent: #4fd3c8;
+  color: #e2ebf4;
+  background-color: var(--dark-page);
+  background-image: radial-gradient(rgba(160, 200, 235, .07) 1.2px, transparent 1.3px);
+}
+html.christmas[data-dark] { background-color: var(--dark-page); --accent: #4fd3c8; --muted: #adbdce; }
+[data-dark] .brand-image { content: url("/ringmeow-logo-dark.svg"); }
+[data-dark] .dashboard-page::before, [data-dark] .dashboard-page > .status-fill { background-color: var(--dark-page); background-image: radial-gradient(rgba(160, 200, 235, .07) 1.2px, transparent 1.3px); }
+[data-dark] .panel, [data-dark] .status-card, html[data-dark] .dashboard-page > .top, html[data-dark] .dashboard-sidebar { background: var(--dark-card); border-color: var(--dark-edge); box-shadow: 4px 4px 0 var(--dark-shadow); }
+html.christmas[data-dark] .dashboard-page > .top { border-color: var(--dark-edge); box-shadow: 4px 4px 0 #7d2a30; }
+html[data-dark] .status-grid .status-card:nth-child(1) { background: var(--rm-teal-tint); }
+html[data-dark] .status-grid .status-card:nth-child(2) { background: var(--rm-sky-tint); }
+html[data-dark] .status-grid .status-card:nth-child(3) { background: var(--rm-sun-tint); }
+html[data-dark] .dashboard-sidebar a:hover, html[data-dark] .dashboard-sidebar a[aria-current] { background: var(--rm-teal-tint); color: #fff; }
+[data-dark] #dashboard-overview .status-link { border-top-color: rgba(200, 225, 245, .2); }
+[data-dark] button, [data-dark] .button, html.christmas[data-dark] button:not(.logout):not(.danger):not(:disabled), html.christmas[data-dark] .button:not(.danger):not(.logout) { background: #027a82; color: #fff; border-color: #5fb9bd; box-shadow: 3px 3px 0 var(--dark-shadow); }
+[data-dark] button:hover, [data-dark] .button:hover, html.christmas[data-dark] button:not(.logout):not(.danger):not(:disabled):hover, html.christmas[data-dark] .button:not(.danger):not(.logout):hover { background: #05666d; }
+[data-dark] button:active, [data-dark] .button:active { box-shadow: 1px 1px 0 var(--dark-shadow); }
+[data-dark] .logout, [data-dark] .button.logout { background: var(--dark-soft); color: #e4edf7; border-color: var(--dark-edge); }
+[data-dark] .logout:hover, [data-dark] .button.logout:hover { background: #23425f; }
+[data-dark] .danger { background: var(--dark-soft); color: #ffb3aa; border-color: #b8605a; }
+[data-dark] .danger:hover { background: #4a2526; }
+[data-dark] button:disabled { background: var(--dark-soft); color: var(--muted); border-color: var(--line); box-shadow: none; }
+[data-dark] input:not([type="radio"], [type="checkbox"]), [data-dark] textarea, [data-dark] select, [data-dark] .dnd-row select { background: var(--dark-field); color: #e9f1f9; border-color: #55718f; }
+[data-dark] input:focus, [data-dark] textarea:focus, [data-dark] select:focus { border-color: var(--accent); }
+[data-dark] input::placeholder, [data-dark] textarea::placeholder { color: #93a6ba; }
+[data-dark] input[type="radio"], [data-dark] input[type="checkbox"], [data-dark] .option-card .option-title input[type="checkbox"], [data-dark] .option-card .option-choice input[type="checkbox"] { accent-color: #27b3a8; }
+[data-dark] .option-card, [data-dark] .password-grid > form { background: var(--dark-soft); border-color: var(--line); }
+[data-dark] .option-card:focus-within, [data-dark] .password-grid > form:focus-within { background: #1a324b; border-color: var(--rm-teal); }
+[data-dark] .option-card .provider-tip { background: var(--dark-card); }
+[data-dark] .settings-view .lead { color: #d3dfeb; }
+[data-dark] .overview-quick-grid > a { background: var(--dark-soft); border-color: var(--dark-edge); }
+[data-dark] .overview-quick-grid > a:hover { background: var(--rm-teal-tint); border-color: var(--rm-teal); }
+[data-dark] .notice, [data-dark] .health-icon, [data-dark] .overview-badge[data-state="Connected"], [data-dark] .overview-badge[data-state="Registered"], [data-dark] .call-outcome[data-outcome="Answered"], [data-dark] .voicemail-new { background: #17452f; color: #a9ebc4; border-color: #3b8a60; }
+[data-dark] .notice.error, [data-dark] .link-warning, [data-dark] .overview-badge[data-state="Disabled"], [data-dark] .call-outcome[data-outcome="Could not start"], [data-dark] .call-outcome[data-outcome="Blocked"], [data-dark] .call-outcome[data-outcome="No phone online"] { background: #4d2426; color: #ffc4bd; border-color: #a7544f; }
+[data-dark] .call-outcome, [data-dark] .health[data-state="attention"] .health-icon, [data-dark] .overview-badge.gold, [data-dark] .overview-badge[data-state="On for all"], [data-dark] .overview-badge[data-state="On for some"], [data-dark] .overview-badge[data-state="Waiting for registration"], [data-dark] .overview-badge[data-state="Reconnecting"] { background: #493914; color: #ffdc93; }
+[data-dark] .overview-badge, [data-dark] .sip-device-row .overview-badge[data-state="No SIP extension assigned"], [data-dark] .call-outcome[data-outcome="Cancelled"], [data-dark] .call-outcome[data-outcome="Caller hung up"], [data-dark] .call-outcome[data-outcome="Silenced by Do Not Disturb"] { background: #2b4056; color: #cbd8e5; }
+[data-dark] .overview-badge[data-state^="From "] { background: var(--rm-teal-tint); color: #a5ece4; }
+[data-dark] .call-outcome[data-outcome="Left a voicemail"] { background: #24406b; color: #c3d8ff; }
+[data-dark] .call-dir { color: #86c5ea; }
+[data-dark] .call-dir[data-direction="Outgoing"] { color: #c6aef0; }
+[data-dark] .dashboard-sidebar a .nav-count { background: #027a82; }
+html.christmas[data-dark] .nav-label { color: #ffa7a0; }
+[data-dark] .log-list li { background: var(--dark-soft); }
+[data-dark] .log-list li.log-error { background: #452224; }
+[data-dark] .log-list li.log-warning { background: #40351a; }
+[data-dark] .state:before { background: #f0b84a; }
+[data-dark] .state[data-state="Connected"]:before, [data-dark] .state[data-state="Registered"]:before { background: #46c98a; }
+html[data-dark] .login-layout { background: var(--dark-page); }
+html[data-dark] .login-layout .sign-in { background: transparent; box-shadow: none; }

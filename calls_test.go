@@ -75,6 +75,9 @@ func TestRecentCallRowsNameAccounts(t *testing.T) {
 }
 
 func TestWhatsNewNote(t *testing.T) {
+	if note := whatsNew("1.0.36-1"); !strings.Contains(note, "Voicemail") || !strings.Contains(note, "Dark mode") || !strings.Contains(note, "off until you turn them on") {
+		t.Fatalf("1.0.36 note = %q", note)
+	}
 	if note := whatsNew("1.0.35-1"); !strings.Contains(note, "blocked caller") || !strings.Contains(note, "Send a test") || !strings.Contains(note, "alert settings are kept") {
 		t.Fatalf("1.0.35 note = %q", note)
 	}
