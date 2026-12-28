@@ -734,6 +734,9 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		voicemail.notMailed = func(m voicemailMessage) {
 			callMails.callNotice(callMails.current(), callLogEntry{At: m.At, Account: m.Account, Caller: m.Caller, Number: m.Number, Outcome: callVoicemail, Seconds: m.Seconds}, func() string { return titles.forAccount(m.Account) }, time.Local)
 		}
+		go (&voicemailCount{box: voicemail, state: passwords.webhookState, send: func(event webhookEvent, saved webhookSettings) bool {
+			return webhooks.addJob(event, saved, nil)
+		}}).run(ctx)
 		go voicemail.run(ctx, callMails.current, sendMailWithFile)
 	}
 	backupTicker := time.NewTicker(time.Minute)

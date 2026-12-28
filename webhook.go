@@ -53,13 +53,16 @@ const (
 // The call events a webhook can send. "ringing" is sent when Ringmeow starts
 // ringing the home phones for an incoming call, "answered" when a home phone
 // answers it, and "ended" for every call added to Call history, as before.
+// "voicemail" (from 2.0.0) is about the messages, not about a call: see
+// voicemailCount.
 const (
-	webhookRinging  = "ringing"
-	webhookAnswered = "answered"
-	webhookEnded    = "ended"
+	webhookRinging   = "ringing"
+	webhookAnswered  = "answered"
+	webhookEnded     = "ended"
+	webhookVoicemail = "voicemail"
 )
 
-var webhookEventKinds = []string{webhookRinging, webhookAnswered, webhookEnded}
+var webhookEventKinds = []string{webhookRinging, webhookAnswered, webhookEnded, webhookVoicemail}
 
 // sends reports whether the settings send events of this kind.
 func (w webhookSettings) sends(kind string) bool {
@@ -204,7 +207,7 @@ func webhookHost(raw string) string {
 // JSON. The "ended" event has the same fields as the one webhook event before
 // 1.0.22, plus event and call_id.
 type webhookEvent struct {
-	Event     string `json:"event"`            // "ringing", "answered" or "ended"
+	Event     string `json:"event"`            // "ringing", "answered", "ended" or "voicemail"
 	CallID    string `json:"call_id"`          // the same in every event for one call
 	Time      string `json:"time"`             // when it happened (for "ended", when the call ended), RFC 3339 in local time
 	Direction string `json:"direction"`        // "incoming" or "outgoing"
@@ -215,6 +218,9 @@ type webhookEvent struct {
 	Result    string `json:"result,omitempty"` // "ended" only: as in Call history, such as "Answered"
 	Duration  int    `json:"duration"`         // "ended" only: seconds from answering to hanging up, 0 if not answered
 	Test      bool   `json:"test,omitempty"`
+	// "voicemail" only: how many messages are new, and how many there are.
+	NewMessages *int `json:"new_messages,omitempty"`
+	Messages    *int `json:"messages,omitempty"`
 }
 
 func newWebhookEvent(entry callLogEntry, line string, zone *time.Location) webhookEvent {
@@ -407,14 +413,17 @@ func (s *webhookSender) add(event webhookEvent, saved webhookSettings) {
 }
 
 // addJob is add with the line's name found later by the worker, if line is set.
-func (s *webhookSender) addJob(event webhookEvent, saved webhookSettings, line func() string) {
+// It reports whether there was room.
+func (s *webhookSender) addJob(event webhookEvent, saved webhookSettings, line func() string) bool {
 	if s == nil || len(saved.URLs) == 0 {
-		return
+		return false
 	}
 	select {
 	case s.queue <- webhookJob{event: event, urls: append([]string(nil), saved.URLs...), generation: saved.Generation, kindGeneration: saved.KindGenerations[eventKind(event)], line: line}:
+		return true
 	default:
 		s.skipped.Add(1)
+		return false
 	}
 }
 

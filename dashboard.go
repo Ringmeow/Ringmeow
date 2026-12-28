@@ -120,6 +120,7 @@ type dashboardView struct {
 	WebhookRinging         bool
 	WebhookAnswered        bool
 	WebhookEnded           bool
+	WebhookVoicemail       bool
 	LogRows                []logRow
 	ShowWebhook            bool
 	NextAddress            string
@@ -554,6 +555,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		view.WebhookRinging = settings.Webhook.sends(webhookRinging)
 		view.WebhookAnswered = settings.Webhook.sends(webhookAnswered)
 		view.WebhookEnded = settings.Webhook.sends(webhookEnded)
+		view.WebhookVoicemail = settings.Webhook.sends(webhookVoicemail)
 		view.ShowWebhook = r.URL.Path == "/webhook"
 		view.LogRows = logRows(systemLog.list(), time.Local, time.Now())
 		view.GlobalDND = settings.DND[allAccountsDND]

@@ -138,6 +138,8 @@ type voicemailBox struct {
 	changing chan struct{}
 	// changed wakes the message lights on the phones.
 	changed chan struct{}
+	// counted wakes the webhook that says how many messages there are.
+	counted chan struct{}
 	// saving counts messages being saved, so stopping Ringmeow waits for them.
 	saving sync.WaitGroup
 	// mailNow wakes the e-mail worker.
@@ -150,7 +152,7 @@ type voicemailBox struct {
 }
 
 func newVoicemailBox(db *sql.DB) *voicemailBox {
-	v := &voicemailBox{db: db, times: defaultVoicemailTimes, mailNow: make(chan struct{}, 1), changing: make(chan struct{}, 1), changed: make(chan struct{}, 1), line: func(string) string { return "" }}
+	v := &voicemailBox{db: db, times: defaultVoicemailTimes, mailNow: make(chan struct{}, 1), changing: make(chan struct{}, 1), changed: make(chan struct{}, 1), counted: make(chan struct{}, 1), line: func(string) string { return "" }}
 	v.settings.Store(&voicemailSettings{})
 	v.readyMade = withBeep(readyMadeGreeting())
 	v.greetings.Store(&map[string][]float32{})
@@ -613,7 +615,12 @@ func (v *voicemailBox) remove(ctx context.Context, id string) error {
 	return nil
 }
 
+// wakeLights is called whenever a message came, was played or went.
 func (v *voicemailBox) wakeLights() {
+	select {
+	case v.counted <- struct{}{}:
+	default:
+	}
 	select {
 	case v.changed <- struct{}{}:
 	default:

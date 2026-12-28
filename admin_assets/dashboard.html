@@ -968,7 +968,7 @@
     </details>
     {{end}}
     {{if .Opens "webhook"}}
-    <details class="panel settings-view" id="webhook" data-dashboard-view="webhook" data-title="Webhook for calls" data-description="Send calls to your home automation as they happen." {{if .ShowWebhook}}open{{end}}>
+    <details class="panel settings-view" id="webhook" data-dashboard-view="webhook" data-title="Webhook for calls" data-description="Send calls and voicemail to your home automation as they happen." {{if .ShowWebhook}}open{{end}}>
       <summary class="password-summary"><h2>Webhook for calls</h2></summary>
       <form class="add" action="/webhook" method="post">
         <input type="hidden" name="token" value="{{.FormToken}}">
@@ -984,11 +984,12 @@
           </ul>
         </div>
         <div class="option-card webhook-events" role="group" aria-labelledby="webhook-events-title">
-          <p class="option-title" id="webhook-events-title">Send these call events</p>
+          <p class="option-title" id="webhook-events-title">Send these events</p>
           <input type="hidden" name="webhook-events" value="shown">
           <label class="inline-choice"><input type="checkbox" name="webhook-event" value="ringing" {{if .WebhookRinging}}checked{{end}}> <span><strong>Ringing</strong>: as soon as an incoming WhatsApp call rings your home phones</span></label>
           <label class="inline-choice"><input type="checkbox" name="webhook-event" value="answered" {{if .WebhookAnswered}}checked{{end}}> <span><strong>Answered</strong>: when a home phone answers it</span></label>
           <label class="inline-choice"><input type="checkbox" name="webhook-event" value="ended" {{if .WebhookEnded}}checked{{end}}> <span><strong>Ended</strong>: every call in Call history, incoming or outgoing, with the result and how long it lasted</span></label>
+          <label class="inline-choice"><input type="checkbox" name="webhook-event" value="voicemail" {{if .WebhookVoicemail}}checked{{end}}> <span><strong>Voicemail</strong>: how many new messages there are, each time that changes</span></label>
           <p class="detail">Calls that never ring your phones, such as blocked calls, send only <strong>Ended</strong>.</p>
         </div>
         <div class="fields form-footer">

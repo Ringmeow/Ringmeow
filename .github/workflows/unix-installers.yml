@@ -1079,6 +1079,7 @@ jobs:
           - **Choose the accounts:** turn voicemail on or off for each WhatsApp account.
           - **Your messages:** listen, download or delete them on the new Voicemail page, and tick a box to get each one by e-mail as a sound file, to a different address for each WhatsApp account if you like. They are encrypted on your computer and deleted after 30 days, or as long as you choose.
           - **On your home phones:** dial **1571** to hear your messages, with keys to repeat, keep or delete them. Press **4** to record your greeting or change your PIN there and then. Give each WhatsApp account its own PIN if you like. Phones that sign in to Ringmeow themselves, such as a Yealink, also show their message light.
+          - **Home automation:** the webhook can send how many new messages you have, each time that changes. Tick **Voicemail** under **Webhook for calls**.
           - **Your greeting:** a ready-made one, or your own recording, and a different one for each WhatsApp account if you like.
           - **Backup by e-mail:** under **Alerts**, get an encrypted backup every week or month, and the morning after you change a setting. It opens only with the backup password you choose, which Ringmeow does not keep.
           - **Call history** now says when you answered or declined a call on your mobile. Such calls no longer count as missed.

@@ -215,7 +215,7 @@ Ringmeow is licensed under [GNU GPL version 3](LICENSE). Its dependencies retain
 - Take a voicemail message when nobody answers a WhatsApp call, listen in the Dashboard and get it by e-mail.
 - Get an encrypted backup by e-mail every week or month.
 - Use the Dashboard in light or dark mode.
-- Send each call to your home automation, such as Home Assistant, with a webhook, and read Ringmeow's latest messages on the Dashboard's Log page.
+- Send each call, and how many voicemail messages are waiting, to your home automation, such as Home Assistant, with a webhook, and read Ringmeow's latest messages on the Dashboard's Log page.
 - Install verified updates automatically or from the Dashboard, view system information, and restart or shut down the machine from the Dashboard on Debian installations.
 
 ## Docker Compose development environment
@@ -346,7 +346,8 @@ Under **Webhook for calls**, enter up to 3 addresses, one per line, tick the cal
 
 - **Ringing** (`"event":"ringing"`): as soon as Ringmeow starts ringing your home phones for an incoming WhatsApp call. If a phone cannot be reached, **Ended** follows with the result.
 - **Answered** (`"event":"answered"`): when a home phone answers it.
-- **Ended** (`"event":"ended"`): for each call that appears in Call history, incoming or outgoing, with the result and duration. Calls that never ring your phones, such as blocked or silenced calls, send only this event.
+- **Ended** (`"event":"ended"`): for each call that appears in Call history, incoming or outgoing, with the result and duration. Calls that never ring your phones, such as blocked or silenced calls, send only this event. A call that left a message has the result `Left a voicemail`, and `duration` is then the length of the message.
+- **Voicemail** (`"event":"voicemail"`): how many messages there are, each time that changes: one came in, or was played or deleted, in the Dashboard or on a phone. It is also sent once when Ringmeow starts and when you tick it, so a display at home starts with the right number.
 
 Only **Ended** is ticked unless you choose otherwise, so webhooks set up before 1.0.22 keep receiving the same events in the same format, now with `event` and `call_id` added. A call that rings and is answered sends, in order:
 
@@ -356,13 +357,19 @@ Only **Ended** is ticked unless you choose otherwise, so webhooks set up before 
 {"event":"ended","call_id":"q3jx7dpl2kmy5cbf4tn6wvzr8a","time":"2026-12-24T18:30:11Z","direction":"incoming","caller":"Granny","number":"+447700900123","name":"Granny","line":"Home","result":"Answered","duration":75}
 ```
 
+A **Voicemail** event is about your messages, not about one call. `new_messages` is how many you have not played yet and `messages` how many there are; `caller`, `number`, `name`, `line` and `duration` are about the newest one you have not played, and empty when you have played them all:
+
+```json
+{"event":"voicemail","call_id":"","time":"2026-12-24T18:31:02Z","direction":"incoming","caller":"Granny","number":"+447700900123","name":"Granny","line":"Home","duration":21,"new_messages":2,"messages":5}
+```
+
 `call_id` is random and the same in every event for one call, so you can match them up (if one WhatsApp group call rings more than one of your lines, each line has its own call ID), for example to replace a FRITZ!Box call notification with the WhatsApp caller's details; `time` is when the event happened (for `ended`, when the call ended); `direction` is `incoming` or `outgoing`; `caller` is what Call history shows (the name from your caller lists, else the phone number); `number` is the phone number with `+` (empty if WhatsApp did not give one) and `name` the name from your caller lists (empty if none); `line` is the WhatsApp account's name in Ringmeow; `result` (`ended` only) is as shown in Call history (for example `Answered`, `Not answered` or `Blocked`); `duration` is how many seconds the call lasted once answered (0 if it was not, and in `ringing` and `answered`). **Save and send a test event** sends a pretend call with `"test": true`.
 
 - Addresses must use `http://` or `https://` and be on your home network: a private IP address, or a name that points only to private IP addresses (checked again when connecting). Ringmeow can only check that an address is private, not which device answers there, so enter only addresses of your own devices; if the computer is also connected to another private network, such as a VPN, check the addresses are on your home network. `localhost` is refused; to reach a program on the Ringmeow computer itself, such as Home Assistant, use that computer's home-network IP address. This keeps call details inside your home.
 - Ringmeow waits at most 5 seconds, does not follow redirects and treats any answer other than 2xx as a failure. It tries twice more, after 5 and 30 seconds, then writes a line in the Log. Calls never wait for the webhook: events are sent one at a time, in order, in the background, so a slow device can make later events arrive late. If devices stay unreachable and 50 events are waiting to be sent, newer events are skipped and the Log says how many. An event is only sent to the addresses saved when it happened; if you remove an address or turn the webhook off, events still waiting and their retries stop, and unticking an event stops waiting events of that kind for good, even if you tick it again before they would have been sent.
 - Leave the box empty to turn the webhook off. The addresses are stored in the encrypted settings database and included in encrypted backups; treat them like passwords, because anyone who knows one can send events to it. A restored backup keeps them: after restoring onto a different computer or network, check them under **Webhook for calls** and send a test event. Ringmeow 1.0.22 and earlier ignore the addresses saved when **Ended** is unticked, so a backup restored into one of those versions has the webhook turned off, with no addresses: add them again there if you need the webhook. The same applies if you install 1.0.22 or earlier over a newer version by hand, without restoring a backup: that version drops those addresses the next time it saves its settings. Automatic rollback after a failed update is not affected, because it restores the earlier data first. The Log only ever shows the device's name and port.
 
-For Home Assistant, create an automation with a **Webhook** trigger and use `http://<home-assistant-IP>:8123/api/webhook/<webhook-id>`.
+For Home Assistant, create an automation with a **Webhook** trigger and use `http://<home-assistant-IP>:8123/api/webhook/<webhook-id>`. To act on a new message only, add the condition `{{ trigger.json.result == "Left a voicemail" }}` with **Ended** ticked; to show how many are waiting, tick **Voicemail** and use `{{ trigger.json.new_messages }}`.
 
 ## Log
 
