@@ -458,7 +458,7 @@ func (o *outgoingCalls) inviteMailbox(next func(), req *sip.Request, respond fun
 		if identity == "" {
 			continue
 		}
-		if assigned, _ := state.accountRoute(identity, o.shared); assigned == route {
+		if slices.Contains(state.ringLines(identity, o.shared), route) {
 			linked = append(linked, identity)
 		}
 	}

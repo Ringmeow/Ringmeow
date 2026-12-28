@@ -523,6 +523,9 @@ func (b *backupManager) prepareRestore(ctx context.Context, blob []byte, passphr
 	if !hmac.Equal([]byte(data.Installation), []byte(b.backupInstallationID())) {
 		// Keep each dedicated login dormant until a matching PairSuccess.
 		for id, route := range values.AccountSIP {
+			if route.Phone {
+				continue // needs no WhatsApp link
+			}
 			route.PendingPair = true
 			values.AccountSIP[id] = route
 		}

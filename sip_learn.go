@@ -172,6 +172,7 @@ type runtimeStatus struct {
 	SIPProtocol      string       `json:"sipProtocol"`
 	AdminMode        string       `json:"adminMode"`
 	AdminLAN         string       `json:"adminLan,omitempty"`
+	SoundLast        int          `json:"soundLast,omitempty"` // the last port for sound, if not 17015
 }
 
 func (s *runtimeStatus) setDevices(peer netip.Addr, extra []netip.Addr, network netip.Prefix) {
@@ -260,7 +261,7 @@ func (p *adminPasswords) keepLearnedPhone(ctx context.Context, connection dashbo
 		// Dedicated logins that used the old default device stay with it.
 		next.AccountSIP = cloneAccountSIP(next.AccountSIP)
 		for key, entry := range next.AccountSIP {
-			if entry.PeerIP == "" {
+			if entry.PeerIP == "" && !entry.Phone {
 				entry.PeerIP = oldDefault.String()
 				next.AccountSIP[key] = entry
 			}
@@ -269,7 +270,7 @@ func (p *adminPasswords) keepLearnedPhone(ctx context.Context, connection dashbo
 	if account != "" {
 		entry := next.AccountSIP[account]
 		entry.PeerIP = addr.String()
-		if addr == oldDefault {
+		if addr == oldDefault && !entry.Phone {
 			entry.PeerIP = ""
 		}
 		next.AccountSIP = cloneAccountSIP(next.AccountSIP)

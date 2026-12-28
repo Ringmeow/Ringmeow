@@ -1,0 +1,612 @@
+package main
+
+import (
+	"context"
+	"math"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/emiago/diago"
+	"github.com/emiago/diago/audio"
+	"github.com/emiago/diago/media"
+	"github.com/emiago/sipgo"
+	"github.com/emiago/sipgo/sip"
+)
+
+// house is Ringmeow with real SIP phones, all on this computer.
+type house struct {
+	t         *testing.T
+	ctx       context.Context
+	passwords *adminPasswords
+	admin     string
+	shared    *registrar
+	accounts  *whatsappAccounts
+	calls     *outgoingCalls
+	port      int
+}
+
+// homePhone is one phone. With pickUp set it answers; its sound is a tone.
+type homePhone struct {
+	house    *house
+	user     string
+	password string
+	port     int
+	phone    *diago.Diago
+	client   *sipgo.Client
+	rang     atomic.Int32
+	shown    atomic.Pointer[string] // who rang it
+	answer   chan bool              // true picks up, false refuses
+	talking  chan *talk
+}
+
+type talk struct {
+	ended context.Context
+	hz    atomic.Int64 // what is heard
+	hang  func()
+}
+
+const phoneTestPassword = "test-only sufficiently long password for "
+
+func newHouse(t *testing.T) *house {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	t.Cleanup(cancel)
+	h := &house{t: t, ctx: ctx, port: udpPort(t)}
+	h.passwords, h.admin = testPasswords(t)
+	h.shared = &registrar{peer: mustAddr("127.0.0.1"), user: "6001", password: phoneTestPassword + "6001", protocol: "udp"}
+	h.passwords.values.OutgoingCalls, h.passwords.values.SharedSIPDisabled = false, false
+	h.passwords.initializeRoutes(h.shared)
+	h.accounts = &whatsappAccounts{}
+	ua, err := sipgo.NewUA()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ua.Close() })
+	server, err := sipgo.NewServer(ua)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.OnRegister(func(req *sip.Request, tx sip.ServerTransaction) { h.passwords.register(h.shared, req, tx) })
+	dialogs := &sipDialogPeers{registrar: h.shared}
+	ringmeow := diago.NewDiago(ua, diago.WithServer(server), diago.WithServerRequestMiddleware(dialogs.middleware),
+		diago.WithMediaConfig(diago.MediaConfig{Codecs: []media.Codec{media.CodecAudioAlaw, media.CodecAudioUlaw}}),
+		diago.WithTransport(diago.Transport{Transport: "udp", BindHost: "127.0.0.1", BindPort: h.port, RewriteContact: true}))
+	gate, err := newCallGate("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.calls = &outgoingCalls{passwords: h.passwords, accounts: h.accounts, shared: h.shared, dialogs: dialogs, slot: gate,
+		ringer: phoneRinger{phone: ringmeow, dialogs: dialogs, note: func(string) {}}}
+	dialogs.outgoing = h.calls
+	if err := ringmeow.ServeBackground(ctx, h.calls.serve); err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
+// addPhone adds a phone to Ringmeow and signs it in.
+func (h *house) addPhone(number, name string, codec media.Codec) *homePhone {
+	h.t.Helper()
+	if err := h.passwords.addPhone(h.ctx, h.shared, h.admin, number, name, phoneTestPassword+number); err != nil {
+		h.t.Fatal(err)
+	}
+	return h.signIn(number, codec)
+}
+
+func (h *house) signIn(user string, codec media.Codec) *homePhone {
+	h.t.Helper()
+	p := &homePhone{house: h, user: user, password: phoneTestPassword + user, port: udpPort(h.t), answer: make(chan bool, 4), talking: make(chan *talk, 4)}
+	ua, err := sipgo.NewUA()
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	h.t.Cleanup(func() { ua.Close() })
+	p.phone = diago.NewDiago(ua, diago.WithMediaConfig(diago.MediaConfig{Codecs: []media.Codec{codec, media.CodecTelephoneEvent8000}}),
+		diago.WithTransport(diago.Transport{Transport: "udp", BindHost: "127.0.0.1", BindPort: p.port}))
+	if err := p.phone.ServeBackground(h.ctx, p.ringing); err != nil {
+		h.t.Fatal(err)
+	}
+	if p.client, err = sipgo.NewClient(ua, sipgo.WithClientHostname("127.0.0.1"), sipgo.WithClientPort(p.port)); err != nil {
+		h.t.Fatal(err)
+	}
+	register := sip.NewRequest(sip.REGISTER, sip.Uri{Host: "127.0.0.1", Port: h.port})
+	contact := sip.Uri{User: user, Host: "127.0.0.1", Port: p.port}
+	register.AppendHeader(&sip.ToHeader{Address: contact})
+	register.AppendHeader(&sip.ContactHeader{Address: contact})
+	res, err := p.client.Do(h.ctx, register)
+	if err == nil && res.StatusCode == 401 {
+		res, err = p.client.DoDigestAuth(h.ctx, register, res, sipgo.DigestAuth{Username: user, Password: p.password})
+	}
+	if err != nil || res.StatusCode != 200 {
+		h.t.Fatal("signing in as", user, res, err)
+	}
+	return p
+}
+
+func (p *homePhone) ringing(d *diago.DialogServerSession) {
+	name := d.InviteRequest.From().DisplayName + " " + d.FromUser()
+	p.shown.Store(&name)
+	p.rang.Add(1)
+	if d.Ringing() != nil {
+		return
+	}
+	select {
+	case <-d.Context().Done():
+	case <-p.house.ctx.Done():
+	case pick := <-p.answer:
+		if !pick {
+			_ = d.Respond(486, "Busy Here", nil)
+			return
+		}
+		med, err := d.Answer(diago.AnswerOptions{})
+		if err != nil {
+			return
+		}
+		p.talking <- p.talk(d.Context(), med, func() { _ = d.Hangup(p.house.ctx) })
+		<-d.Context().Done()
+	}
+}
+
+// talk plays the phone's own tone (its number in Hz, about) and notes the
+// pitch of what it hears.
+func (p *homePhone) talk(ctx context.Context, med *diago.DialogMedia, hang func()) *talk {
+	call := &talk{ended: ctx, hang: hang}
+	var props diago.MediaProps
+	reader, err := med.AudioReader(diago.WithAudioReaderMediaProps(&props))
+	if err != nil {
+		p.house.t.Error(err)
+		return call
+	}
+	writer, err := med.AudioWriter()
+	if err != nil {
+		p.house.t.Error(err)
+		return call
+	}
+	encoder, _ := audio.NewPCMEncoder(props.Codec.PayloadType)
+	decoder, _ := audio.NewPCMDecoder(props.Codec.PayloadType)
+	go func() {
+		for i := 0; ctx.Err() == nil; i++ {
+			var pcm, payload []byte
+			for j := range 160 {
+				pcm = appendSample(pcm, int(8000*math.Sin(2*math.Pi*float64(p.hz())*float64(i*160+j)/8000)))
+			}
+			payload = make([]byte, 160)
+			if _, err := encoder.EncoderTo(payload, pcm); err != nil {
+				return
+			}
+			if _, err := writer.Write(payload); err != nil {
+				return
+			}
+		}
+	}()
+	go func() {
+		payload, pcm := make([]byte, media.RTPBufSize), make([]byte, 4096)
+		var samples []int16
+		for {
+			n, err := reader.Read(payload)
+			if err != nil {
+				return
+			}
+			if n, err = decoder.DecoderTo(pcm, payload[:n]); err != nil {
+				return
+			}
+			for i := 0; i+1 < n; i += 2 {
+				samples = append(samples, int16(uint16(pcm[i])|uint16(pcm[i+1])<<8))
+			}
+			if len(samples) >= 4000 { // half a second
+				ups := int64(0)
+				for i := 1; i < len(samples); i++ {
+					if samples[i-1] < 0 && samples[i] >= 0 {
+						ups++
+					}
+				}
+				call.hz.Store(ups * 2)
+				samples = samples[:0]
+			}
+		}
+	}()
+	return call
+}
+
+func (p *homePhone) hz() int { return 300 + 100*int(p.user[len(p.user)-1]-'0') }
+
+// dial calls a number. code is the last answer.
+func (p *homePhone) dial(ctx context.Context, number string) (*talk, int) {
+	code := 0
+	d, med, err := p.phone.Invite(ctx, sip.Uri{User: number, Host: "127.0.0.1", Port: p.house.port}, diago.InviteOptions{
+		Transport: "udp", Username: p.user, Password: p.password,
+		OnResponse: func(res *sip.Response) error { code = res.StatusCode; return nil },
+	})
+	if err != nil {
+		return nil, code
+	}
+	return p.talk(d.Context(), med, func() { _ = d.Hangup(p.house.ctx) }), code
+}
+
+func (h *house) eventually(what string, done func() bool) {
+	h.t.Helper()
+	for limit := time.Now().Add(8 * time.Second); !done(); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(limit) {
+			h.t.Fatal("waited for", what)
+		}
+	}
+}
+
+// allFree waits until no call between phones is left behind.
+func (h *house) allFree() {
+	h.t.Helper()
+	h.eventually("every phone to be free", func() bool {
+		h.calls.between.mu.Lock()
+		h.calls.slot.holdMu.Lock()
+		defer h.calls.between.mu.Unlock()
+		defer h.calls.slot.holdMu.Unlock()
+		active := 0
+		h.calls.dialogs.active.Range(func(any, any) bool { active++; return true })
+		return h.calls.between.calls == 0 && len(h.calls.between.lines) == 0 && h.calls.slot.holds == 0 && active == 0
+	})
+}
+
+func about(got int64, want int) bool { return math.Abs(float64(got)-float64(want)) <= 12 }
+
+func TestCallsBetweenPhones(t *testing.T) {
+	h := newHouse(t) // calls to WhatsApp are off: phones still call each other
+	kitchen := h.signIn("6001", media.CodecAudioAlaw)
+	office := h.addPhone("202", "Office", media.CodecAudioUlaw) // another codec
+	bedroom := h.addPhone("203", "Bedroom", media.CodecAudioAlaw)
+
+	t.Run("one phone calls another", func(t *testing.T) {
+		office.answer <- true
+		mine, code := bedroom.dial(h.ctx, "202")
+		if mine == nil {
+			t.Fatal("not connected:", code)
+		}
+		theirs := <-office.talking
+		if shown := *office.shown.Load(); shown != "Bedroom 203" {
+			t.Errorf("the phone showed %q", shown)
+		}
+		h.eventually("both to hear each other", func() bool { return about(mine.hz.Load(), office.hz()) && about(theirs.hz.Load(), bedroom.hz()) })
+		if h.calls.slot.busy() {
+			t.Error("a call within the house takes the line for WhatsApp calls")
+		}
+		theirs.hang()
+		h.eventually("the other phone to be hung up", func() bool { return mine.ended.Err() != nil })
+		h.allFree()
+	})
+	t.Run("the caller gives up", func(t *testing.T) {
+		before := office.rang.Load()
+		giving, stop := context.WithCancel(h.ctx)
+		go func() {
+			h.eventually("it to ring", func() bool { return office.rang.Load() > before })
+			stop()
+		}()
+		if call, _ := kitchen.dial(giving, "202"); call != nil {
+			t.Fatal("connected")
+		}
+		h.allFree()
+	})
+	t.Run("all phones", func(t *testing.T) {
+		before := []int32{kitchen.rang.Load(), office.rang.Load(), bedroom.rang.Load()}
+		go func() {
+			h.eventually("both to ring", func() bool { return kitchen.rang.Load() > before[0] && bedroom.rang.Load() > before[2] })
+			bedroom.answer <- true
+		}()
+		mine, code := office.dial(h.ctx, "10")
+		if mine == nil {
+			t.Fatal("not connected:", code)
+		}
+		if shown := *kitchen.shown.Load(); shown != "All phones: Office 202" {
+			t.Errorf("the phone showed %q", shown)
+		}
+		if office.rang.Load() != before[1] {
+			t.Error("the phone rang itself")
+		}
+		theirs := <-bedroom.talking
+		h.eventually("sound", func() bool { return about(mine.hz.Load(), bedroom.hz()) && about(theirs.hz.Load(), office.hz()) })
+		// The phone that did not answer is free again, the ones that talk are not.
+		kitchen.answer <- true
+		second, code := kitchen.dial(h.ctx, "203")
+		if second != nil || code != 486 {
+			t.Error("a phone that is talking:", code)
+		}
+		<-kitchen.answer
+		mine.hang()
+		h.eventually("the other phone to be hung up", func() bool { return theirs.ended.Err() != nil })
+		h.allFree()
+	})
+	t.Run("two pick up at once", func(t *testing.T) {
+		for range 5 {
+			kitchen.answer <- true
+			bedroom.answer <- true
+			mine, code := office.dial(h.ctx, "10")
+			if mine == nil {
+				t.Fatal("not connected:", code)
+			}
+			h.eventually("one of them only", func() bool {
+				open := 0
+				for _, p := range []*homePhone{kitchen, bedroom} {
+					select {
+					case call := <-p.talking:
+						if call.ended.Err() == nil {
+							p.talking <- call
+							open++
+						}
+					default:
+					}
+				}
+				return open == 1
+			})
+			mine.hang()
+			for _, p := range []*homePhone{kitchen, bedroom} {
+				h.eventually("it to end", func() bool {
+					select {
+					case call := <-p.talking:
+						if call.ended.Err() == nil {
+							p.talking <- call
+							return false
+						}
+					case <-p.answer: // was stopped before it picked up
+					default:
+					}
+					return true
+				})
+			}
+			h.allFree()
+			for _, p := range []*homePhone{kitchen, bedroom} {
+				select {
+				case <-p.answer:
+				default:
+				}
+			}
+		}
+	})
+	t.Run("refused", func(t *testing.T) {
+		office.answer <- false
+		if call, code := bedroom.dial(h.ctx, "202"); call != nil || code != 480 {
+			t.Error("a busy phone:", code)
+		}
+		for number, want := range map[string]int{"203": 480, "204": 403, "999": 403, "112": 403, "07700900123": 403} {
+			if call, code := bedroom.dial(h.ctx, number); call != nil || code != want {
+				t.Errorf("%s: %d, want %d", number, code, want)
+			}
+		}
+		stranger := *bedroom
+		stranger.password = "another password, also long enough"
+		if call, code := stranger.dial(h.ctx, "202"); call != nil || code == 480 {
+			t.Error("a wrong password got through:", code)
+		}
+		// Calls to WhatsApp on: an extension still never goes there.
+		h.passwords.mu.Lock()
+		h.passwords.values.OutgoingCalls, h.passwords.values.OutgoingRegion = true, "GB"
+		h.passwords.unlock()
+		if err := h.passwords.removePhone(h.ctx, h.admin, "phone/202"); err != nil {
+			t.Fatal(err)
+		}
+		if call, code := bedroom.dial(h.ctx, "202"); call != nil || code == 0 || code == 480 {
+			t.Error("a phone that was removed:", code)
+		}
+		if call, code := office.dial(h.ctx, "203"); call != nil || code != 403 {
+			t.Error("from a phone that was removed:", code)
+		}
+		h.allFree()
+	})
+}
+
+func TestTwoPhonesCallEachOther(t *testing.T) {
+	a, b, c := &registrar{user: "1"}, &registrar{user: "2"}, &registrar{user: "3"}
+	var use phonesInUse
+	free, answered, done := use.take(a, []readyPhone{{line: b}, {line: c}})
+	if len(free) != 2 {
+		t.Fatal(free)
+	}
+	if free, _, _ := use.take(b, []readyPhone{{line: a}}); free != nil {
+		t.Fatal("both rang")
+	}
+	answered(b)
+	other, _, end := use.take(b, []readyPhone{{line: a}, {line: c}}) // b keeps one call waiting and rings the rest
+	if len(other) != 1 || other[0].line != c {
+		t.Fatal("c must ring:", other)
+	}
+	done()
+	done()
+	answered(b)
+	if use.lines[c] != 1 || use.lines[b] != 1 || use.lines[a] != 0 || use.calls != 1 {
+		t.Fatal(use.lines, use.calls)
+	}
+	end()
+	if len(use.lines) != 0 || use.calls != 0 {
+		t.Fatal(use.lines, use.calls)
+	}
+	for range maxPhoneCalls {
+		if free, _, _ := use.take(&registrar{}, []readyPhone{{line: &registrar{}}}); free == nil {
+			t.Fatal("refused")
+		}
+	}
+	if free, _, _ := use.take(&registrar{}, []readyPhone{{line: &registrar{}}}); free != nil {
+		t.Fatal("too many calls")
+	}
+}
+
+func TestExtensions(t *testing.T) {
+	p, admin := testPasswords(t)
+	p.values.SharedSIPDisabled = false
+	shared := &registrar{user: "6001"}
+	p.initializeRoutes(shared)
+	add := func(number string) error {
+		return p.addPhone(t.Context(), shared, admin, number, "Phone "+number, phoneTestPassword+number)
+	}
+	for _, number := range []string{"", "1", "1234567", "2a", "999", "112", "101", "911", "000", "15", "18000", "116123", "6001", "10", "1571"} {
+		if err := add(number); err == nil {
+			t.Errorf("%q was accepted", number)
+		}
+	}
+	for _, number := range []string{"20", "201", "2001", "123456"} {
+		if err := add(number); err != nil {
+			t.Errorf("%s: %v", number, err)
+		}
+	}
+	if add("201") == nil {
+		t.Error("an extension twice")
+	}
+	if err := p.addPhone(t.Context(), shared, "wrong", "204", "", phoneTestPassword+"204"); err == nil {
+		t.Error("without the admin password")
+	}
+	if err := p.addPhone(t.Context(), shared, admin, "204", "", phoneTestPassword+"201"); err == nil {
+		t.Error("with another phone's password")
+	}
+	// It is all still there after a restart, and none is taken for the login
+	// of an account that is not linked any more.
+	again, err := loadAdminPasswords(t.Context(), p.db, "", "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := again.pruneOrphanSIP(t.Context(), nil, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	again.initializeRoutes(shared)
+	state := again.forCall()
+	if lines, all, ok := state.dialled("201", shared, shared); !ok || all || len(lines) != 1 || lines[0].login() != "201" {
+		t.Error("201:", lines, all, ok)
+	}
+	if lines, all, ok := state.dialled("10", state.routes["phone/20"], shared); !ok || !all || len(lines) != 4 {
+		t.Error("all phones:", lines, all, ok)
+	}
+	if lines, _, ok := state.dialled("6001", shared, shared); !ok || len(lines) != 0 {
+		t.Error("itself:", lines, ok)
+	}
+}
+
+// Logins from before phones could call each other keep working, whatever their
+// number, and never take a number people dial for help.
+func TestOlderLoginNumbers(t *testing.T) {
+	logins := func(numbers ...string) callState {
+		v := passwordValues{SIPUser: "6001", AccountSIP: map[string]accountSIP{}}
+		c := callState{routes: map[string]*registrar{}}
+		for _, number := range numbers {
+			v.AccountSIP["account"+number] = accountSIP{User: number}
+			c.routes["account"+number] = &registrar{user: number}
+		}
+		c.values = v
+		return c
+	}
+	shared := &registrar{user: "6001"}
+	for _, number := range []string{"999", "101", "112", "7", "1234567"} {
+		if _, _, ok := logins(number).dialled(number, shared, shared); ok {
+			t.Errorf("%s rings a phone", number)
+		}
+	}
+	// A login 10 is that phone; the number for all phones gives way.
+	state := logins("10", "20")
+	if lines, all, ok := state.dialled("10", shared, shared); !ok || all || len(lines) != 1 || lines[0].login() != "10" {
+		t.Error("10:", lines, all, ok)
+	}
+	if number := state.values.ringAllNumber(); number != "" {
+		t.Error("the number for all phones is", number)
+	}
+	// The voicemail number stays the voicemail number.
+	state = logins("1571")
+	state.values.Voicemail = voicemailSettings{On: true, Dial: "1571"}
+	if _, _, ok := state.dialled("1571", shared, shared); ok {
+		t.Error("1571 rings a phone")
+	}
+}
+
+func TestWhichPhonesRing(t *testing.T) {
+	p, admin := testPasswords(t)
+	p.values.SharedSIPDisabled = false
+	shared := &registrar{user: "6001"}
+	p.initializeRoutes(shared)
+	const john, sarah = "447700900123@s.whatsapp.net", "447700900124@s.whatsapp.net"
+	for _, number := range []string{"201", "202"} {
+		if err := p.addPhone(t.Context(), shared, admin, number, "", phoneTestPassword+number); err != nil {
+			t.Fatal(err)
+		}
+	}
+	own := phoneTestPassword + "6002"
+	if err := p.changeAccountSIP(t.Context(), shared, sarah, admin, "6002", own, own, "", false); err != nil {
+		t.Fatal(err)
+	}
+	rings := func(account string) string {
+		var users []string
+		for _, line := range p.forCall().ringLines(account, shared) {
+			users = append(users, line.login())
+		}
+		return strings.Join(users, " ")
+	}
+	from := func(line string) (string, bool) {
+		state := p.forCall()
+		return state.callsFrom(state.line(line, shared), shared, []string{john, sarah})
+	}
+	set := func(account string, lines ...string) {
+		t.Helper()
+		if err := p.setRings(t.Context(), account, lines); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// As before the update: nothing chosen, nothing changes.
+	if rings(john) != "6001" || rings(sarah) != "6002" {
+		t.Fatal(rings(john), rings(sarah))
+	}
+	if account, _ := from("phone/201"); account != "" {
+		t.Error("a phone no account rings on can call from", account)
+	}
+	set(john, "phone/201", "phone/201", sarah, sharedLine)
+	set(sarah, sharedLine, "phone/201")
+	if rings(john) != "6001 201 6002" || rings(sarah) != "6002 6001 201" {
+		t.Fatal(rings(john), "/", rings(sarah))
+	}
+	if err := p.setRings(t.Context(), john, []string{"phone/999"}); err == nil {
+		t.Error("a phone that is not there")
+	}
+	if account, several := from("phone/201"); account != "" || !several {
+		t.Error("it is not known which account:", account)
+	}
+	if account, _ := from(sarah); account != sarah {
+		t.Error("an account's own line calls from that account, not", account)
+	}
+	if err := p.setCallsFrom(t.Context(), "phone/201", sarah); err != nil {
+		t.Fatal(err)
+	}
+	if account, _ := from("phone/201"); account != sarah {
+		t.Error("chosen, but it calls from", account)
+	}
+	set(sarah) // the choice only counts while the account rings there
+	if account, _ := from("phone/201"); account != john {
+		t.Error("only one account left, but it calls from", account)
+	}
+	set(sarah, "phone/201")
+	// A phone that is removed leaves nothing behind for the next with its number.
+	if err := p.removePhone(t.Context(), admin, "phone/201"); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.addPhone(t.Context(), shared, admin, "201", "New", phoneTestPassword+"201b"); err != nil {
+		t.Fatal(err)
+	}
+	if rings(john) != "6001 6002" || rings(sarah) != "6002" {
+		t.Fatal(rings(john), "/", rings(sarah))
+	}
+	// Nor does an account's own line.
+	if err := p.changeAccountSIP(t.Context(), shared, sarah, admin, "", "", "", "", true); err != nil {
+		t.Fatal(err)
+	}
+	if rings(john) != "6001" || rings(sarah) != "6001" || len(p.forCall().values.CallsFrom) != 0 {
+		t.Fatal(rings(john), "/", rings(sarah), p.forCall().values.CallsFrom)
+	}
+	routes := lineAccounts(p, &whatsappAccounts{entries: []*pairing{{identity: john}}}, shared)
+	if len(routes) != 3 || len(routes[shared]) != 1 || len(routes[p.forCall().line("phone/202", shared)]) != 0 {
+		t.Error("lights:", routes)
+	}
+}
+
+func TestSoundPorts(t *testing.T) {
+	for _, test := range []struct {
+		more     string
+		web, sip int
+		last     int
+	}{{"", 8443, 5060, 17015}, {"1", 8443, 5060, 17127}, {"1", 17016, 5060, 17015}, {"1", 443, 17127, 17015}, {"1", 443, 17128, 17127}} {
+		if last, _ := soundPorts(test.more, servicePorts{Web: test.web, SIP: test.sip}); last != test.last {
+			t.Errorf("%+v: %d", test, last)
+		}
+	}
+}

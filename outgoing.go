@@ -31,6 +31,8 @@ type outgoingCalls struct {
 	voicemail *voicemailBox // may be nil
 	listening sync.Map      // call ID to the keys of a phone listening to voicemail
 	playing   atomic.Bool   // one phone listens at a time
+	ringer    phoneRinger   // for calls between phones
+	between   phonesInUse   // by calls between phones
 
 	mu         sync.Mutex
 	challenges map[string]inviteChallenge
@@ -60,6 +62,7 @@ type outgoingTarget struct {
 	account string   // linked account identity, for the Recent calls list
 	mailbox *mailbox // the phone dialled the voicemail number, not a call
 	keys    *phoneKeys
+	phones  *phoneCall // the phone dialled other home phones
 }
 
 // outgoingLabel is how an outgoing call's number shows in Recent calls: the
@@ -107,7 +110,10 @@ func (o *outgoingCalls) invite(next func(), req *sip.Request, tx sip.ServerTrans
 	state := o.passwords.forCall()
 	settings := state.values
 	mailboxCall := o.voicemail.on() && req.Recipient.User != "" && req.Recipient.User == o.voicemail.settings.Load().DialNumber()
-	if !(settings.OutgoingCalls || mailboxCall) || !strings.EqualFold(req.Transport(), o.shared.protocol) {
+	// Who calls is checked below; until then it only matters that a phone was dialled.
+	_, _, phoneNumber := state.dialled(req.Recipient.User, nil, o.shared)
+	phoneNumber = phoneNumber && !mailboxCall
+	if !(settings.OutgoingCalls || mailboxCall || phoneNumber) || !strings.EqualFold(req.Transport(), o.shared.protocol) {
 		respond(403, "Forbidden")
 		return
 	}
@@ -121,7 +127,7 @@ func (o *outgoingCalls) invite(next func(), req *sip.Request, tx sip.ServerTrans
 		return
 	}
 	number, valid := outgoingNumber(req.Recipient.User, settings.OutgoingRegion)
-	if !valid && !mailboxCall {
+	if !valid && !mailboxCall && !phoneNumber {
 		respond(484, "Use a full number")
 		return
 	}
@@ -155,22 +161,24 @@ func (o *outgoingCalls) invite(next func(), req *sip.Request, tx sip.ServerTrans
 		o.inviteMailbox(next, req, respond, peer, state, route)
 		return
 	}
-	var account *pairing
-	for _, candidate := range o.accounts.list() {
-		identity := candidate.sipIdentity()
-		if identity == "" {
-			continue
-		}
-		assigned, _ := state.accountRoute(identity, o.shared)
-		if assigned != route {
-			continue
-		}
-		if account != nil {
-			respond(403, "Choose a dedicated SIP account")
-			return
-		}
-		account = candidate
+	if phoneNumber {
+		lines, all, _ := state.dialled(req.Recipient.User, route, o.shared)
+		o.invitePhones(next, req, respond, peer, state, route, lines, all)
+		return
 	}
+	var account *pairing
+	pairs, linked := make(map[string]*pairing), []string{}
+	for _, candidate := range o.accounts.list() {
+		if identity := candidate.sipIdentity(); identity != "" {
+			pairs[identity], linked = candidate, append(linked, identity)
+		}
+	}
+	from, several := state.callsFrom(route, o.shared, linked)
+	if several {
+		respond(403, "Choose which account this phone calls from")
+		return
+	}
+	account = pairs[from]
 	if account == nil || account.calls == nil || !account.client.IsLoggedIn() || account.root.Err() != nil {
 		respond(480, "WhatsApp account unavailable")
 		return
@@ -344,6 +352,10 @@ func (o *outgoingCalls) serve(d *diago.DialogServerSession) {
 	target := targetValue.(outgoingTarget)
 	if target.mailbox != nil {
 		o.callMailbox(d, target)
+		return
+	}
+	if target.phones != nil {
+		o.connectPhones(d, target)
 		return
 	}
 	ctx, cancel := context.WithCancel(target.context)

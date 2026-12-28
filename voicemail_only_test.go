@@ -260,7 +260,7 @@ func TestHowACallEndedIsNeverLost(t *testing.T) {
 			return ended
 		}
 		// A zero Call is not ringing, as one that has ended.
-		b.forward(t.Context(), &meowcaller.Call{}, early(), "id", caller{}, &registrar{}, nil, func() {}, nil, false)
+		b.forward(t.Context(), &meowcaller.Call{}, early(), "id", caller{}, []*registrar{{}}, nil, func() {}, nil, false)
 		if got := logged(); got != want {
 			t.Errorf("%q, home phones: %q, want %q", reason, got, want)
 		}
@@ -268,7 +268,7 @@ func TestHowACallEndedIsNeverLost(t *testing.T) {
 		// call history still has the reason.
 		late := &endingCall{}
 		waiting := watchEnd(late)
-		b.forward(t.Context(), &meowcaller.Call{}, waiting, "id", caller{}, &registrar{}, nil, func() { time.AfterFunc(20*time.Millisecond, func() { late.fn(reason) }) }, nil, false)
+		b.forward(t.Context(), &meowcaller.Call{}, waiting, "id", caller{}, []*registrar{{}}, nil, func() { time.AfterFunc(20*time.Millisecond, func() { late.fn(reason) }) }, nil, false)
 		if got := logged(); got != want {
 			t.Errorf("%q, told after the line was freed: %q, want %q", reason, got, want)
 		}

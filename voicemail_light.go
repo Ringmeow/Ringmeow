@@ -165,11 +165,17 @@ func (r *registrar) signedIn() (sip.Uri, bool) {
 // lineAccounts is which linked accounts ring on each line.
 func lineAccounts(passwords *adminPasswords, accounts *whatsappAccounts, shared *registrar) map[*registrar][]string {
 	state := passwords.forCall()
-	routes := make(map[*registrar][]string)
+	// Every line, so that the light goes out on a phone no account rings on
+	// any more.
+	routes := map[*registrar][]string{shared: nil}
+	for _, line := range state.routes {
+		routes[line] = nil
+	}
 	for _, account := range accounts.list() {
 		if identity := account.sipIdentity(); identity != "" {
-			route, _ := state.accountRoute(identity, shared)
-			routes[route] = append(routes[route], identity)
+			for _, line := range state.ringLines(identity, shared) {
+				routes[line] = append(routes[line], identity)
+			}
 		}
 	}
 	return routes

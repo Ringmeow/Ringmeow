@@ -18,6 +18,25 @@ type servicePorts struct {
 	SIP int
 }
 
+// The sound of calls uses two ports for each phone that rings or talks. More
+// phones need more ports, which the Debian package's firewall helper opens;
+// elsewhere, and if one of them is in use here already, it stays at eight.
+const (
+	soundFirst     = 17000
+	soundLast      = 17015
+	soundLastMore  = 17127
+	ringsAtOnce    = 5
+	ringsAtOnceAll = maxPhones + 10
+)
+
+func soundPorts(more string, ports servicePorts) (last, rings int) {
+	taken := func(port int) bool { return port > soundLast && port <= soundLastMore }
+	if more != "1" || taken(ports.Web) || taken(ports.SIP) {
+		return soundLast, ringsAtOnce
+	}
+	return soundLastMore, ringsAtOnceAll
+}
+
 func validHighPort(port int) bool {
 	return port >= 1024 && port <= 65535 && (port < 17000 || port > 17015)
 }

@@ -34,6 +34,8 @@ type accountSIP struct {
 	// number's line again.
 	Revoked     bool   `json:",omitempty"`
 	PeerIP      string `json:",omitempty"`
+	Label       string `json:",omitempty"` // the name of a phone of its own (phones.go)
+	Phone       bool   `json:",omitempty"` // belongs to no WhatsApp account
 	User        string
 	SHA256      string
 	MD5         string
@@ -61,6 +63,9 @@ func (v accountSIP) valid() bool {
 
 func (v accountSIP) registrar(shared *registrar) *registrar {
 	peer := shared.device()
+	if v.Phone {
+		peer = netip.Addr{} // learned when it signs in, or its PeerIP
+	}
 	// In home-network mode the line learns its phone's address at login.
 	if home, _ := shared.access.homeNetwork(); v.PeerIP != "" && !home.IsValid() {
 		peer, _ = netip.ParseAddr(v.PeerIP)
@@ -68,7 +73,12 @@ func (v accountSIP) registrar(shared *registrar) *registrar {
 			peer = netip.Addr{}
 		}
 	}
-	return &registrar{peer: peer, access: shared.access, protocol: shared.protocol, user: v.User, sip256: v.SHA256, sipMD5: v.MD5}
+	line := &registrar{peer: peer, access: shared.access, protocol: shared.protocol, user: v.User, sip256: v.SHA256, sipMD5: v.MD5}
+	if v.Phone {
+		first, more := shared.devices()
+		line.anyDevice, line.approvedPeers = true, append(more, first)
+	}
+	return line
 }
 
 func (p *adminPasswords) initializeRoutes(shared *registrar) {
@@ -135,7 +145,7 @@ func (p *adminPasswords) changeAccountSIP(ctx context.Context, shared *registrar
 		next.AccountSIP = make(map[string]accountSIP)
 	}
 	if useShared {
-		delete(next.AccountSIP, account)
+		next.dropLogin(account)
 	} else {
 		if saved := next.AccountSIP[account]; (saved.PendingPair && !saved.Revoked) || p.unlinked[account] {
 			// The link ended (or was never confirmed here) after the page
@@ -185,7 +195,7 @@ func (p *adminPasswords) changeAccountSIP(ctx context.Context, shared *registrar
 					// calls must not fall back to the shared line. Not
 					// once that number has paired again (turning the login
 					// back on may still wait for a save).
-					delete(next.AccountSIP, key)
+					next.dropLogin(key)
 					continue
 				}
 				return errors.New("Choose a username and password distinct from the other SIP accounts.")
@@ -350,7 +360,7 @@ func (p *adminPasswords) parkOwnerLocked(identity string) string {
 func (p *adminPasswords) pruneOrphanSIP(ctx context.Context, linked map[string]bool, now time.Time) error {
 	if err := p.pruneAccountSIP(ctx, func(identity string) bool {
 		saved := p.values.AccountSIP[identity]
-		return !linked[identity] && !saved.Revoked && !saved.parked() && !saved.PendingPair
+		return !linked[identity] && !saved.Phone && !saved.Revoked && !saved.parked() && !saved.PendingPair
 	}); err != nil {
 		return err
 	}
@@ -586,7 +596,7 @@ func (p *adminPasswords) pruneAccountSIP(ctx context.Context, remove func(string
 	changed := false
 	for identity := range next.AccountSIP {
 		if remove(identity) {
-			delete(next.AccountSIP, identity)
+			next.dropLogin(identity)
 			changed = true
 		}
 	}
@@ -737,7 +747,7 @@ func (p *adminPasswords) resumeLinkedSIP(ctx context.Context, identity, device s
 func (p *adminPasswords) deleteLocked(ctx context.Context, identity string) {
 	next := p.values
 	next.AccountSIP = maps.Clone(next.AccountSIP)
-	delete(next.AccountSIP, identity)
+	next.dropLogin(identity)
 	if err := p.persist(ctx, next); err != nil {
 		log.Printf("Could not delete a switched-off SIP login (%v); Ringmeow tries again later.", err)
 		return
@@ -773,7 +783,7 @@ func (p *adminPasswords) dropExpiredLocked(ctx context.Context, identity string,
 	}
 	next := p.values
 	next.AccountSIP = maps.Clone(next.AccountSIP)
-	delete(next.AccountSIP, identity)
+	next.dropLogin(identity)
 	if err := p.persist(ctx, next); err != nil {
 		return true, err
 	}

@@ -382,7 +382,8 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		passwords.register(registry, req, tx)
 	})
 	dialogPeers := &sipDialogPeers{registrar: registry}
-	media.RTPPortStart, media.RTPPortEnd = 17000, 17015
+	soundEnd, ringsAtOnce := soundPorts(setting("MORE_SOUND_PORTS"), ports)
+	media.RTPPortStart, media.RTPPortEnd = soundFirst, soundEnd
 	phone := diago.NewDiago(ua, diago.WithServer(server),
 		diago.WithTransport(diago.Transport{Transport: protocol, BindHost: bind.String(), BindPort: sipPort, TLSConf: sipTLS, MediaSRTP: secureRTP, TLSURINoSIPS: true, RewriteContact: true}),
 		diago.WithMediaConfig(diago.MediaConfig{Codecs: []media.Codec{media.CodecAudioAlaw, media.CodecAudioUlaw}}),
@@ -416,7 +417,8 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 	}
 	connection.backupMailer = &backupMailer{backup: connection.backup, passwords: passwords, callers: callers, ports: connection.ports, send: sendMailWithFile, busy: callSlot.busy}
 	defer callSlot.close()
-	outgoing := &outgoingCalls{passwords: passwords, accounts: accounts, shared: registry, dialogs: dialogPeers, slot: callSlot, callers: callers, voicemail: voicemail}
+	outgoing := &outgoingCalls{passwords: passwords, accounts: accounts, shared: registry, dialogs: dialogPeers, slot: callSlot, callers: callers, voicemail: voicemail,
+		ringer: phoneRinger{phone: phone, dialogs: dialogPeers, atOnce: ringsAtOnce, note: sipNote}}
 	dialogPeers.outgoing = outgoing
 	alertRoute := func(pair *pairing) (*registrar, error) {
 		account := pair.sipIdentity()
@@ -566,7 +568,9 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 				})
 			}
 		})
-		pair.calls = (&bridge{phone: phone, dialogs: dialogPeers, route: func() *registrar {
+		pair.calls = (&bridge{phone: phone, dialogs: dialogPeers, ringsAtOnce: ringsAtOnce, lines: func() []*registrar {
+			return passwords.forCall().ringLines(pair.sipIdentity(), registry)
+		}, route: func() *registrar {
 			target, _ := passwords.forCall().accountRoute(pair.sipIdentity(), registry)
 			return target
 		}, allow: callers, silence: func(_ caller) bool {
@@ -661,6 +665,9 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		status := runtimeStatus{
 			PID: os.Getpid(), Bind: bind.String(), AdditionalPeers: approvedPeers,
 			WebPort: ports.Web, WebSecondaryPort: connection.secondaryWebPort, SIPPort: ports.SIP, SIPProtocol: protocol, AdminMode: connection.mode,
+		}
+		if soundEnd != soundLast {
+			status.SoundLast = soundEnd
 		}
 		status.setDevices(peer, approvedPeers, homeNetwork)
 		if lanAddress.IsValid() {
