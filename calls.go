@@ -90,8 +90,12 @@ func callerLabel(c caller) string {
 	case c.Phone != "":
 		return "+" + strings.TrimPrefix(c.Phone, "+")
 	}
-	return "Unknown caller"
+	return unknownCaller
 }
+
+// unknownCaller is shown when WhatsApp gives neither a number nor the caller
+// lists a name.
+const unknownCaller = "Unknown caller"
 
 // update applies change to a copy of the settings and saves it.
 func (p *adminPasswords) update(ctx context.Context, change func(*passwordValues)) error {

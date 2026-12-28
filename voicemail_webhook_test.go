@@ -93,6 +93,13 @@ func TestWebhookSaysHowManyMessages(t *testing.T) {
 	nothing("another event unticked")
 	settings.URLs = nil
 	nothing("turned off")
+	// Without a number and not in a list: there is no name to give either.
+	settings.URLs = []string{"http://192.168.1.20/hook"}
+	leave("hidden", callerLabel(caller{}), "", now.Add(3*time.Second))
+	sent = nil
+	if count.check(ctx, now); len(sent) != 1 || sent[0].Caller != "Unknown caller" || sent[0].Name != "" || sent[0].Number != "" {
+		t.Errorf("a hidden number: %+v", sent)
+	}
 	// Whatever changes a message wakes it at once.
 	for len(box.counted) != 0 {
 		<-box.counted

@@ -66,7 +66,7 @@ func (c *voicemailCount) check(ctx context.Context, now time.Time) {
 		if tally.fresh++; tally.fresh == 1 {
 			tally.newest = m.ID
 			event.Caller, event.Number, event.Line, event.Duration = m.Caller, m.Number, c.box.line(m.Account), m.Seconds
-			if m.Caller != m.Number {
+			if m.Caller != m.Number && m.Caller != unknownCaller {
 				event.Name = m.Caller
 			}
 		}
