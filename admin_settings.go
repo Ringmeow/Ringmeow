@@ -47,6 +47,7 @@ type passwordValues struct {
 	UpdateMailVersion     string            `json:",omitempty"` // version the update e-mail was handled for
 	Webhook               webhookSettings   `json:",omitempty"`
 	Voicemail             voicemailSettings `json:",omitempty"`
+	Household             householdPassword `json:",omitzero"` // for others in the home
 	Admin                 [32]byte
 	AdminSalt             [16]byte
 	SIPFingerprint        [32]byte
@@ -214,7 +215,11 @@ func (v *passwordValues) setSIP(user, input string) {
 }
 
 func validNewPassword(value string) bool {
-	return len(value) >= 24 && len(value) <= 128 && strings.TrimSpace(value) == value && !strings.ContainsAny(value, "\x00\r\n")
+	return len(value) >= 24 && plainPassword(value)
+}
+
+func plainPassword(value string) bool {
+	return len(value) <= 128 && strings.TrimSpace(value) == value && !strings.ContainsAny(value, "\x00\r\n")
 }
 
 func (p *adminPasswords) change(current, replacement, confirmation, sipUser string, sip *registrar) error {
@@ -271,6 +276,9 @@ func (p *adminPasswords) replacePassword(current, replacement, confirmation, sip
 			next.GuidePending = true
 			next.Menu.Offer = true
 			next.SeenVersion = appVersion // a new installation has nothing new to show
+		}
+		if next.Household.matches(replacement) {
+			return errors.New("Choose a password that is not the household password.")
 		}
 		next.AdminSetupPending = false
 		if err := next.setAdmin(replacement); err != nil {

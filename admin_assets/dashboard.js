@@ -468,7 +468,12 @@ function dashboardTarget(hash) {
   let id;
   try { id = decodeURIComponent(hash.replace(/^#/, "")); } catch { return null; }
   if (id === "overview") return { page: pages.get("overview"), target: null };
-  const target = document.getElementById(id);
+  let target = document.getElementById(id);
+  if (!target && id && "household" in pageRoot.dataset) {
+    // A page that was left out: say whose it is, and come back to it.
+    target = document.getElementById("admin-only");
+    document.getElementById("admin-sign-in").href = "/login?as=admin&view=" + encodeURIComponent(id);
+  }
   const page = target?.closest("[data-dashboard-view]");
   return page ? { page, target } : null;
 }

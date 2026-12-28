@@ -113,6 +113,8 @@ type dashboardView struct {
 	MailProvider           string
 	AppPasswordNote        string
 	ShowAlerts             bool
+	Household              bool // signed in with the household password
+	HouseholdSet           bool
 	AlertsNotSaved         bool // the form has what was typed, not what is in use
 	WebhookURLs            string
 	WebhookRinging         bool
@@ -195,6 +197,9 @@ type dashboardView struct {
 	ResetMailReady        bool // the e-mail settings it needs are saved
 }
 
+// Opens reports whether this visitor's page includes a section.
+func (v dashboardView) Opens(page string) bool { return !v.Household || v.Menu.Shows(page) }
+
 // dashboardSection keeps form results on the page where the user submitted them.
 func dashboardSection(path, dndID string) string {
 	switch path {
@@ -217,7 +222,7 @@ func dashboardSection(path, dndID string) string {
 		return "sip-setup"
 	case "/menu":
 		return "menu"
-	case "/password", "/password-reset":
+	case "/password", "/password-reset", "/household":
 		return "passwords"
 	case "/ports":
 		return "connection"
@@ -361,6 +366,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 	mux := http.NewServeMux()
 	formToken := rand.Text()
 	sessions := adminSessions{active: make(map[string]adminSession)}
+	household := adminSessions{active: make(map[string]adminSession)} // signed in with the household password
 	registerMFA(mux, passwords, &sessions, formToken)
 	listStatus := func() ([]accountStatus, liveStatus) {
 		pairs := []*pairing{p}
@@ -429,6 +435,11 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		rows, overview := listStatus()
 		view := dashboardView{Version: appVersion, Accounts: rows, CanAddAccount: accounts != nil, FormToken: formToken, CanRestart: p.restart != nil, AllowListWarning: callers.invalidFile(), CallerFileIgnored: callers.fileIgnored() || callers.blocked.fileIgnored(), Status: overview, Callers: callers.list(), Message: message, Failed: status >= 400, PasswordChanged: passwordChanged, ShowPasswords: r.URL.Path == "/password"}
 		view.InitialView = dashboardSection(r.URL.Path, r.PostForm.Get("id"))
+		if view.HouseholdSet = passwords.snapshot().Household.set(); forHousehold(r) {
+			// The main page and the ticked pages, and nothing on them that is
+			// about running Ringmeow.
+			view.Household = true
+		}
 		saved := passwords.snapshot()
 		view.RecentCalls = recentCallRows(saved.RecentCalls, rows, time.Local)
 		view.AllCalls, view.MaxCalls = view.RecentCalls, maxRecentCalls
@@ -608,6 +619,13 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 				}
 			}
 		}
+		if view.Household {
+			view.Menu = view.Menu.everyday()
+			view.WhatsNew, view.BackupDue, view.GuidePending, view.MenuOffer, view.AvailableUpdate = "", false, false, false, ""
+			if status == http.StatusForbidden {
+				view.InitialView = "admin-only"
+			}
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(status)
 		_ = dashboardTemplate.Execute(w, view)
@@ -642,7 +660,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 	renderLogin := func(w http.ResponseWriter, r *http.Request, status int, message string, nextAddress ...string) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(status)
-		view := dashboardView{Version: appVersion, FormToken: formToken, Message: message, Failed: status >= 400, MFAEnabled: len(passwords.snapshot().MFA.Secret) != 0, SetupPending: passwords.setupPending(), LinuxSetup: connection.localAdmin, RestoreSetupAuthorized: connection.localAdmin && setupAllowed(r), CanBackup: connection.backup != nil && p.restart != nil, ManagedSIPDevices: connection.backup != nil && connection.backup.activeDevices != nil}
+		view := dashboardView{Version: appVersion, FormToken: formToken, Message: message, Failed: status >= 400, HouseholdSet: passwords.snapshot().Household.set(), MFAEnabled: len(passwords.snapshot().MFA.Secret) != 0, SetupPending: passwords.setupPending(), LinuxSetup: connection.localAdmin, RestoreSetupAuthorized: connection.localAdmin && setupAllowed(r), CanBackup: connection.backup != nil && p.restart != nil, ManagedSIPDevices: connection.backup != nil && connection.backup.activeDevices != nil}
 		if len(nextAddress) != 0 {
 			view.NextAddress = nextAddress[0]
 		}
@@ -653,7 +671,8 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		_ = signInTemplate.Execute(w, view)
 	}
 	mux.HandleFunc("GET /login", func(w http.ResponseWriter, r *http.Request) {
-		if sessions.authorized(r, passwords.snapshot().sessionCredential(), false) {
+		inHousehold := r.URL.Query().Get("as") != "admin" && household.authorized(r, passwords.snapshot().Household.credential(), false)
+		if inHousehold || sessions.authorized(r, passwords.snapshot().sessionCredential(), false) {
 			http.Redirect(w, r, signInDestination(r.URL.Query().Get("view")), http.StatusSeeOther) // #nosec G710 -- signInDestination returns "/" or "/#" plus a checked section name, so it never leaves the Dashboard
 			return
 		}
@@ -662,6 +681,8 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			message = "Admin password created. Sign in to Ringmeow."
 		} else if r.URL.Query().Get("signedout") == "1" {
 			message = "You are signed out, on every device."
+		} else if r.URL.Query().Get("signedout") == "here" {
+			message = "You are signed out on this device."
 		} else if r.URL.Query().Get("signedout") == "update" {
 			message = "Sign in to see how the update went."
 		} else if r.URL.Query().Get("signedout") == "expired" {
@@ -774,8 +795,19 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			return
 		}
 		credentials, err := passwords.authenticate(r.Context(), r.PostForm.Get("password"), r.PostForm.Get("code"))
+		if shared := passwords.snapshot().Household; err == errInvalidAdminPassword && shared.set() {
+			if shared.matches(r.PostForm.Get("password")) {
+				if !household.create(w, r, shared.credential()) {
+					renderLogin(w, r, http.StatusTooManyRequests, "Too many active sessions. Sign out on another device.")
+					return
+				}
+				http.Redirect(w, r, signInDestination(r.PostForm.Get("view")), http.StatusSeeOther) // #nosec G710 -- signInDestination returns "/" or "/#" plus a checked section name, so it never leaves the Dashboard
+				return
+			}
+			err = errInvalidPassword
+		}
 		if err != nil {
-			if err == errInvalidAdminPassword || err == errInvalidAdminCode {
+			if err == errInvalidAdminPassword || err == errInvalidPassword || err == errInvalidAdminCode {
 				if remote, parseErr := netip.ParseAddrPort(r.RemoteAddr); parseErr == nil {
 					ip := remote.Addr().Unmap().WithZone("")
 					log.Printf("Ringmeow Dashboard authentication failed from %s", ip) // #nosec G706 -- a parsed IP address, which cannot contain line breaks
@@ -796,7 +828,14 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 	mux.HandleFunc("POST /activity", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	})
+	registerHousehold(mux, passwords, render)
 	mux.HandleFunc("POST /logout", func(w http.ResponseWriter, r *http.Request) {
+		if forHousehold(r) { // the admin stays signed in, and so do the others
+			household.logout(w, r)
+			http.Redirect(w, r, "/login?signedout=here", http.StatusSeeOther)
+			return
+		}
+		household.logoutAll(w, r)
 		sessions.logoutAll(w, r)
 		http.Redirect(w, r, "/login?signedout=1", http.StatusSeeOther)
 	})
@@ -1747,12 +1786,21 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		setupRestore := r.Method == http.MethodPost && r.URL.Path == "/restore" && r.URL.Query().Get("setup") == "restore" &&
 			connection.backup != nil && setupAllowed(r) && passwords.setupPending()
 		signedIn := !public && !setupRestore
-		if signedIn && !sessions.authorized(r, passwords.snapshot().sessionCredential(), false) {
+		using := &sessions
+		if shared := passwords.snapshot().Household; signedIn && shared.set() && household.authorized(r, shared.credential(), false) {
+			using, r = &household, asHousehold(r)
+		} else if signedIn && !sessions.authorized(r, passwords.snapshot().sessionCredential(), false) {
 			if r.Method == http.MethodGet && r.URL.Path == "/" {
 				http.Redirect(w, r, "/login", http.StatusSeeOther)
 			} else {
 				http.Error(w, "Sign in to Ringmeow again.", http.StatusUnauthorized)
 			}
+			return
+		}
+		// Refused before anything is read. Whose Do Not Disturb it is about is
+		// in the form, so that one is checked below.
+		if forHousehold(r) && r.URL.Path != "/dnd" && !passwords.snapshot().Menu.opens(r.Method, r.URL.Path, "") {
+			render(w, r, http.StatusForbidden, errAdminOnly, false)
 			return
 		}
 		if r.Method == http.MethodPost {
@@ -1811,8 +1859,12 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		// The activity signal says nothing else, so if the session ran out
 		// while it arrived, it answers signed out (CodeRabbit, PR #18).
 		// Other requests carry on as before: a long upload is not cut off.
-		if signedIn && adminActivity(r) && !sessions.touch(r) && r.URL.Path == "/activity" {
+		if signedIn && adminActivity(r) && !using.touch(r) && r.URL.Path == "/activity" {
 			http.Error(w, "Sign in to Ringmeow again.", http.StatusUnauthorized)
+			return
+		}
+		if forHousehold(r) && r.URL.Path == "/dnd" && !passwords.snapshot().Menu.opens(r.Method, r.URL.Path, r.PostForm.Get("id")) {
+			render(w, r, http.StatusForbidden, errAdminOnly, false)
 			return
 		}
 		mux.ServeHTTP(w, r)

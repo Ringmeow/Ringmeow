@@ -67,6 +67,7 @@ func (v passwordValues) sessionCredential() [32]byte {
 
 var (
 	errInvalidAdminPassword = errors.New("The admin password is incorrect.")
+	errInvalidPassword      = errors.New("That password is incorrect.")
 	errInvalidAdminCode     = errors.New("Enter a fresh authenticator code or an unused recovery code.")
 )
 

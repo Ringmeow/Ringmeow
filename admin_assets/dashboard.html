@@ -41,15 +41,15 @@
     {{if .CanScheduleUpdates}}<a href="#help"{{if not (.Menu.Shows "help")}} data-extra{{end}}><span aria-hidden="true">?</span> Help</a>{{end}}
     <a href="#about"{{if not (.Menu.Shows "about")}} data-extra{{end}}><span aria-hidden="true">ⓘ</span> About</a>
   </nav>
-  <form class="advanced" action="/menu" method="post"><input type="hidden" name="token" value="{{.FormToken}}"><input type="hidden" name="simple" value="{{if .Menu.Simple}}no{{else}}yes{{end}}"><button class="logout" role="switch" aria-checked="{{if .Menu.Simple}}false{{else}}true{{end}}">Advanced <span class="switch" aria-hidden="true"></span></button><a href="#menu">Choose pages</a></form><label class="appearance" hidden>Appearance <select data-appearance><option value="auto">Automatic</option><option value="light">Light</option><option value="dark">Dark</option></select></label><footer class="detail sidebar-footer"><span>Ringmeow v{{.Version}}</span><span>© Ringmeow.com</span></footer></aside>
+{{if .Household}}<div class="advanced"><a href="/login?as=admin">Sign in as the admin</a></div>{{else}}<form class="advanced" action="/menu" method="post"><input type="hidden" name="token" value="{{.FormToken}}"><input type="hidden" name="simple" value="{{if .Menu.Simple}}no{{else}}yes{{end}}"><button class="logout" role="switch" aria-checked="{{if .Menu.Simple}}false{{else}}true{{end}}">Advanced <span class="switch" aria-hidden="true"></span></button><a href="#menu">Choose pages</a></form>{{end}}<label class="appearance" hidden>Appearance <select data-appearance><option value="auto">Automatic</option><option value="light">Light</option><option value="dark">Dark</option></select></label><footer class="detail sidebar-footer"><span>Ringmeow v{{.Version}}</span><span>© Ringmeow.com</span></footer></aside>
   {{end}}
-  <main class="wrapper dashboard-main" id="overview" data-initial-view="{{.InitialView}}"{{if .VoicemailOnly}} data-voicemail-only{{end}}>
+  <main class="wrapper dashboard-main" id="overview" data-initial-view="{{.InitialView}}"{{if .Household}} data-household{{end}}{{if .VoicemailOnly}} data-voicemail-only{{end}}>
     {{if .PasswordChanged}}
     <section class="panel"><h1>Password updated</h1><p>{{.Message}}</p><a class="button" href="/">Back to dashboard</a></section>
     {{else if .NextAddress}}
     <section class="panel"><h1>Restarting Ringmeow</h1><p>{{.Message}}</p><a class="button" href="{{.NextAddress}}">{{displayWebAddress .NextAddress}}</a></section>
     {{else}}
-    {{if .CanScheduleUpdates}}
+    {{if and .CanScheduleUpdates (not .Household)}}
     <section data-token="{{.FormToken}}" class="panel setup-guide" id="setup-guide" aria-labelledby="guide-title" hidden>
       <p class="detail" id="guide-progress"></p>
       <h2 id="guide-title" tabindex="-1"></h2>
@@ -148,39 +148,48 @@
         <section class="status-card"><h2>WhatsApp <span aria-hidden="true">◉</span></h2><p id="wa-status" class="state" data-state="{{.Status.WhatsApp}}">{{.Status.WhatsApp}}</p><span id="overview-linked-count">{{linkedAccountCount .Accounts}}{{if eq (linkedAccountCount .Accounts) 1}} linked account{{else}} linked accounts{{end}}</span><a class="status-link" href="#pairing">Manage accounts <span aria-hidden="true">›</span></a></section>
         {{if .VoicemailOnly}}<section class="status-card"><h2>Voicemail <span aria-hidden="true">☎</span></h2><p class="state" data-state="Connected">On</p><span><span id="voicemail-card-count">{{if .Voicemail.New}}{{.Voicemail.New}} new{{else}}No new messages{{end}}</span></span><div>Takes WhatsApp calls nobody answers</div><a class="status-link" href="#voicemail">Listen to messages <span aria-hidden="true">›</span></a></section>{{end}}
         <section class="status-card"{{if .VoicemailOnly}} hidden{{end}}><h2>Phones <span aria-hidden="true">☎</span></h2><p id="sip-status" class="state" data-state="{{.Status.SIP}}" data-short title="{{.Status.SIP}}">{{badgeText .Status.SIP}}</p><span id="registered-sip-users" data-device-count="{{len .SIPDeviceStatuses}}"{{if not (sipDeviceSummary .SIPDeviceStatuses .Status.RegisteredSIPUsers)}} hidden{{end}}>{{sipDeviceSummary .SIPDeviceStatuses .Status.RegisteredSIPUsers}}</span>{{if .SIPAddress}}<div class="sip-card-server">SIP server {{if .SIPNetworkAddress}}{{.SIPNetworkAddress}}{{else}}{{.SIPAddress}}{{end}}</div>{{end}}{{if .SIPMode}}<div>{{.SIPMode}}{{if .SIPNetworkAddress}} · Network setup required{{end}}</div>{{end}}{{if .SIPAddress}}<a class="status-link" href="#sip-setup">Manage phones <span aria-hidden="true">›</span></a>{{end}}</section>
-        <section class="status-card"><h2>Call forwarding <span aria-hidden="true">↗</span></h2><p class="count">{{if or .AllowListWarning .BlockWarning}}Needs attention{{else if .AllowAll}}Allow all{{else}}Allow list only{{end}}</p><span>{{if or .AllowListWarning .BlockWarning}}Caller list needs attention{{else if .AllowAll}}{{len .Blocked}} blocked{{else}}{{len .Callers}} allowed{{end}}</span><a class="status-link" href="#callers">Manage call forwarding <span aria-hidden="true">›</span></a></section>
+        <section class="status-card"{{if not (.Opens "callers")}} hidden{{end}}><h2>Call forwarding <span aria-hidden="true">↗</span></h2><p class="count">{{if or .AllowListWarning .BlockWarning}}Needs attention{{else if .AllowAll}}Allow all{{else}}Allow list only{{end}}</p><span>{{if or .AllowListWarning .BlockWarning}}Caller list needs attention{{else if .AllowAll}}{{len .Blocked}} blocked{{else}}{{len .Callers}} allowed{{end}}</span><a class="status-link" href="#callers">Manage call forwarding <span aria-hidden="true">›</span></a></section>
       </div>
       <div class="overview-columns">
-        <section class="panel overview-panel"><div class="section-head"><div><h2>Accounts and devices</h2><p>See what's ready to receive calls.</p></div><a class="button logout" href="#pairing">Manage</a></div>
+        <section class="panel overview-panel"><div class="section-head"><div><h2>Accounts and devices</h2><p>See what's ready to receive calls.</p></div>{{if .Opens "pairing"}}<a class="button logout" href="#pairing">Manage</a>{{end}}</div>
           {{range .Accounts}}<div class="overview-row" data-overview-account="{{.Number}}"{{if .Hidden}} hidden{{end}}><span class="overview-avatar" aria-hidden="true">☎</span><div class="overview-row-details"><strong class="overview-account-title">{{if .FriendlyName}}{{.FriendlyName}}{{else}}WhatsApp account {{.Number}}{{end}}</strong><p class="detail overview-account-name">{{.Name}}</p></div><span class="overview-badge overview-account-state" data-state="{{.WhatsApp}}">{{.WhatsApp}}</span></div>{{else}}<p class="detail">No linked WhatsApp accounts.</p>{{end}}
           {{range .SIPDeviceStatuses}}<div class="overview-row" data-overview-sip-device="{{.IP}}"><span class="overview-avatar sip-avatar" aria-hidden="true">☎</span><div class="overview-row-details"><strong>{{if .Name}}{{.Name}}{{else}}{{.IP}}{{end}}</strong><p class="detail">{{if .Name}}{{.IP}} · {{end}}<span data-overview-sip-extensions>{{range $i, $e := .Extensions}}{{if $i}}, {{end}}{{$e.User}}{{else}}No extension assigned{{end}}</span></p></div><span class="overview-badge" data-overview-sip-device-state data-state="{{.State}}" title="{{.State}}">{{badgeText .State}}</span></div>{{end}}
           {{if not (or .SIPDeviceStatuses .VoicemailOnly)}}<div class="overview-row"><span class="overview-avatar sip-avatar" aria-hidden="true">☎</span><div class="overview-row-details"><strong>No phones set up yet</strong>{{if .SIPAddress}}<p class="detail"><a href="#sip-setup">Set up a phone</a></p>{{end}}</div></div>{{end}}
         </section>
-        <section class="panel overview-panel"><div class="section-head"><div><h2>Call forwarding</h2><p>Choose who can ring your phones.</p></div><a class="button logout" href="#callers">Manage</a></div>
+        <section class="panel overview-panel"{{if not (.Opens "callers")}} hidden{{end}}><div class="section-head"><div><h2>Call forwarding</h2><p>Choose who can ring your phones.</p></div><a class="button logout" href="#callers">Manage</a></div>
           <div class="overview-row"><div class="overview-row-details"><strong>{{if or .AllowListWarning .BlockWarning}}Call forwarding needs attention{{else if .AllowAll}}Allow all except blocked callers{{else}}Allow list only{{end}}</strong><p class="detail">{{if or .AllowListWarning .BlockWarning}}Correct the saved caller lists to resume forwarding.{{else if .AllowAll}}Anyone can ring unless blocked.{{else}}Only approved callers can ring your SIP phones.{{end}}</p></div><span class="overview-badge gold">{{if .AllowAll}}{{len .Blocked}} blocked{{else}}{{len .Callers}} allowed{{end}}</span></div>
           <a class="overview-row overview-dnd" href="#dnd-all"><div class="overview-row-details"><strong>Do Not Disturb</strong><p class="detail">Manage quiet hours for your accounts.</p></div><span id="overview-dnd-state" class="overview-badge" data-state="{{.DNDOverview}}">{{.DNDOverview}}</span><span aria-hidden="true">›</span></a>
         </section>
       </div>
-      <section class="panel overview-panel recent-calls" id="recent-calls" aria-labelledby="recent-calls-title">
+      {{if .Opens "call-history"}}<section class="panel overview-panel recent-calls" id="recent-calls" aria-labelledby="recent-calls-title">
         <div class="section-head"><div><h2 id="recent-calls-title">Call history</h2><p class="detail">The latest WhatsApp calls to and from your accounts, which line they used and what happened to them.</p></div>{{if .RecentCalls}}<a class="setup-guide-link" href="#call-history">Full call history ›</a>{{end}}</div>
         {{if .RecentCalls}}<ul class="call-list">{{range .RecentCalls}}{{template "call-row" .}}{{end}}</ul>
         {{if .MoreCalls}}<p class="more-calls"><a href="#call-history">See all {{len .AllCalls}} calls in Call history ›</a></p>{{end}}
         {{else}}<p class="detail">No calls yet. WhatsApp calls will appear here.</p>{{end}}
       </section>
-      <section class="panel overview-panel overview-quick"><div class="section-head"><div><h2>What would you like to do?</h2><p class="detail">Go straight to the settings you need.</p></div><a class="setup-guide-link" href="https://github.com/Ringmeow/Ringmeow/blob/main/docs/SETUP.md#6-configure-a-desk-phone-or-softphone" target="_blank" rel="noopener noreferrer">SIP device setup guide ↗</a></div><div class="overview-quick-grid">
+      {{end}}{{if not .Household}}<section class="panel overview-panel overview-quick"><div class="section-head"><div><h2>What would you like to do?</h2><p class="detail">Go straight to the settings you need.</p></div><a class="setup-guide-link" href="https://github.com/Ringmeow/Ringmeow/blob/main/docs/SETUP.md#6-configure-a-desk-phone-or-softphone" target="_blank" rel="noopener noreferrer">SIP device setup guide ↗</a></div><div class="overview-quick-grid">
         <a href="#add-caller"><span aria-hidden="true" class="quick-icon">＋</span><span><strong>Add a caller</strong><small>Allow someone to ring</small></span><b aria-hidden="true">›</b></a>
         <a href="#pairing"><span aria-hidden="true" class="quick-icon">◉</span><span><strong>Link WhatsApp</strong><small>Manage your accounts</small></span><b aria-hidden="true">›</b></a>
         {{if .SIPAddress}}<a href="#sip-setup"><span aria-hidden="true" class="quick-icon">☎</span><span><strong>Set up a phone</strong><small>Home phone, FRITZ!Box, PBX or app</small></span><b aria-hidden="true">›</b></a>{{end}}
         <a href="#outgoing"><span aria-hidden="true" class="quick-icon">↗</span><span><strong>Outgoing calls</strong><small>Call WhatsApp from SIP</small></span><b aria-hidden="true">›</b></a>
         {{if .CanBackup}}<a href="#updates"><span aria-hidden="true" class="quick-icon">↻</span><span><strong>Software updates</strong><small>Check for a new version</small></span><b aria-hidden="true">›</b></a>
         <a href="#backup"><span aria-hidden="true" class="quick-icon drawn-icon"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M1.5 3a.6.6 0 0 1 .6-.6h11.8a.6.6 0 0 1 .6.6v2.6a.6.6 0 0 1-.6.6H2.1a.6.6 0 0 1-.6-.6z"/><path fill-rule="evenodd" d="M2.5 7.1h11v6.4a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1zM6 8.7a.6.6 0 0 0 0 1.2h4a.6.6 0 0 0 0-1.2z"/></svg></span><span><strong>Backup &amp; restore</strong><small>Keep your settings safe</small></span><b aria-hidden="true">›</b></a>{{end}}
-      </div></section>
+      </div></section>{{end}}
     </div>
+    {{if .Household}}
+    <section class="panel settings-view" id="admin-only" data-dashboard-view="admin-only" data-title="For the admin" data-description="You are signed in with the household password.">
+      <p>This page needs the admin password.</p>
+      <p><a class="button" id="admin-sign-in" href="/login?as=admin">Sign in as the admin</a></p>
+    </section>
+    {{end}}
+    {{if .Opens "call-history"}}
     <section class="panel settings-view" id="call-history" data-dashboard-view="call-history" data-title="Call history" data-description="Every WhatsApp call to and from your accounts, newest first.">
       <div class="section-head"><div><h2>Call history</h2><p class="detail">The last {{.MaxCalls}} calls are kept, incoming and outgoing, with the line (WhatsApp account) each one used and what happened to it. The list is stored encrypted on this computer and included in backups.</p></div>{{if .AllCalls}}<form action="/calls/clear" method="post" id="clear-calls"><input type="hidden" name="token" value="{{.FormToken}}"><button class="logout">Clear</button></form>{{end}}</div>
       {{if .AllCalls}}<ul class="call-list">{{range .AllCalls}}{{template "call-row" .}}{{end}}</ul>
       {{else}}<p class="detail">No calls yet. WhatsApp calls will appear here.</p>{{end}}
     </section>
+    {{end}}
+    {{if .Opens "voicemail"}}
     <section class="panel settings-view" id="voicemail" data-dashboard-view="voicemail" data-title="Voicemail" data-description="Takes a message when nobody answers a WhatsApp call.">
       {{with .Voicemail}}{{if not .Available}}<p class="notice" role="status">Voicemail is not available: its messages could not be opened. See the <a href="#log">Log</a>.</p>{{else}}
       <div class="option-card">
@@ -238,17 +247,23 @@
       </div>
       {{end}}{{end}}
     </section>
+    {{end}}
+    {{if .Opens "log"}}
     <section class="panel settings-view" id="log" data-dashboard-view="log" data-title="Log" data-description="Ringmeow's latest messages, newest first.">
       <div class="section-head"><div><p class="detail">The log helps find problems. Not every entry is a real fault: many errors are brief, for example while the internet or a phone reconnects, and clear up by themselves. The last {{len .LogRows}} of up to 200 messages are kept on this computer, not in backups. Passwords, codes and web address details are left out, but treat the log as private.</p></div>{{if .LogRows}}<form action="/log/clear" method="post" id="clear-log"><input type="hidden" name="token" value="{{.FormToken}}"><button class="logout">Clear</button></form>{{end}}</div>
       {{if .LogRows}}<ol class="log-list">{{range .LogRows}}<li class="log-{{.Level}}"><span class="log-text">{{.Text}}</span> <time>{{.Time}}</time></li>{{end}}</ol>
       {{else}}<p class="detail">No messages yet.</p>{{end}}
     </section>
+    {{end}}
     {{if .CanScheduleUpdates}}
+    {{if .Opens "help"}}
     <section class="panel settings-view" id="help" data-dashboard-view="help" data-title="Help" data-description="Return to setup or read device instructions.">
       <button type="button" id="guide-reopen"><span aria-hidden="true">?</span> Open setup guide</button>
       <p><a href="https://github.com/Ringmeow/Ringmeow/blob/main/docs/SETUP.md" target="_blank" rel="noopener noreferrer">Installation and SIP device guide ↗</a></p>
     </section>
     {{end}}
+    {{end}}
+    {{if .Opens "system"}}
     <section class="panel settings-view" id="system" data-dashboard-view="system" data-title="System" data-description="Service information and maintenance.">
       <h2>Service information</h2>
       <p>Ringmeow version: <strong>{{.Version}}</strong></p>
@@ -278,6 +293,8 @@
       <form class="power-form" action="/system/power" method="post"><input type="hidden" name="token" value="{{.FormToken}}"><input type="hidden" name="action" value="shutdown"><label>Type SHUTDOWN to shut down the machine <input name="confirmation" autocomplete="off" spellcheck="false" required pattern="SHUTDOWN"></label><button class="danger"><span aria-hidden="true">⏻</span> Shut down</button></form>
       <form class="power-form" action="/system/power" method="post"><input type="hidden" name="token" value="{{.FormToken}}"><input type="hidden" name="action" value="reboot"><label>Type RESTART to restart the machine <input name="confirmation" autocomplete="off" spellcheck="false" required pattern="RESTART"></label><button class="danger"><span aria-hidden="true">↻</span> Restart machine</button></form>{{end}}
     </section>
+    {{end}}
+    {{if .Opens "menu"}}
     <section class="panel settings-view" id="menu" data-dashboard-view="menu" data-title="Menu" data-description="Choose which pages the menu shows.">
       <form class="add" action="/menu" method="post">
         <input type="hidden" name="token" value="{{.FormToken}}"><input type="hidden" name="choose" value="yes">
@@ -289,11 +306,14 @@
         </div>
         <div class="option-card">
         <h3 class="option-title">Pages in the simple view</h3>
+        <p class="detail">{{if .HouseholdSet}}Whoever signs in with the household password sees these pages too, and nothing else.{{else}}Others in your home? Give them a <a href="#household">household password</a>: they then see only these pages.{{end}}</p>
         <div class="menu-pages">{{range .MenuPages}}<label class="inline-choice"><input type="checkbox" name="page" value="{{.ID}}" {{if $.Menu.Shows .ID}}checked{{end}}> {{.Name}}</label>{{end}}</div>
         </div>
         <div class="form-actions"><button>{{template "save-icon"}} Save menu</button> <button name="usual" value="yes" class="logout">Reset to the usual pages</button></div>
       </form>
     </section>
+    {{end}}
+    {{if .Opens "about"}}
     <section class="panel settings-view" id="about" data-dashboard-view="about" data-title="About Ringmeow" data-description="">
       <img class="brand-image" src="/ringmeow-logo.svg" alt="Ringmeow" width="420" height="112">
       <p>Ringmeow version: <strong>{{.Version}}</strong></p>
@@ -311,6 +331,8 @@
       </ol>
       <p class="detail">If something does not work, check <a href="#sip-setup">Phones</a> and <a href="#pairing">WhatsApp accounts</a>, or restore your last backup.</p>
     </section>
+    {{end}}
+    {{if .Opens "callers"}}
     <section class="panel settings-view" id="callers" data-dashboard-view="callers" data-title="Call forwarding" data-description="Choose who can ring your phones.">
       <div class="section-head"><div><h2>Call forwarding</h2><p>The global block list takes priority for every account. Individual account rules can be set under WhatsApp accounts. For group calls, rules apply to the person who starts the call.</p></div></div>
       {{if .CallerFileIgnored}}<p class="notice" role="status">There is an <code>allowlist.json</code> or <code>blocklist.json</code> file in the settings folder. Ringmeow reads these files only once, to start a list, so changes to the file are not used. Make changes here, and delete the file to remove the plain copy of the numbers.</p>{{end}}
@@ -395,6 +417,8 @@
       </form>
       </details>
     </section>
+    {{end}}
+    {{if .Opens "dnd-all"}}
     <details class="panel settings-view" id="dnd-all" data-dashboard-view="dnd-all" data-title="Do Not Disturb" data-description="Choose when your phones should stay quiet.">
       <summary class="password-summary"><h2>Do Not Disturb for all accounts</h2></summary>
       <p class="detail">These rules apply to every linked account. You can also set quiet hours for individual accounts. Important callers can still ring your handsets.</p>
@@ -404,6 +428,8 @@
         {{template "dndFields" .GlobalDND}}
       </form>
     </details>
+    {{end}}
+    {{if .Opens "pairing"}}
     <section class="panel settings-view" id="pairing" data-dashboard-view="pairing" data-title="WhatsApp accounts" data-description="Manage linked accounts and their SIP settings.">
       <div class="section-head">
         <div><h2>WhatsApp accounts</h2><p>In WhatsApp, open Linked devices and scan the QR code. Accounts can share the SIP line or use their own SIP credentials.</p></div>
@@ -531,7 +557,9 @@
       </article>
       {{end}}
     </section>
+    {{end}}
     {{if .SIPAddress}}
+    {{if .Opens "sip-setup"}}
     <details class="panel settings-view" id="sip-setup" data-dashboard-view="sip-setup" data-title="Phones" data-description="Connect a home phone, FRITZ!Box, PBX or phone app (SIP).">
       <summary class="password-summary"><h2>Phones</h2></summary>
       {{if .CanScheduleUpdates}}
@@ -689,6 +717,8 @@
       </details>
     </details>
     {{end}}
+    {{end}}
+    {{if .Opens "passwords"}}
     <details class="panel settings-view" id="passwords" data-dashboard-view="passwords" data-title="Passwords" data-description="Manage your dashboard and SIP credentials." {{if .ShowPasswords}}open{{end}}>
       <summary class="password-summary"><h2>Passwords</h2></summary>
       <p class="detail">Choose distinct passwords of at least 24 characters.</p>
@@ -712,6 +742,19 @@
           <button>{{template "save-icon"}} Save SIP credentials</button>
         </form>
       </div>
+      <form class="add" action="/household" method="post" id="household">
+        <input type="hidden" name="token" value="{{$.FormToken}}">
+        <div class="option-card">
+        <h3 class="option-title">Household password{{if .HouseholdSet}} <span class="detail">· on</span>{{end}}</h3>
+        <p class="detail">For others in your home. Whoever signs in with it sees the main page and the pages ticked under <a href="#menu">Choose pages</a>; everything else needs your admin password. It needs no code, so keep it to yourselves. Changing it, or turning it off, signs them out.</p>
+        <div class="fields">
+          <label>{{if .HouseholdSet}}New household password{{else}}Household password{{end}}<input type="password" name="household" autocomplete="new-password" minlength="12" maxlength="128" required><small>At least 12 characters, such as three or four words.</small></label>
+          <label>Confirm household password<input type="password" name="confirm-household" autocomplete="new-password" minlength="12" maxlength="128" required></label>
+          <label>Current admin password<input type="password" name="password" autocomplete="current-password" maxlength="128" required></label>
+        </div>
+        <div class="form-actions"><button>{{template "save-icon"}} Save household password</button>{{if .HouseholdSet}} <button name="action" value="off" class="logout" formnovalidate>Turn it off</button>{{end}}</div>
+        </div>
+      </form>
       <form class="add" action="/password-reset" method="post">
         <input type="hidden" name="token" value="{{$.FormToken}}">
         <div class="option-card">
@@ -725,6 +768,8 @@
         <div class="form-actions"><button>{{template "save-icon"}} Save</button></div>
       </form>
     </details>
+    {{end}}
+    {{if .Opens "outgoing"}}
     <details class="panel settings-view" id="outgoing" data-dashboard-view="outgoing" data-title="Outgoing calls" data-description="Choose whether SIP devices can make WhatsApp calls." {{if .ShowOutgoing}}open{{end}}>
       <summary class="password-summary"><h2>Outgoing WhatsApp calls</h2></summary>
       <form class="add" action="/outgoing" method="post">
@@ -748,6 +793,8 @@
         <div class="form-actions"><button>{{template "save-icon"}} Save outgoing call settings</button></div>
       </form>
     </details>
+    {{end}}
+    {{if .Opens "alerts"}}
     <details class="panel settings-view" id="alerts" data-dashboard-view="alerts" data-title="Alerts" data-description="E-mails about your calls, phones and updates, and alerts when WhatsApp disconnects." {{if .ShowAlerts}}open{{end}}>
       <summary class="password-summary"><h2>Alerts</h2></summary>
       <form class="add" action="/alerts" method="post">
@@ -900,6 +947,8 @@
         </div>
       </form>
     </details>
+    {{end}}
+    {{if .Opens "webhook"}}
     <details class="panel settings-view" id="webhook" data-dashboard-view="webhook" data-title="Webhook for calls" data-description="Send calls to your home automation as they happen." {{if .ShowWebhook}}open{{end}}>
       <summary class="password-summary"><h2>Webhook for calls</h2></summary>
       <form class="add" action="/webhook" method="post">
@@ -930,6 +979,8 @@
         <button name="action" value="test" class="logout"><span aria-hidden="true">⇢</span> Save and send a test event</button></div>
       </form>
     </details>
+    {{end}}
+    {{if .Opens "connection"}}
     <details class="panel settings-view" id="connection" data-dashboard-view="connection" data-title="Connection and ports" data-description="Configure the network settings for Ringmeow." {{if .ShowPorts}}open{{end}}>
       <summary class="password-summary"><h2>Connection and ports</h2></summary>
       <div class="option-card">
@@ -981,7 +1032,9 @@
       </form>
       {{end}}
     </details>
+    {{end}}
     {{if .CanBackup}}
+    {{if .Opens "updates"}}
     <details class="panel settings-view" id="updates" data-dashboard-view="updates" data-title="Software updates" data-description="Check for a new version and manage automatic updates." {{if .UpdatesOpen}}open{{end}}>
       <summary class="password-summary"><h2>Software updates</h2></summary>
       <div class="option-card">
@@ -1022,6 +1075,8 @@
       </form>
       {{end}}
     </details>
+    {{end}}
+    {{if .Opens "backup"}}
     <details class="panel settings-view" id="backup" data-dashboard-view="backup" data-title="Backup and restore" data-description="Keep your accounts and settings safe." {{if .BackupOpen}}open{{end}}>
       <summary class="password-summary"><h2>Backup and restore</h2></summary>
       <form class="option-card" action="/backup" method="post">
@@ -1069,6 +1124,7 @@
         <button class="danger"><span aria-hidden="true">↺</span> Delete everything and start again</button>
       </form>{{end}}
     </details>
+    {{end}}
     {{end}}
     {{end}}
     {{if or .PasswordChanged .NextAddress}}<footer class="detail copyright">© Ringmeow.com</footer>{{end}}

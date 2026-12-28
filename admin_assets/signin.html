@@ -96,14 +96,14 @@
       {{end}}
       {{else}}
       <h1>Welcome back!</h1>
-      <p class="detail">Enter the admin password to open the Ringmeow dashboard.</p>
+      <p class="detail">Enter the admin password{{if .HouseholdSet}} or the household password{{end}} to open the Ringmeow dashboard.</p>
       {{if .Message}}<p class="notice {{if .Failed}}error{{end}}" role="status">{{.Message}}</p>{{end}}
       <form action="/login" method="post">
         <input type="hidden" name="token" value="{{.FormToken}}">
         <input id="login-view" name="view" type="hidden" value="{{.ReturnView}}">
-        <label>Admin password<input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>
+        <label>{{if .HouseholdSet}}Password{{else}}Admin password{{end}}<input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>
         {{if .MFAEnabled}}
-        <label>Authenticator or recovery code<input name="code" type="text" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" maxlength="35" required></label>
+        <label>Authenticator or recovery code<input name="code" type="text" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" maxlength="35"{{if not .HouseholdSet}} required{{end}}>{{if .HouseholdSet}}<small>With the admin password only.</small>{{end}}</label>
         {{end}}
         <button>Sign in</button>
       </form>
