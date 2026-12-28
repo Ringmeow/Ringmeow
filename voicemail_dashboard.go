@@ -14,7 +14,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -130,11 +129,10 @@ func voicemailRoutes(mux *http.ServeMux, box *voicemailBox, passwords *adminPass
 		}
 		return voicemailAccount{}, false
 	}
-	var saving sync.Mutex
 	mux.HandleFunc("POST /voicemail", ready(func(w http.ResponseWriter, r *http.Request) {
 		if r.PostForm.Get("usual") == "yes" { // only the two times go back
-			saving.Lock()
-			defer saving.Unlock()
+			box.changing.Lock()
+			defer box.changing.Unlock()
 			var wanted voicemailSettings
 			if err := passwords.update(r.Context(), func(p *passwordValues) {
 				p.Voicemail.After, p.Voicemail.Keep = 0, 0
@@ -179,8 +177,8 @@ func voicemailRoutes(mux *http.ServeMux, box *voicemailBox, passwords *adminPass
 		}
 		// Two saves at once must not leave one in use and the other saved.
 		// Calls never take this lock.
-		saving.Lock()
-		defer saving.Unlock()
+		box.changing.Lock()
+		defer box.changing.Unlock()
 		if err := passwords.update(r.Context(), func(p *passwordValues) {
 			// What is not on the form stays as it was: an unlinked account
 			// can have messages waiting, which must not go to another mailbox.
@@ -217,8 +215,8 @@ func voicemailRoutes(mux *http.ServeMux, box *voicemailBox, passwords *adminPass
 	}))
 	// "Just voicemail" in the setup guide: the other settings stay.
 	mux.HandleFunc("POST /voicemail/on", ready(func(w http.ResponseWriter, r *http.Request) {
-		saving.Lock()
-		defer saving.Unlock()
+		box.changing.Lock()
+		defer box.changing.Unlock()
 		var wanted voicemailSettings
 		if err := passwords.update(r.Context(), func(p *passwordValues) {
 			p.Voicemail.On = true
@@ -269,8 +267,8 @@ func voicemailRoutes(mux *http.ServeMux, box *voicemailBox, passwords *adminPass
 			message = account.Name + " uses the greeting for all accounts again."
 		}
 		if r.PostForm.Get("action") == "reset-all" {
-			saving.Lock()
-			defer saving.Unlock()
+			box.changing.Lock()
+			defer box.changing.Unlock()
 			if err := clearGreetings(r.Context(), passwords.db); err != nil {
 				render(w, r, http.StatusInternalServerError, "Could not remove your greetings. Try again.", false)
 				return
@@ -299,8 +297,8 @@ func voicemailRoutes(mux *http.ServeMux, box *voicemailBox, passwords *adminPass
 			}
 		}
 		// Saved and in use must stay the same with two saves at once.
-		saving.Lock()
-		defer saving.Unlock()
+		box.changing.Lock()
+		defer box.changing.Unlock()
 		if err := saveGreeting(r.Context(), passwords.db, account.identity, wav); err != nil {
 			render(w, r, http.StatusInternalServerError, "Could not save the greeting. Try again.", false)
 			return

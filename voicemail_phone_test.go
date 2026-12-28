@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -10,6 +12,7 @@ import (
 
 	"github.com/emiago/sipgo/sip"
 	"github.com/pion/rtp"
+	"github.com/purpshell/meowcaller"
 )
 
 // scriptedPhone presses the next key each time the menu or a question ends.
@@ -18,6 +21,7 @@ type scriptedPhone struct {
 	heard []string
 	keys  []rune // 0 presses nothing
 	hung  bool
+	said  []byte // what it records
 }
 
 func newScriptedPhone(keys ...rune) *scriptedPhone {
@@ -53,9 +57,37 @@ func (p *scriptedPhone) wait(d time.Duration) (rune, bool) {
 	return key, !p.hung
 }
 
+func (p *scriptedPhone) record(time.Duration) ([]byte, rune, bool) {
+	p.heard = append(p.heard, "REC")
+	key, ok := p.wait(keyWait)
+	return p.said, key, ok
+}
+
+// keptSettings notes what a phone changed.
+type keptSettings struct {
+	greetings map[string][]byte
+	pins      map[string]*phonePIN
+	fail      error
+}
+
+func (k *keptSettings) setGreeting(_ context.Context, account string, _ phonePIN, wav []byte) error {
+	if k.fail == nil {
+		k.greetings[account] = wav
+	}
+	return k.fail
+}
+
+func (k *keptSettings) setPIN(_ context.Context, account string, _ phonePIN, pin *phonePIN) error {
+	if k.fail == nil {
+		k.pins[account] = pin
+	}
+	return k.fail
+}
+
 func TestEverySpokenWordExists(t *testing.T) {
 	words := phoneWords()
-	need := []string{"youhave", "new1", "new", "saved1", "saved", "nonew", "none", "listen", "from", "withheld", "line", "menu", "sure", "kept", "deleted", "nomore", "goodbye", "pin", "wrong", "locked", "sorry", "today", "yesterday", "oclock", "am", "pm"}
+	need := []string{"youhave", "new1", "new", "saved1", "saved", "nonew", "none", "listen", "from", "withheld", "line", "menu", "sure", "kept", "deleted", "nomore", "goodbye", "pin", "wrong", "locked", "sorry", "today", "yesterday", "oclock", "am", "pm",
+		"options", "settings", "greeting", "record", "useit", "greetsaved", "greetgone", "nothing", "newpin", "pinagain", "pindiffer", "pinlength", "pinsaved", "pinremoved"}
 	for n := range 101 {
 		need = append(need, fmt.Sprint("n", n))
 	}
@@ -66,7 +98,7 @@ func TestEverySpokenWordExists(t *testing.T) {
 		need = append(need, fmt.Sprint("month", n+1), fmt.Sprint("at", n+1))
 	}
 	for n := range 9 {
-		need = append(need, fmt.Sprint("oh", n+1))
+		need = append(need, fmt.Sprint("oh", n+1), fmt.Sprint("press", n+1))
 	}
 	for n := range 7 {
 		need = append(need, fmt.Sprint("week", n))
@@ -164,7 +196,7 @@ func TestMailboxOnAPhone(t *testing.T) {
 
 	// Its own line: only its own messages, newest first. Nothing pressed.
 	fill()
-	expect("own line", call([]string{home}), "n2 new <8000> <8002> saved1 nomore goodbye")
+	expect("own line", call([]string{home}), "n2 new <8000> <8002> saved1 goodbye")
 	if fresh, all := left(); fresh != 2 || all != 5 {
 		t.Error("played means heard, and only those played:", fresh, all)
 	}
@@ -191,7 +223,7 @@ func TestMailboxOnAPhone(t *testing.T) {
 	}
 	box.settings.Store(&voicemailSettings{On: true, PINs: map[string]phonePIN{home: pin("1234"), shop: pin("987654")}})
 	expect("the shop's PIN", call([]string{home, shop}, '9', '8', '7', '6', '5', '4', '#'), "pin new1 <8001> nomore goodbye")
-	expect("home's PIN, without #", call([]string{home, shop}, '1', '2', '3', '4', 0), "pin n2 new <8000> <8002> saved1 nomore goodbye")
+	expect("home's PIN, without #", call([]string{home, shop}, '1', '2', '3', '4', 0), "pin n2 new <8000> <8002> saved1 goodbye")
 	expect("nothing typed", call([]string{home, shop}), "pin goodbye")
 	expect("# with nobody free", call([]string{home, shop}, '#', '#', '#'), "pin wrong pin wrong pin wrong goodbye")
 	expect("# for the free one", call([]string{home, other}, '#'), "pin new1 <8004> nomore goodbye")
@@ -205,6 +237,190 @@ func TestMailboxOnAPhone(t *testing.T) {
 		if _, err := newPhonePIN(bad); err == nil {
 			t.Error("accepted as a PIN:", bad)
 		}
+	}
+}
+
+// John, 2026-12-28: change the PIN and the greeting from the phone.
+func TestChangingTheMailboxOnAPhone(t *testing.T) {
+	ctx := t.Context()
+	const home, shop = "447700900123@s.whatsapp.net", "447700900456@s.whatsapp.net"
+	box := voicemailTestBox(t)
+	loud := make([]byte, 0, 4*voicemailRate)
+	for i := range 2 * voicemailRate {
+		loud = appendSample(loud, int(6000*math.Sin(2*math.Pi*400*float64(i)/voicemailRate)))
+	}
+	quiet := make([]byte, 2*voicemailRate)
+	said := slices.Concat(quiet, loud, quiet)
+	call := func(kept *keptSettings, said []byte, accounts []string, keys ...rune) string {
+		t.Helper()
+		kept.greetings, kept.pins = make(map[string][]byte), make(map[string]*phonePIN)
+		p := newScriptedPhone(keys...)
+		p.said = said
+		(&mailbox{box: box, accounts: accounts, line: "6001", now: time.Now, phone: p, settings: kept}).run(ctx)
+		var told []string
+		for _, name := range p.heard {
+			if name == "MISSING" {
+				t.Fatal("silence where a word should be", p.heard)
+			}
+			if strings.HasPrefix(name, "<") {
+				name = "SOUND"
+			}
+			told = append(told, name)
+		}
+		return strings.Join(told, " ")
+	}
+	one, both := []string{home}, []string{home, shop}
+	const top = "none options settings "
+	for _, c := range []struct {
+		what     string
+		accounts []string
+		said     []byte
+		fail     error
+		keys     string // . presses nothing
+		want     string
+		greeting string // "saved", "removed" or ""
+		pin      string // the new PIN, "removed" or ""
+	}{
+		{"nothing pressed", one, nil, nil, ".", "none options goodbye", "", ""},
+		{"nothing changed", one, nil, nil, "4*", top + "goodbye", "", ""},
+		{"a wrong key asks again", one, nil, nil, "47*", top + "settings goodbye", "", ""},
+		{"hear the greeting", one, nil, nil, "411*", top + "greeting SOUND settings goodbye", "", ""},
+		{"record", one, said, nil, "412#1*", top + "greeting record SOUND REC SOUND useit greetsaved settings goodbye", "saved", ""},
+		{"record twice", one, said, nil, "412#2#1*", top + "greeting record SOUND REC SOUND useit record SOUND REC SOUND useit greetsaved settings goodbye", "saved", ""},
+		{"not kept", one, said, nil, "412#..*", top + "greeting record SOUND REC SOUND useit useit settings goodbye", "", ""},
+		{"stopped with *", one, said, nil, "412**", top + "greeting record SOUND REC settings goodbye", "", ""},
+		{"no voice", one, quiet, nil, "412#*", top + "greeting record SOUND REC nothing settings goodbye", "", ""},
+		{"not saved", one, said, errors.New("disk full"), "412#1*", top + "greeting record SOUND REC SOUND useit sorry settings goodbye", "", ""},
+		{"remove", one, nil, nil, "413*", top + "greeting greetgone settings goodbye", "removed", ""},
+		{"new PIN", one, nil, nil, "422580#2580#*", top + "newpin pinagain pinsaved settings goodbye", "", "2580"},
+		{"longest PIN", one, nil, nil, "42123456789012#123456789012#*", top + "newpin pinagain pinsaved settings goodbye", "", "123456789012"},
+		{"too long", one, nil, nil, "421234567890123*", top + "newpin pinlength settings goodbye", "", ""},
+		{"too short", one, nil, nil, "42258#*", top + "newpin pinlength settings goodbye", "", ""},
+		{"typed differently", one, nil, nil, "422580#2581#*", top + "newpin pinagain pindiffer settings goodbye", "", ""},
+		{"no PIN", one, nil, nil, "42#*", top + "newpin pinremoved settings goodbye", "", "removed"},
+		{"PIN not saved", one, nil, errors.New("disk full"), "422580#2580#*", top + "newpin pinagain sorry settings goodbye", "", ""},
+		{"nothing typed", one, nil, nil, "42.", top + "newpin goodbye", "", ""},
+		{"shared line, the second", both, nil, nil, "42" + "13*", "none options line n1 n2 n3 press1 line n4 n5 n6 press2 settings greeting greetgone settings goodbye", "removed", ""},
+		{"shared line, none chosen", both, nil, nil, "4.", "none options line n1 n2 n3 press1 line n4 n5 n6 press2 goodbye", "", ""},
+		{"no account on this line", nil, nil, nil, "4", "none goodbye", "", ""},
+	} {
+		kept := &keptSettings{fail: c.fail}
+		keys := []rune(strings.ReplaceAll(c.keys, ".", "\x00"))
+		if got := call(kept, c.said, c.accounts, keys...); got != c.want {
+			t.Errorf("%s:\n got %s\nwant %s", c.what, got, c.want)
+		}
+		account := home
+		if len(c.accounts) == 2 {
+			account = shop
+		}
+		wav, changed := kept.greetings[account]
+		if got := map[bool]string{true: "removed", false: ""}[changed && wav == nil]; c.greeting != "saved" && (got != c.greeting || wav != nil) || c.greeting == "saved" && wav == nil {
+			t.Errorf("%s: the greeting: %d bytes, %v", c.what, len(wav), changed)
+		}
+		if wav != nil { // two seconds of voice, the quiet cut to 0.3 s
+			samples, err := parseGreeting(wav)
+			if err != nil || len(samples) < 21*meowcaller.SampleRate/10 || len(samples) > 24*meowcaller.SampleRate/10 {
+				t.Errorf("%s: %d samples, %v", c.what, len(samples), err)
+			}
+			if top := slices.Max(samples); top < 0.6 || top > 0.8 {
+				t.Errorf("%s: as loud as %v", c.what, top)
+			}
+		}
+		pin, changed := kept.pins[account]
+		switch {
+		case c.pin == "" && changed, c.pin == "removed" && (!changed || pin != nil), len(c.pin) > 0 && c.pin != "removed" && (pin == nil || !pin.matches(c.pin)):
+			t.Errorf("%s: the PIN: %v %v", c.what, pin, changed)
+		}
+		if len(kept.greetings)+len(kept.pins) > 1 {
+			t.Errorf("%s: changed more than one thing", c.what)
+		}
+	}
+}
+
+// What a phone changes is saved, in use at once, and does not touch what the
+// Dashboard set.
+func TestPhoneSettingsAreSaved(t *testing.T) {
+	ctx := t.Context()
+	const home, shop = "447700900123@s.whatsapp.net", "447700900456@s.whatsapp.net"
+	passwords, _ := testPasswords(t)
+	box := voicemailTestBox(t)
+	shopPIN, err := newPhonePIN("987654")
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := voicemailSettings{On: true, After: 30, MailTo: map[string]string{home: "home@example.com"}, PINs: map[string]phonePIN{shop: shopPIN}}
+	if err := passwords.update(ctx, func(p *passwordValues) { p.Voicemail = set }); err != nil {
+		t.Fatal(err)
+	}
+	box.settings.Store(&set)
+	phone := phoneSettings{passwords, box}
+	pin, err := newPhonePIN("2580")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := phone.setPIN(ctx, home, phonePIN{}, &pin); err != nil {
+		t.Fatal(err)
+	}
+	for what, got := range map[string]voicemailSettings{"in use": *box.settings.Load(), "saved": passwords.snapshot().Voicemail} {
+		if p := got.PINs[home]; !p.matches("2580") || len(got.PINs) != 2 || !got.On || got.After != 30 || got.MailTo[home] != "home@example.com" {
+			t.Errorf("%s: %+v", what, got)
+		}
+	}
+	if len(set.PINs) != 1 {
+		t.Error("the settings a call is reading were changed under it")
+	}
+	// A call that began before this PIN was set must not remove it.
+	if err := phone.setPIN(ctx, home, phonePIN{}, nil); !errors.Is(err, errPINChanged) {
+		t.Error("an old call removed a new PIN:", err)
+	}
+	if err := phone.setGreeting(ctx, home, phonePIN{}, nil); !errors.Is(err, errPINChanged) {
+		t.Error("an old call changed the greeting:", err)
+	}
+	// One call sets a PIN, changes it and removes it.
+	p := newScriptedPhone('2', '5', '8', '0', '#', '4', '2', '1', '1', '1', '1', '#', '1', '1', '1', '1', '#', '2', '2', '2', '2', '2', '#', '2', '2', '2', '2', '#', '*')
+	(&mailbox{box: box, accounts: []string{home}, line: "6001", now: time.Now, phone: p, settings: phone}).run(ctx)
+	if pin = box.settings.Load().PINs[home]; !pin.matches("2222") {
+		t.Error("two changes in one call:", p.heard)
+	}
+	if err := phone.setPIN(ctx, home, pin, nil); err != nil {
+		t.Fatal(err)
+	}
+	if left := passwords.snapshot().Voicemail.PINs; len(left) != 1 || len(left[shop].Hash) == 0 {
+		t.Error("removing one PIN left", len(left))
+	}
+
+	tone := make([]byte, 0, 4*voicemailRate)
+	for i := range 2 * voicemailRate {
+		tone = appendSample(tone, 8000*(i/10%2*2-1))
+	}
+	if err := phone.setGreeting(ctx, home, phonePIN{}, greetingWAV(tone)); err != nil {
+		t.Fatal(err)
+	}
+	if err := phone.setGreeting(ctx, shop, shopPIN, []byte("not a recording")); err == nil {
+		t.Error("something else was taken for a greeting")
+	}
+	again := voicemailTestBox(t) // as after a restart
+	greetings, err := loadGreetings(ctx, passwords.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for account, wav := range greetings {
+		samples, err := parseGreeting(wav)
+		if err != nil {
+			t.Fatal(err)
+		}
+		again.useGreeting(account, samples)
+	}
+	for what, b := range map[string]*voicemailBox{"in use": box, "saved": again} {
+		if got := len(b.greeting(home)); got < 2*meowcaller.SampleRate || got > 3*meowcaller.SampleRate || len(b.greeting(shop)) != len(b.readyMade) {
+			t.Errorf("%s: %d samples", what, got)
+		}
+	}
+	if err := phone.setGreeting(ctx, home, phonePIN{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(box.greeting(home)) != len(box.readyMade) {
+		t.Error("the greeting was not removed")
 	}
 }
 

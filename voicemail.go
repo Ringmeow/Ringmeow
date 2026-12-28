@@ -129,6 +129,9 @@ type voicemailBox struct {
 	times     voicemailTimes
 	db        *sql.DB
 	pins      pinGuard
+	// changing keeps what is saved and what is in use the same, with changes
+	// from the Dashboard and from phones at once. Calls never take it.
+	changing sync.Mutex
 	// changed wakes the message lights on the phones.
 	changed chan struct{}
 	// saving counts messages being saved, so stopping Ringmeow waits for them.

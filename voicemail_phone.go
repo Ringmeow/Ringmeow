@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/emiago/diago"
@@ -134,6 +135,9 @@ var phoneWords = sync.OnceValue(func() map[string][]byte {
 type handset interface {
 	say(ulaw []byte) (key rune, ok bool)
 	wait(d time.Duration) (key rune, ok bool)
+	// record listens until a key is pressed or longest is over, and returns
+	// 16-bit sound at 8 kHz.
+	record(longest time.Duration) (pcm []byte, key rune, ok bool)
 }
 
 // mailbox is one call to the voicemail number.
@@ -143,6 +147,8 @@ type mailbox struct {
 	line     string   // the phone's login, for counting wrong PINs
 	now      func() time.Time
 	phone    handset
+	settings mailboxSettings
+	pins     map[string]phonePIN // as they were when it opened
 }
 
 const keyWait = 5 * time.Second
@@ -168,7 +174,8 @@ func (m *mailbox) words(names ...string) (rune, bool) {
 // accounts to play. On a shared line the PIN chooses whose; # alone chooses
 // those without one.
 func (m *mailbox) open() (accounts []string, ok bool) {
-	pins := m.box.settings.Load().PINs
+	m.pins = m.box.settings.Load().PINs
+	pins := m.pins
 	var free []string
 	for _, account := range m.accounts {
 		if len(pins[account].Hash) == 0 {
@@ -183,7 +190,7 @@ func (m *mailbox) open() (accounts []string, ok bool) {
 			m.words("locked")
 			return nil, false
 		}
-		pin, ok := m.askPIN()
+		pin, ok := m.askPIN("pin")
 		if !ok {
 			return nil, false
 		}
@@ -206,9 +213,9 @@ func (m *mailbox) open() (accounts []string, ok bool) {
 	return nil, false
 }
 
-func (m *mailbox) askPIN() (string, bool) {
+func (m *mailbox) askPIN(question string) (string, bool) {
 	var pin strings.Builder
-	key, ok := m.words("pin")
+	key, ok := m.words(question)
 	if ok && key == 0 {
 		key, ok = m.phone.wait(2 * keyWait)
 	}
@@ -216,7 +223,7 @@ func (m *mailbox) askPIN() (string, bool) {
 		if !ok {
 			return "", false
 		}
-		if key == '#' || key == 0 && pin.Len() != 0 || pin.Len() >= 12 {
+		if key == '#' || key == 0 && pin.Len() != 0 || pin.Len() > 12 {
 			return pin.String(), true
 		}
 		if key >= '0' && key <= '9' {
@@ -253,28 +260,44 @@ func (m *mailbox) run(ctx context.Context) {
 			fresh = append(fresh, message)
 		}
 	}
-	if len(fresh)+len(saved) == 0 {
-		m.words("none", ",", "goodbye")
-		return
-	}
-	if len(fresh) == 0 {
-		_, ok = m.words("nonew", ",")
-	} else if _, ok = m.words(counted(len(fresh), "new1", "new")...); ok {
-		ok = m.play(ctx, fresh, len(accounts) > 1)
-	}
-	if !ok {
-		return
-	}
-	if len(saved) != 0 {
-		key, ok := m.words(append(counted(len(saved), "saved1", "saved"), ",", "listen")...)
-		if ok && key == 0 {
-			key, ok = m.phone.wait(keyWait)
+	var lead []string
+	switch {
+	case len(fresh) != 0:
+		if _, ok = m.words(counted(len(fresh), "new1", "new")...); !ok || !m.play(ctx, fresh, len(accounts) > 1) {
+			return
 		}
-		if !ok || key == '1' && !m.play(ctx, saved, len(accounts) > 1) {
+		if len(saved) == 0 {
+			lead = []string{"nomore", ","}
+		}
+	case len(saved) != 0:
+		lead = []string{"nonew", ","}
+	default:
+		lead = []string{"none", ","}
+	}
+	for {
+		if len(saved) != 0 {
+			lead = append(append(lead, counted(len(saved), "saved1", "saved")...), "listen", ",")
+		}
+		if len(accounts) != 0 {
+			lead = append(lead, "options")
+		}
+		key, ok := m.ask(lead...)
+		switch {
+		case !ok:
+			return
+		case key == '1' && len(saved) != 0:
+			if !m.play(ctx, saved, len(accounts) > 1) {
+				return
+			}
+			saved, lead = nil, []string{"nomore", ","}
+		case key == '4' && len(accounts) != 0:
+			m.change(ctx, accounts)
+			return
+		default:
+			m.words("goodbye")
 			return
 		}
 	}
-	m.words("nomore", ",", "goodbye")
 }
 
 func counted(n int, one, more string) []string {
@@ -440,7 +463,7 @@ func (o *outgoingCalls) inviteMailbox(next func(), req *sip.Request, respond fun
 	keys := &phoneKeys{pressed: make(chan rune, 16)}
 	o.listening.Store(id, keys)
 	defer o.listening.Delete(id)
-	o.authorized.Store(id, outgoingTarget{peer: peer, keys: keys, mailbox: &mailbox{box: o.voicemail, accounts: linked, line: route.login(), now: time.Now}})
+	o.authorized.Store(id, outgoingTarget{peer: peer, keys: keys, mailbox: &mailbox{box: o.voicemail, accounts: linked, line: route.login(), now: time.Now, settings: phoneSettings{o.passwords, o.voicemail}}})
 	defer o.authorized.Delete(id)
 	req.SetBody(offer)
 	next()
@@ -490,6 +513,9 @@ type sipHandset struct {
 	keys  chan rune
 	write func([]byte) (int, error)
 	alaw  bool
+	// heard has the sound from the phone while record is listening.
+	listening atomic.Bool
+	heard     chan []byte
 }
 
 func newSIPHandset(ctx context.Context, hungUp func(), med *diago.DialogMedia, peer netip.Addr, keys *phoneKeys) (*sipHandset, error) {
@@ -513,6 +539,11 @@ func newSIPHandset(ctx context.Context, hungUp func(), med *diago.DialogMedia, p
 	if !events.agreed {
 		log.Printf("The phone at %s did not offer to send its keys in the sound (RFC 2833), so only keys sent as SIP INFO will work.", peer)
 	}
+	decode := audio.DecodeUlawTo
+	if props.Codec.PayloadType == media.CodecAudioAlaw.PayloadType {
+		decode = audio.DecodeAlawTo
+	}
+	phone := &sipHandset{ctx: ctx, keys: keys.pressed, write: writer.Write, alaw: props.Codec.PayloadType == media.CodecAudioAlaw.PayloadType, heard: make(chan []byte, 50)}
 	go func() {
 		defer hungUp()
 		buffer := make([]byte, media.RTPBufSize)
@@ -528,9 +559,18 @@ func newSIPHandset(ctx context.Context, hungUp func(), med *diago.DialogMedia, p
 			if key := events.key(med.RTPPacketReader.PacketHeader, buffer[:n]); key != 0 {
 				keys.press("sound", key)
 			}
+			if phone.listening.Load() && med.RTPPacketReader.PacketHeader.PayloadType == props.Codec.PayloadType {
+				pcm := make([]byte, 2*n)
+				if n, err := decode(pcm, buffer[:n]); err == nil {
+					select {
+					case phone.heard <- pcm[:n]:
+					default:
+					}
+				}
+			}
 		}
 	}()
-	return &sipHandset{ctx: ctx, keys: keys.pressed, write: writer.Write, alaw: props.Codec.PayloadType == media.CodecAudioAlaw.PayloadType}, nil
+	return phone, nil
 }
 
 // keyEvents finds the keys among the packets of a call (RFC 4733). Each press
@@ -657,6 +697,38 @@ func (h *sipHandset) wait(d time.Duration) (rune, bool) {
 		}
 	}
 	return 0, true
+}
+
+func (h *sipHandset) record(longest time.Duration) (pcm []byte, key rune, ok bool) {
+	if key, ok = h.wait(100 * time.Millisecond); key != 0 || !ok { // the end of the beep, heard back
+		return nil, key, ok
+	}
+	for len(h.heard) != 0 {
+		<-h.heard // from before
+	}
+	h.listening.Store(true)
+	defer h.listening.Store(false)
+	limit := int(longest.Seconds() * voicemailRate * 2)
+	for len(pcm) < limit {
+		key, ok = h.wait(20 * time.Millisecond)
+		for more := true; more; {
+			select {
+			case part := <-h.heard:
+				pcm = append(pcm, part...)
+			default:
+				more = false
+			}
+		}
+		pcm = pcm[:min(len(pcm), limit)]
+		if key != 0 || !ok {
+			return pcm, key, ok
+		}
+		longest -= 20 * time.Millisecond // a phone that sends nothing must not keep it waiting
+		if longest <= 0 {
+			break
+		}
+	}
+	return pcm, 0, true
 }
 
 func (h *sipHandset) frame(ulaw []byte) (rune, bool) {

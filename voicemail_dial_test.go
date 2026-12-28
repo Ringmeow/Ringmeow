@@ -3,15 +3,18 @@ package main
 import (
 	"bytes"
 	"context"
+	"math"
 	"net/netip"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/emiago/diago"
+	"github.com/emiago/diago/audio"
 	"github.com/emiago/diago/media"
 	"github.com/emiago/sipgo"
 	"github.com/emiago/sipgo/sip"
+	"github.com/purpshell/meowcaller"
 )
 
 func mustAddr(s string) netip.Addr         { return netip.MustParseAddr(s) }
@@ -46,7 +49,8 @@ func TestDiallingTheVoicemailNumber(t *testing.T) {
 		}
 	}
 	line := &registrar{peer: mustAddr(local), user: "6001", password: password, protocol: "udp"}
-	settings := &adminPasswords{values: passwordValues{}} // calls to WhatsApp are off; the messages must work
+	settings, _ := testPasswords(t) // calls to WhatsApp are off; the messages must work
+	settings.values.OutgoingCalls = false
 	settings.initializeRoutes(line)
 	accounts := &whatsappAccounts{entries: []*pairing{{identity: account}, {}}}
 	dialogs := &sipDialogPeers{registrar: line}
@@ -313,6 +317,59 @@ func TestDiallingTheVoicemailNumber(t *testing.T) {
 		waitFor("the PIN to open the messages", func() bool { n, _, err := box.unheard(ctx); return err == nil && n == 0 })
 		press(10)
 	})
+
+	// Its own greeting, spoken into the phone.
+	box.settings.Store(&voicemailSettings{On: true})
+	listen(func(med *diago.DialogMedia, _ *diago.DialogClientSession) {
+		keys, err := med.AudioWriterDTMF()
+		if err != nil {
+			t.Fatal(err)
+		}
+		press := func(key rune) {
+			t.Helper()
+			if err := keys.WriteDTMF(key); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(400 * time.Millisecond)
+		}
+		time.Sleep(time.Second)
+		for _, key := range "4120" { // the 0 cuts the instructions short
+			press(key)
+		}
+		var alaw [160]byte
+		sound, err := med.AudioWriter()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range 125 { // 2.5 s at 400 Hz
+			var pcm []byte
+			for j := range 160 {
+				pcm = appendSample(pcm, int(8000*math.Sin(2*math.Pi*400*float64(i*160+j)/voicemailRate)))
+			}
+			if _, err := audio.EncodeAlawTo(alaw[:], pcm); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := sound.Write(alaw[:]); err != nil {
+				t.Fatal(err)
+			}
+		}
+		press('#')
+		press('1')
+		waitFor("the greeting to be saved", func() bool { return len(box.greeting(account)) != len(box.readyMade) })
+		press('*')
+	})
+	own := box.greeting(account)
+	own = own[:max(0, len(own)-len(withBeep(nil)))]
+	crossings := 0
+	for i := 1; i < len(own); i++ {
+		if own[i-1] < 0 && own[i] >= 0 {
+			crossings++
+		}
+	}
+	seconds := float64(len(own)) / meowcaller.SampleRate
+	if seconds < 1.5 || seconds > 3 || float64(crossings) < 300*seconds || float64(crossings) > 420*seconds {
+		t.Errorf("the greeting is %.1f s with %d waves, not 400 a second", seconds, crossings)
+	}
 }
 
 func (o *outgoingCalls) slotFree() bool { return o.slot == nil || !o.slot.busy() }
