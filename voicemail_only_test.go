@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/purpshell/meowcaller"
 )
 
 func TestVoicemailOnly(t *testing.T) {
@@ -87,5 +89,61 @@ func TestCallsEndedOnAnotherDevice(t *testing.T) {
 		if got := endedOutcome(reason); got != want.outcome || alerts.missedCall(callLogEntry{Outcome: got}) != want.missed {
 			t.Errorf("%q: %q", reason, got)
 		}
+	}
+}
+
+// endingCall is a call whose end the test decides.
+type endingCall struct{ fn func(string) }
+
+func (c *endingCall) OnEnd(fn func(string)) { c.fn = fn }
+
+// Codex, 2026-12-28: the mobile can take a call before the worker for the
+// home phones has started. How it ended must not be lost.
+func TestHowACallEndedIsNeverLost(t *testing.T) {
+	box := voicemailTestBox(t)
+	box.settings.Store(&voicemailSettings{On: true, Only: true})
+	for reason, want := range map[string]string{"accepted_elsewhere": callElsewhere, "rejected_elsewhere": callDeclined, "": callHungUp} {
+		entries := make(chan string, 1) // Call history is written in the background
+		logged := func() string {
+			select {
+			case outcome := <-entries:
+				return outcome
+			case <-time.After(5 * time.Second):
+				return "nothing"
+			}
+		}
+		b := &bridge{route: func() *registrar { return &registrar{} }, voicemail: box, logCall: func(_ string, _ caller, outcome string, _ int) { entries <- outcome }}
+		early := func() *callEnd { // ended before any worker runs
+			call := &endingCall{}
+			ended := watchEnd(call)
+			call.fn(reason)
+			return ended
+		}
+		// A zero Call is not ringing, as one that has ended.
+		b.forward(t.Context(), &meowcaller.Call{}, early(), "id", caller{}, &registrar{}, nil, nil, false)
+		if got := logged(); got != want {
+			t.Errorf("%q, home phones: %q, want %q", reason, got, want)
+		}
+		b.withheldCall(t.Context(), &meowcaller.Call{}, early(), &admittedCall{withheld: callNotAnswered}, &registrar{}, nil)
+		if got := logged(); got != want {
+			t.Errorf("%q, voicemail only: %q, want %q", reason, got, want)
+		}
+		// Marked as ended a moment before the library says how.
+		call := &endingCall{}
+		ended := watchEnd(call)
+		time.AfterFunc(20*time.Millisecond, func() { call.fn(reason) })
+		if got := ended.outcome(); got != want {
+			t.Errorf("%q, told late: %q, want %q", reason, got, want)
+		}
+	}
+	// Told once, and at once to whoever asks afterwards.
+	call, told := &endingCall{}, 0
+	ended := watchEnd(call)
+	ended.whenEnded(func() { told++ })
+	call.fn("accepted_elsewhere")
+	call.fn("")
+	ended.whenEnded(func() { told++ })
+	if told != 2 || ended.outcome() != callElsewhere {
+		t.Fatal(told, ended.outcome())
 	}
 }

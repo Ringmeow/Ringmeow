@@ -266,9 +266,12 @@ func (b *bridge) install(ctx context.Context, slot *callGate) *meowcaller.Client
 		if accepted.group {
 			groupID = call.ID()
 		}
+		// Before anything else runs: the library tells how a call ended only
+		// once, and your mobile can take it at any moment.
+		ended := watchEnd(call)
 		route := b.route()
 		if accepted.withheld != "" {
-			go b.withheldCall(ctx, call, accepted, route, slot)
+			go b.withheldCall(ctx, call, ended, accepted, route, slot)
 			return
 		}
 		if ring, answer, done, ok := slot.ring(ctx, groupID, route); ok {
@@ -276,7 +279,7 @@ func (b *bridge) install(ctx context.Context, slot *callGate) *meowcaller.Client
 			stillRinging := func(fn func()) bool { return slot.whileRinging(ring, fn) }
 			go func() {
 				defer done()
-				b.forward(ring, call, id, accepted.caller, route, answer, stillRinging, !accepted.group && b.voicemail.on())
+				b.forward(ring, call, ended, id, accepted.caller, route, answer, stillRinging, !accepted.group && b.voicemail.on())
 			}()
 		} else {
 			b.record(accepted.caller, callBusy)
@@ -285,26 +288,76 @@ func (b *bridge) install(ctx context.Context, slot *callGate) *meowcaller.Client
 	return client
 }
 
+// callEnd remembers how a call ended, for whoever asks later.
+type callEnd struct {
+	mu     sync.Mutex
+	done   chan struct{}
+	reason string
+	then   func()
+}
+
+func watchEnd(call interface{ OnEnd(func(string)) }) *callEnd {
+	e := &callEnd{done: make(chan struct{})}
+	call.OnEnd(func(reason string) {
+		e.mu.Lock()
+		select {
+		case <-e.done:
+			e.mu.Unlock()
+			return
+		default:
+		}
+		e.reason = reason
+		close(e.done)
+		then := e.then
+		e.mu.Unlock()
+		if then != nil {
+			then()
+		}
+	})
+	return e
+}
+
+// whenEnded runs fn once the call has ended, or now if it already has.
+func (e *callEnd) whenEnded(fn func()) {
+	e.mu.Lock()
+	select {
+	case <-e.done:
+		e.mu.Unlock()
+		fn()
+	default:
+		e.then = fn
+		e.mu.Unlock()
+	}
+}
+
+// outcome is what became of a call that ended before Ringmeow answered it.
+// The library marks a call as ended just before it says how, so this waits a
+// moment; only the entry in Call history waits, never a call.
+func (e *callEnd) outcome() string {
+	select {
+	case <-e.done:
+		return endedOutcome(e.reason)
+	case <-time.After(time.Second):
+		return callHungUp
+	}
+}
+
 // forward rings the home phones for an incoming call and, once one answers,
 // bridges the audio. id is the call's ID in webhook events. stillRinging
 // runs a function only while no other line has answered (see
 // callGate.whileRinging). With takeMessage, voicemail answers when no phone
 // does.
-func (b *bridge) forward(parent context.Context, call *meowcaller.Call, id string, identity caller, route *registrar, answer func() bool, stillRinging func(func()) bool, takeMessage bool) {
+func (b *bridge) forward(parent context.Context, call *meowcaller.Call, ended *callEnd, id string, identity caller, route *registrar, answer func() bool, stillRinging func(func()) bool, takeMessage bool) {
 	offered := time.Now()
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
-	var ended atomic.Pointer[string]
-	call.OnEnd(func(reason string) { ended.Store(&reason); cancel() })
+	ended.whenEnded(cancel)
 	outcome := callNotAnswered
 	var answeredAt, endedAt time.Time
 	messageSeconds := 0
 	defer func() {
-		if outcome == callNotAnswered && ctx.Err() != nil && parent.Err() == nil {
-			outcome = callHungUp
-			if reason := ended.Load(); reason != nil {
-				outcome = endedOutcome(*reason)
-			}
+		if outcome == callNotAnswered && parent.Err() == nil && (ctx.Err() != nil || call.State() == meowcaller.CallPhaseEnded) {
+			outcome = ended.outcome()
 		}
 		seconds := messageSeconds
 		if outcome == callAnswered {
@@ -313,7 +366,7 @@ func (b *bridge) forward(parent context.Context, call *meowcaller.Call, id strin
 		b.recordTalk(id, identity, outcome, seconds)
 	}()
 	if call.State() != meowcaller.CallPhaseRinging {
-		outcome = callHungUp
+		outcome = ended.outcome()
 		return
 	}
 	target, ok := route.target()
@@ -450,17 +503,16 @@ func (b *bridge) takeMessage(ctx context.Context, call *meowcaller.Call, identit
 // withheldCall leaves a call that does not ring the home phones ringing on
 // WhatsApp, then has voicemail answer it. The line is taken only from then
 // on, so other calls still ring the phones while this one waits.
-func (b *bridge) withheldCall(parent context.Context, call *meowcaller.Call, accepted *admittedCall, route *registrar, slot *callGate) {
+func (b *bridge) withheldCall(parent context.Context, call *meowcaller.Call, ended *callEnd, accepted *admittedCall, route *registrar, slot *callGate) {
 	offered := time.Now()
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
-	var ended atomic.Pointer[string]
-	call.OnEnd(func(reason string) { ended.Store(&reason); cancel() })
+	ended.whenEnded(cancel)
 	outcome, seconds := accepted.withheld, 0
 	defer func() {
-		if reason := ended.Load(); reason != nil && outcome != callVoicemail {
+		if outcome != callVoicemail && parent.Err() == nil && (ctx.Err() != nil || call.State() == meowcaller.CallPhaseEnded) {
 			// Without a home phone to blame, how the call ended is what matters.
-			if how := endedOutcome(*reason); how != callHungUp || outcome == callNotAnswered {
+			if how := ended.outcome(); how != callHungUp || outcome == callNotAnswered {
 				outcome = how
 			}
 		}
