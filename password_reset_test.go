@@ -143,24 +143,22 @@ func TestForgottenPassword(t *testing.T) {
 		t.Fatal("an old code still works:", status)
 	}
 
-	// Signed in: turning e-mail on needs e-mail settings and the password.
+	// John, 2026-12-28: by e-mail without being asked, once the e-mail settings
+	// are filled in. Signed in, it can be switched off with the password.
 	if status, _, _ := post("/login", url.Values{"password": {old}}); status != http.StatusSeeOther {
 		t.Fatal(status)
 	}
 	on := url.Values{"mail-reset": {"yes"}, "password": {old}}
-	if status, _, _ := post("/password-reset", on); status != http.StatusBadRequest {
-		t.Fatal("turned on without e-mail settings:", status)
+	if status, message, _ := post("/password-reset", on); status != http.StatusOK || passwords.snapshot().canMailReset() {
+		t.Fatal("without e-mail settings:", status, message)
 	}
 	if err := passwords.update(t.Context(), func(v *passwordValues) {
 		v.Alerts = alertSettings{To: "me@example.com", From: "b@example.com", Host: "smtp.example.com", Port: 465, Security: "tls", Minutes: 10}
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if status, _, _ := post("/password-reset", url.Values{"mail-reset": {"yes"}, "password": {"not the password at all, no"}}); status != http.StatusForbidden || passwords.snapshot().MailReset {
-		t.Fatal("turned on with a wrong password:", status)
-	}
-	if status, _, _ := post("/password-reset", on); status != http.StatusOK || !passwords.snapshot().MailReset {
-		t.Fatal(status)
+	if status, _, _ := post("/password-reset", url.Values{"password": {"not the password at all, no"}}); status != http.StatusForbidden || !passwords.snapshot().canMailReset() {
+		t.Fatal("switched off with a wrong password:", status)
 	}
 
 	// Now the code is e-mailed too, once however often it is asked for, and
@@ -190,7 +188,7 @@ func TestForgottenPassword(t *testing.T) {
 	if m := arrived(); m.to != "new@example.com" || moved == second || !strings.Contains(m.text, moved) {
 		t.Fatal(m)
 	}
-	if status, _, _ := post("/password-reset", url.Values{"password": {old}}); status != http.StatusOK || passwords.snapshot().MailReset {
+	if status, _, _ := post("/password-reset", url.Values{"password": {old}}); status != http.StatusOK || passwords.snapshot().canMailReset() {
 		t.Fatal(status)
 	}
 	if status, _, _ := post("/password-reset", on); status != http.StatusOK {

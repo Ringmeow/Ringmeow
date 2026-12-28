@@ -778,8 +778,8 @@
         <input type="hidden" name="token" value="{{$.FormToken}}">
         <div class="option-card">
         <h3 class="option-title">Forgotten password</h3>
-        <label class="inline-choice"><input type="checkbox" name="mail-reset" value="yes" {{if .MailReset}}checked{{end}} {{if not (or .MailReset .ResetMailReady)}}disabled{{end}}> E-mail me a code if I forget the admin password</label>
-        <p class="detail">{{if .ResetMailReady}}<strong>Forgot your password?</strong> on the sign-in page then sends a one-time code to the address under Alerts. Anyone who can read that mailbox could use it, so turn on two-step verification as well.{{else}}Save your <a href="#alerts">e-mail settings under Alerts</a> to use this.{{end}} Without it, the code can only be read on the server.</p>
+        <label class="inline-choice"><input type="checkbox" name="mail-reset" value="yes" {{if .MailReset}}checked{{end}}> E-mail me a code if I forget the admin password</label>
+        <p class="detail"><strong>Forgot your password?</strong> on the sign-in page then sends a one-time code to the address under Alerts. Anyone who can read that mailbox could use it, so turn on two-step verification as well.{{if not .ResetMailReady}} This starts once your <a href="#alerts">e-mail settings under Alerts</a> are filled in.{{end}} Without it, the code can only be read on the server.</p>
         </div>
         <div class="fields form-footer">
           <label>Current admin password<input type="password" name="password" autocomplete="current-password" maxlength="128" required></label>
@@ -822,7 +822,7 @@
         <p class="lead">Ringmeow can ring your phones when WhatsApp disconnects and send you e-mails about your calls, your phones and updates. Tick what you would like.</p>
         <div class="option-card">
         <h3 class="option-title">E-mail settings</h3>
-        <p class="detail">Every e-mail from Ringmeow is sent through your own e-mail account, straight from this Ringmeow. Choose your provider and Ringmeow fills in its server details, or choose Other to type them. The connection is always encrypted.</p>
+        <p class="detail">Every e-mail from Ringmeow is sent through your own e-mail account, straight from this Ringmeow. Choose your provider and Ringmeow fills in its server details, or choose Other to type them. The connection is always encrypted. A forgotten admin password can then be reset with a code sent to your address too, unless you switch that off under <a href="#passwords">Passwords</a>.</p>
         <div class="fields">
           <label>E-mail provider
             <select name="alert-provider">

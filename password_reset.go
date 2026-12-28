@@ -59,7 +59,7 @@ func newPasswordReset(passwords *adminPasswords, connection dashboardConnection,
 	return r
 }
 
-func (v passwordValues) canMailReset() bool { return v.MailReset && v.Alerts.mailReady() }
+func (v passwordValues) canMailReset() bool { return !v.NoMailReset && v.Alerts.mailReady() }
 
 // live reports whether code can still be used. r.mu is held.
 func (r *passwordReset) live() bool {

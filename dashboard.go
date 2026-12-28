@@ -524,7 +524,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		view.OutgoingCalls = settings.OutgoingCalls
 		view.VoicemailOnly = settings.Voicemail.On && !passwords.phoneSetUp(registry)
 		view.Menu, view.MenuOffer = settings.Menu, settings.Menu.Offer && !settings.Menu.Simple
-		view.MailReset, view.ResetMailReady = settings.MailReset, settings.Alerts.mailReady()
+		view.MailReset, view.ResetMailReady = !settings.NoMailReset, settings.Alerts.mailReady()
 		view.OutgoingRegion = settings.OutgoingRegion
 		view.DiallingRegions = diallingRegions()
 		view.ShowOutgoing = r.URL.Path == "/outgoing"
@@ -736,15 +736,14 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			render(w, r, http.StatusForbidden, "The current admin password is incorrect.", false)
 			return
 		}
-		if on && !values.Alerts.mailReady() {
-			render(w, r, http.StatusBadRequest, "Save your e-mail settings under Alerts first.", false)
-			return
-		}
-		if err := passwords.update(r.Context(), func(v *passwordValues) { v.MailReset = on }); err != nil {
+		if err := passwords.update(r.Context(), func(v *passwordValues) { v.NoMailReset = !on }); err != nil {
 			render(w, r, http.StatusInternalServerError, "The setting could not be saved.", false)
 			return
 		}
 		message := "A forgotten password can now be reset by e-mail."
+		if !values.Alerts.mailReady() {
+			message = "A forgotten password can be reset by e-mail once the e-mail settings under Alerts are filled in."
+		}
 		if !on {
 			message = "A forgotten password can now only be reset on the server."
 		}

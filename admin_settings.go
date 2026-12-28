@@ -38,7 +38,7 @@ type passwordValues struct {
 	HTTPDisabled          bool              `json:",omitempty"`
 	SIPTransport          string            `json:",omitempty"`
 	OutgoingCalls         bool              `json:",omitempty"`
-	MailReset             bool              `json:",omitempty"` // a forgotten admin password can be reset by e-mail
+	NoMailReset           bool              `json:",omitempty"` // a forgotten admin password cannot be reset by e-mail
 	OutgoingRegion        string            `json:",omitempty"`
 	AllowAllCalls         bool              `json:",omitempty"`
 	UnlistedVoicemail     bool              `json:",omitempty"` // voicemail takes callers who are not on the allow list
