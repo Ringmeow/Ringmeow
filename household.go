@@ -27,10 +27,10 @@ func (h householdPassword) matches(input string) bool {
 	return h.set() && len(input) <= 128 && subtle.ConstantTimeCompare(argon2.IDKey([]byte(input), h.Salt, 2, adminArgon2Memory, 1, 32), h.Hash) == 1
 }
 
-// credential is what a household session was made for: a new password, or
-// none, signs everyone in the household out.
+// credential is what a household session was made for. The salt is made anew
+// with every password, so a new one, or none, signs the household out.
 func (h householdPassword) credential() [32]byte {
-	return sha256.Sum256(append(append([]byte("household"), h.Salt...), h.Hash...))
+	return sha256.Sum256(append([]byte("household"), h.Salt...))
 }
 
 func newHouseholdPassword(input string) (householdPassword, error) {
