@@ -250,7 +250,7 @@ The Dashboard follows the light or dark mode of your phone or computer. **Appear
 
 ## Call forwarding
 
-**Call forwarding** offers allow-list-only mode and **Allow all calls except blocked callers**. The block list takes priority in both modes and checks the caller’s visible phone number and WhatsApp LID when available. If only an LID is known, add that LID to block the caller. For group calls the rules apply to the caller who started the group call. Both modes forward supported incoming voice calls. Each linked WhatsApp/SIP account can inherit the global policy (the default), use its own allow list or allow all nonblocked callers. Global and account block lists always override allow rules and Important caller flags.
+**Call forwarding** offers allow-list-only mode and **Allow all calls except blocked callers**. The block list takes priority in both modes and checks the caller’s visible phone number and WhatsApp LID when available. If only an LID is known, add that LID to block the caller. For group calls the rules apply to the caller who started the group call. Both modes forward supported incoming voice calls. In the allow-list mode, tick **Send everyone else to voicemail** to let other callers leave a message without ringing your phones; blocked callers never can. Each linked WhatsApp/SIP account can inherit the global policy (the default), use its own allow list or allow all nonblocked callers. Global and account block lists always override allow rules and Important caller flags.
 
 ### Install a software update from the Dashboard
 
@@ -278,7 +278,9 @@ A shared SIP line can place a call when exactly one linked WhatsApp account uses
 
 Under **Voicemail**, tick **Take a message when nobody answers** to have Ringmeow answer WhatsApp calls that nobody took. It is off by default.
 
-- **Voicemail only:** no home phone? Tick **Voicemail only: I don't use a home phone**, or choose **I only want voicemail** in the setup guide. Your mobile still rings first, and voicemail takes the calls nobody answers. Home phones do not ring, even if some are set up, and the Dashboard stops asking for one.
+- **No home phone?** Turn voicemail on, or choose **Just voicemail** in the setup guide, which then leaves out the phone steps. Your mobile still rings first, and voicemail takes the calls nobody answers. As long as no phone is set up, the Dashboard does not ask for one.
+- **Callers who are not on your allow list:** under **Call forwarding**, tick **Send everyone else to voicemail**. Your phones stay quiet for them, and they can leave a message. Without a message, the call is listed as blocked, as before. This also covers accounts with their own allow list.
+- **For some accounts only:** untick a WhatsApp account under **WhatsApp accounts** on the Voicemail page and it takes no messages. Its calls ring as they do without voicemail.
 - **When it answers:** after 25 seconds, or 10, 15, 20, 30 or 40 if you prefer. Your home phones and your mobile ring first. It also answers when no home phone is online, and while Do Not Disturb keeps your home phones quiet. Blocked callers and group calls never reach it. WhatsApp shows a call that voicemail took as answered on another device.
 - **What callers hear:** a ready-made greeting, or your own of up to 60 seconds: choose a recording made on your phone or computer, or record one on the page (browsers allow the microphone only over HTTPS). Each WhatsApp account can have its own greeting; every other account uses the one for all accounts. After the beep they have up to 2 minutes; Ringmeow hangs up after 10 seconds of silence. If nothing is said, no message is kept.
 - **Messages** are on the Voicemail page, with a number in the menu for new ones. Play, download or delete them there. They are kept for 30 days (or 7, 14, 90 or 365), at most 100 of them, encrypted on this computer and left out of backups. Each one shows which line (WhatsApp account) was called, also when accounts share one SIP line. Your own greetings are in backups.
@@ -331,7 +333,7 @@ Under **Alerts**, you can also choose **Ring my phones**, **E-mail me**, or both
 - **Ring my phones** rings the SIP phones for that account, showing **WhatsApp offline** as the caller. Choose **Ring for** 15, 30 (the default), 45 or 60 seconds; your phone system may stop sooner, for example if it sends unanswered calls to voicemail. If someone answers, Ringmeow hangs up after two seconds; no audio is sent. Phones are not rung while Do Not Disturb applies.
 - **E-mail me** sends an e-mail when an account disconnects and another when it connects again, using the e-mail settings above. If the mail server is unavailable, Ringmeow tries again every minute, up to five attempts in all.
 
-**Save, e-mail and ring** at the bottom sends a test e-mail and, if **Ring my phones** is ticked, rings the first linked account whose SIP phone is registered. It reports each result separately and says when one was left out.
+Your admin password is asked for only when you change the e-mail settings or the backup password, not to tick a box or send a test. **Save and test** at the bottom sends a test e-mail and, if **Ring my phones** is ticked, rings the first linked account whose SIP phone is registered. It reports each result separately and says when one was left out.
 
 ## Webhook for calls
 
@@ -374,6 +376,15 @@ Open **Backup and restore** in the Dashboard over either HTTP or HTTPS. The back
 The overview reminds you to download a backup if you have never downloaded one from the Dashboard or the last one is more than 90 days old. **Backup and restore** shows the date of the last download.
 
 To restore, choose the backup, enter its passphrase and your current admin password, and confirm replacement. Ringmeow checks the backup before scheduling a restart. Sign in with the admin password and MFA from the restored backup. Update any SIP clients and firewall rules if the restored ports differ. Ringmeow keeps the prior database and caller lists in the protected state directory for rollback. On a different installation, pair again. Dedicated SIP logins stay inactive until you pair the same WhatsApp identity.
+
+### Factory reset
+
+On Debian, **Factory reset** at the bottom of **Backup and restore** deletes everything in Ringmeow and goes back to the welcome screen: WhatsApp accounts, phones, passwords, caller lists, call history, voicemail messages and all settings. Download a backup first; voicemail messages are not in it. It asks for your admin password and the word `RESET`.
+
+- Ringmeow logs its WhatsApp accounts out. If WhatsApp could not be reached, look under **Linked devices** on each mobile and log Ringmeow out there.
+- The web and SIP ports go back to those Ringmeow was installed with (the Dashboard on 8443), and the firewall follows. The computer itself, the Dashboard's certificate and the update schedule stay as they are.
+- Until you choose a new admin password, anyone on your home network could choose it, so do that straight away.
+- You can restore a backup from the welcome screen.
 
 ## Testing and technical notes
 

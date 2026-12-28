@@ -475,6 +475,17 @@ func TestVoicemailAddressSurvivesUnlinking(t *testing.T) {
 	if len(to) != 1 || to[0] != "home@example.com" {
 		t.Fatal("the waiting message went to", to)
 	}
+	// Back to the usual times: nothing else on the page changes.
+	save(url.Values{"voicemail-after": {"40"}, "voicemail-keep": {"90"}, "voicemail-to-p2": {"shop@example.com"}})
+	before := passwords.snapshot().Voicemail
+	save(url.Values{"voicemail": {""}, "voicemail-after": {"10"}, "voicemail-mail": {""}, "usual": {"yes"}})
+	usual := passwords.snapshot().Voicemail
+	if before.AfterSeconds() != 40 || before.KeepDays() != 90 || usual.AfterSeconds() != 25 || usual.KeepDays() != 30 || box.settings.Load().AfterSeconds() != 25 {
+		t.Fatal("the usual times:", before, usual)
+	}
+	if !usual.On || !usual.Mail || usual.MailTo["442"] != "shop@example.com" || usual.MailTo["441"] != "home@example.com" || !usual.Off["442"] {
+		t.Fatal("more than the times changed:", usual)
+	}
 	// Linked again, and emptied on the form: now it is gone.
 	linked = []voicemailAccount{{ID: "p1", Name: "Home", identity: "441"}}
 	save(url.Values{"voicemail-to-p1": {""}, "voicemail-for-p1": {"yes"}})

@@ -896,3 +896,10 @@ html[data-dark] .dashboard-page > .dashboard-sidebar.open { box-shadow: 4px 4px 
 }
 .save-bar .fields[hidden] { display: none; }
 @media (max-width: 760px) { .save-bar .form-actions button { flex: 1 1 auto; padding-inline: 10px; } }
+/* The setup guide's first question. */
+.guide-choice { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.guide-choice[hidden] { display: none; }
+.guide-choice button { display: grid; gap: 6px; align-content: start; justify-items: start; padding: 16px 18px; white-space: normal; text-align: left; line-height: 1.45; }
+.guide-choice strong { font-size: 1.1rem; }
+.guide-choice button > span { font-weight: 500; }
+@media (max-width: 600px) { .guide-choice { grid-template-columns: minmax(0, 1fr); } }

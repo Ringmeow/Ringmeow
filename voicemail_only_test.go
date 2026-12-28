@@ -87,6 +87,9 @@ func TestUnlistedCallersGoToVoicemail(t *testing.T) {
 	expect("all allowed", stranger, callerAllowed, false)
 	allowAll, on = false, false
 	expect("turned off", stranger, callerUnlisted, false)
+	if b.wanted(callBlocked) || !b.wanted(callSilenced) || !b.wanted(callNoPhone) {
+		t.Fatal("turned off while it rang: only the caller who is not listed is turned away")
+	}
 	on = true
 	box.settings.Store(&voicemailSettings{})
 	expect("voicemail off", stranger, callerUnlisted, false)

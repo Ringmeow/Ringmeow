@@ -122,6 +122,21 @@ func voicemailRoutes(mux *http.ServeMux, box *voicemailBox, passwords *adminPass
 	}
 	var saving sync.Mutex
 	mux.HandleFunc("POST /voicemail", ready(func(w http.ResponseWriter, r *http.Request) {
+		if r.PostForm.Get("usual") == "yes" { // only the two times go back
+			saving.Lock()
+			defer saving.Unlock()
+			var wanted voicemailSettings
+			if err := passwords.update(r.Context(), func(p *passwordValues) {
+				p.Voicemail.After, p.Voicemail.Keep = 0, 0
+				wanted = p.Voicemail
+			}); err != nil {
+				render(w, r, http.StatusInternalServerError, "Could not save the voicemail settings. Try again.", false)
+				return
+			}
+			box.settings.Store(&wanted)
+			render(w, r, http.StatusOK, "Back to the usual times: voicemail answers after "+strconv.Itoa(wanted.AfterSeconds())+" seconds and keeps messages for "+strconv.Itoa(wanted.KeepDays())+" days.", false)
+			return
+		}
 		after, _ := strconv.Atoi(r.PostForm.Get("voicemail-after"))
 		keep, _ := strconv.Atoi(r.PostForm.Get("voicemail-keep"))
 		to, asked, off := make(map[string]string), make(map[string]bool), make(map[string]bool)
@@ -173,7 +188,7 @@ func voicemailRoutes(mux *http.ServeMux, box *voicemailBox, passwords *adminPass
 		}
 		render(w, r, http.StatusOK, message, false)
 	}))
-	// The setup guide's "I only want voicemail": the other settings stay.
+	// "Just voicemail" in the setup guide: the other settings stay.
 	mux.HandleFunc("POST /voicemail/on", ready(func(w http.ResponseWriter, r *http.Request) {
 		saving.Lock()
 		defer saving.Unlock()

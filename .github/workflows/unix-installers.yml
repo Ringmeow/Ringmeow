@@ -1074,7 +1074,9 @@ jobs:
           ### Voicemail, backups by e-mail and dark mode
 
           - **Voicemail:** when nobody answers a WhatsApp call, Ringmeow can answer after 25 seconds (you can change that), play a greeting and take a message. It also answers when no home phone is online and while Do Not Disturb keeps your home phones quiet. Blocked callers and group calls never reach it. Turn it on under **Voicemail**.
-          - **Voicemail only:** no home phone needed. Tick one box, or choose it in the setup guide, and Ringmeow is an answering machine for WhatsApp.
+          - **No home phone needed:** the setup guide first asks what you would like, **Home phones** or **Just voicemail**. With just voicemail, Ringmeow is an answering machine for WhatsApp.
+          - **Unknown callers can leave a message too:** if only listed callers may ring, tick **Send everyone else to voicemail** under **Call forwarding**. Your phones stay quiet for them. Blocked callers still get nothing.
+          - **Choose the accounts:** turn voicemail on or off for each WhatsApp account.
           - **Your messages:** listen, download or delete them on the new Voicemail page, and tick a box to get each one by e-mail as a sound file, to a different address for each WhatsApp account if you like. They are encrypted on your computer and deleted after 30 days, or as long as you choose.
           - **Your greeting:** a ready-made one, or your own recording, and a different one for each WhatsApp account if you like.
           - **Backup by e-mail:** under **Alerts**, get an encrypted backup every week or month, and the morning after you change a setting. It opens only with the backup password you choose, which Ringmeow does not keep.
@@ -1082,9 +1084,10 @@ jobs:
           - **Dark mode:** the Dashboard follows your phone or computer. Choose Light or Dark at the bottom of the menu.
           - **Simple view:** turn off **Advanced** at the bottom of the menu to see only the pages you use, and choose which ones. Problems still show on the main page. Your menu stays as it is until you change it.
           - **Forgotten password:** a link on the sign-in page gives you a one-time code to choose a new admin password. Read the code on the server, or tick a box under **Passwords** to get it by e-mail as well. Two-step verification stays on.
+          - **Factory reset:** on Debian, the last card under **Backup and restore** deletes everything in Ringmeow and goes back to the welcome screen. It asks for your admin password and the word RESET.
           - **Log out** now signs you out on every device, not only the one you are using.
           - **Tidier settings:** every settings page now has the same boxes as Alerts.
-          - **Alerts:** the button at the bottom is now **Save, e-mail and ring** and says when the e-mail or the ringing was left out. If you change your mail server or username, Ringmeow asks for the SMTP password again instead of dropping the saved one without a word.
+          - **Alerts:** **Save** stays in view while you scroll, and your admin password is asked for only when you change the e-mail settings or the backup password, not to tick a box or send a test. **Save and test** says when the e-mail or the ringing was left out. If you change your mail server or username, Ringmeow asks for the SMTP password again instead of dropping the saved one without a word.
           - Voicemail and backup e-mails are off until you turn them on. Voicemail never makes a call wait for the disk, your settings or the internet: a message is saved after the caller has hung up.
 
           ### Earlier in 1.0.35: e-mails about your calls, phones and updates, and a tidier Alerts page

@@ -220,7 +220,13 @@ func (b *bridge) takesMessages() bool {
 // toVoicemail reports whether voicemail takes a call the policy does not let
 // ring. Never one from a blocked caller.
 func (b *bridge) toVoicemail(v verdict, group bool) bool {
-	return v == callerUnlisted && !group && b.unlisted != nil && b.unlisted() && b.takesMessages()
+	return v == callerUnlisted && !group && b.wanted(callBlocked) && b.takesMessages()
+}
+
+// wanted reports whether voicemail may still take a withheld call: the choice
+// for callers who are not on the allow list can change while it rings.
+func (b *bridge) wanted(withheld string) bool {
+	return withheld != callBlocked || (b.unlisted != nil && b.unlisted())
 }
 
 type admittedCall struct {
@@ -568,7 +574,7 @@ func (b *bridge) withheldCall(parent context.Context, call *meowcaller.Call, end
 		}
 		b.recordTalk(newCallID(), accepted.caller, outcome, seconds)
 	}()
-	if !b.untilVoicemail(ctx, call, offered) {
+	if !b.untilVoicemail(ctx, call, offered) || !b.wanted(accepted.withheld) {
 		return
 	}
 	ring, answer, done, ok := slot.ring(ctx, "", route)

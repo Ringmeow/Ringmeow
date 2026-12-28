@@ -54,6 +54,10 @@
       <p class="detail" id="guide-progress"></p>
       <h2 id="guide-title" tabindex="-1"></h2>
       <p id="guide-help"></p>
+      <div id="guide-system" class="guide-choice" hidden>
+        <button type="button" class="logout" id="guide-phones"><strong><span aria-hidden="true">☎</span> Home phones</strong><span>WhatsApp calls ring your home phones. Voicemail can answer when nobody does.</span></button>
+        <button type="button" class="logout" id="guide-just-voicemail"><strong><span aria-hidden="true">✉</span> Just voicemail</strong><span>An answering machine for WhatsApp. No home phone needed.</span></button>
+      </div>
       <p id="guide-security"><a class="button" href="/mfa">Set up two-step verification</a></p>
       <div class="guide-actions">
         <button type="button" class="logout" id="guide-back">Back</button>
@@ -212,6 +216,7 @@
           <li><input type="hidden" name="voicemail-account" value="{{.ID}}"><label class="inline-choice option-choice"><input type="checkbox" name="voicemail-for-{{.ID}}" value="yes" {{if .On}}checked{{end}}> {{.Name}}</label>
           <input type="email" name="voicemail-to-{{.ID}}" value="{{.MailTo}}" maxlength="254" placeholder="The address under Alerts" autocomplete="off" aria-label="E-mail address for messages to {{.Name}}" data-alert-reveal="voicemail-mail"></li>{{end}}{{end}}</ul>{{end}}
         <button>{{template "save-icon"}} Save voicemail settings</button>
+        <button name="usual" value="yes" class="logout">Reset to the usual times</button>
       </form>
       <div class="option-card">
         <h3 class="option-title">Greeting</h3>

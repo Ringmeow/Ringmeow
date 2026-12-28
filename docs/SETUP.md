@@ -172,7 +172,7 @@ Save the account and wait for the phone to show **Online** on the Ringmeow Dashb
 
 ## 7. Allow incoming calls
 
-Open **Call forwarding**. Select **Allow listed callers only** and add a caller's full international phone number, or choose **Allow all calls except blocked callers**. The global block list takes priority for every account. Under **WhatsApp accounts → Account caller rules**, accounts inherit the global policy by default, can use their own allow list, or can allow all except blocked callers. Account block lists apply in every mode. Check that Do Not Disturb permits the test call.
+Open **Call forwarding**. Select **Allow listed callers only** and add a caller's full international phone number, or choose **Allow all calls except blocked callers**. With voicemail on, tick **Send everyone else to voicemail** to let callers who are not listed leave a message. The global block list takes priority for every account. Under **WhatsApp accounts → Account caller rules**, accounts inherit the global policy by default, can use their own allow list, or can allow all except blocked callers. Account block lists apply in every mode. Check that Do Not Disturb permits the test call.
 
 Call the linked WhatsApp number from another authorised WhatsApp account. Your SIP phone should ring. Answer it, speak from both ends, and hang up. Also test answering on the mobile and check that the other device stops ringing.
 
@@ -220,13 +220,13 @@ Ringmeow can e-mail you about missed and blocked calls, send a daily or weekly c
 2. Under **E-mail settings**, choose your **E-mail provider** and follow its tip for the username and password; many providers want an app password, and the tip links to the provider's page for making one. Choose **Other** to type the SMTP details yourself. Enter the address to send e-mails to and the sender address.
 3. Tick what you would like under **Call history**, **Phones and updates** and **WhatsApp disconnected**, and choose the times for the call lists.
 4. Enter your current admin password and select **Save alerts**.
-5. Press **Send a test** under an option to get an example of that e-mail, marked [Test]. **Ring a test** under **Ring my phones** rings them. **Save, e-mail and ring** at the bottom sends a plain test e-mail and rings your phones if **Ring my phones** is ticked.
+5. Press **Send a test** under an option to get an example of that e-mail, marked [Test]. **Ring a test** under **Ring my phones** rings them. **Save and test** at the bottom sends a plain test e-mail and rings your phones if **Ring my phones** is ticked.
 
 A WhatsApp disconnection sends at most one ring and one e-mail, plus a second e-mail when the account connects again. See [Alerts](../README.md#alerts) for details.
 
 **Backup by e-mail:** under **Backup by e-mail**, tick **E-mail me an encrypted backup**, choose every week or every month and a backup password of at least 16 characters, and save. Keep that password somewhere safe, away from this computer: a backup cannot be opened without it.
 
-**Voicemail:** open **Voicemail**, tick **Take a message when nobody answers** and save. If you have no home phone, tick **Voicemail only: I don't use a home phone** as well. Callers hear a ready-made greeting; to use your own, choose a recording under **Greeting** and select **Save greeting**. With more than one WhatsApp account, you can give each its own. Tick **E-mail me each message as a sound file** to get messages by e-mail, with the e-mail settings above. Then ask someone to call you on WhatsApp and let it ring. See [Voicemail](../README.md#voicemail) for details.
+**Voicemail:** open **Voicemail**, tick **Take a message when nobody answers** and save. Callers who are not on your allow list reach it only if you tick **Send everyone else to voicemail** under **Call forwarding**. Callers hear a ready-made greeting; to use your own, choose a recording under **Greeting** and select **Save greeting**. With more than one WhatsApp account, you can give each its own. Tick **E-mail me each message as a sound file** to get messages by e-mail, with the e-mail settings above. Then ask someone to call you on WhatsApp and let it ring. See [Voicemail](../README.md#voicemail) for details.
 
 ## 11. Webhook for calls (optional)
 
