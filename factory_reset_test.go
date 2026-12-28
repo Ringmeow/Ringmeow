@@ -6,6 +6,8 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -201,6 +203,54 @@ func TestFactoryResetAsksTwice(t *testing.T) {
 	}
 	if backup.mu.TryLock() {
 		t.Fatal("a backup could start before the restart")
+	}
+}
+
+// Codex, 2026-12-28: what the page says when it cannot be certain. It must not
+// send anyone to a backup that is refused, nor promise that the reset runs.
+func TestAnUncertainResetSaysWhatToDo(t *testing.T) {
+	passwords, password := testPasswords(t)
+	t.Cleanup(func() { syncResetFolder = syncFolder; log.SetOutput(io.Discard) })
+	for name, sync := range map[string]func(marker string) error{
+		"perhaps gone": func(string) error { return errors.New("disk") },
+		"still there": func(marker string) error { // and cannot be removed
+			if err := os.Remove(marker); err != nil {
+				t.Error(err)
+			}
+			if err := os.MkdirAll(filepath.Join(marker, "stuck"), 0o700); err != nil {
+				t.Error(err)
+			}
+			return errors.New("disk")
+		},
+	} {
+		state := filepath.Join(t.TempDir(), "state", "session.db")
+		if err := os.MkdirAll(filepath.Dir(state), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		marker, backup := state+resetMarker, &backupManager{state: state}
+		syncResetFolder = func(string) error { return sync(marker) }
+		var logged bytes.Buffer
+		log.SetOutput(&logged)
+		status, said := 0, ""
+		mux := http.NewServeMux()
+		registerReset(mux, dashboardConnection{localAdmin: true, backup: backup}, passwords,
+			func(context.Context) { t.Error(name, "logged out") }, func() { t.Error(name, "restarted") },
+			func(_ http.ResponseWriter, _ *http.Request, code int, text string, _ bool, _ ...string) {
+				status, said = code, text
+			})
+		r := httptest.NewRequest("POST", "/factory-reset", nil)
+		r.PostForm = url.Values{"password": {password}, "confirmation": {"RESET"}}
+		mux.ServeHTTP(httptest.NewRecorder(), r)
+		cancel := "sudo rm -f " + marker + " && sync"
+		if status != http.StatusInternalServerError || !strings.Contains(said, "Do not restart") || !strings.Contains(said, "could delete everything") || !strings.Contains(said, cancel) || strings.Contains(said, "ownload") || strings.Contains(said, "Nothing was changed") {
+			t.Errorf("%s: %d %s", name, status, said)
+		}
+		if text := logged.String(); !strings.Contains(text, "may delete everything") || !strings.Contains(text, cancel) {
+			t.Errorf("%s, in the log: %s", name, text)
+		}
+		if backup.mu.TryLock() {
+			t.Error(name, "a backup or restore could start")
+		}
 	}
 }
 

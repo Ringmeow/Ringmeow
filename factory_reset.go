@@ -107,6 +107,9 @@ func syncFolder(folder string) error {
 	return f.Sync()
 }
 
+// syncResetFolder is replaced by tests.
+var syncResetFolder = syncFolder
+
 // startReset leaves the marker. If it is not certain to be on the disk it is
 // taken back, and pending says that this is not certain either.
 func startReset(state string, sync func(string) error) (started, pending bool) {
@@ -144,11 +147,13 @@ func registerReset(mux *http.ServeMux, connection dashboardConnection, passwords
 			return
 		}
 		// On the disk before anything is logged out, also if the power fails.
-		started, pending := startReset(backup.state, syncFolder)
+		started, pending := startReset(backup.state, syncResetFolder)
 		if pending {
-			// backup.mu stays locked: the next start resets everything.
-			log.Print("The factory reset could not be started or taken back: the disk has a problem. It runs at the next start.")
-			render(w, r, http.StatusInternalServerError, "The disk has a problem, so the reset could be neither started nor cancelled. It will run the next time Ringmeow starts. Download a backup now if you want to keep your settings.", false)
+			// backup.mu stays locked, so nothing is backed up or restored on a
+			// disk in this state, and the page does not offer a backup either.
+			marker := backup.state + resetMarker
+			log.Print("The disk has a problem: it is not certain whether the factory reset is cancelled. The next start of Ringmeow may delete everything. To cancel it: sudo rm -f " + marker + " && sync")
+			render(w, r, http.StatusInternalServerError, "The disk has a problem, so it is not certain whether the reset is cancelled. Do not restart Ringmeow or the server yet: that could delete everything. On the server, first copy the folder "+filepath.Dir(filepath.Dir(backup.state))+" to another disk. Then cancel the reset with: sudo rm -f "+marker+" && sync. If that shows no error, restart Ringmeow. If it does, the disk needs attention first.", false)
 			return
 		}
 		if !started {
