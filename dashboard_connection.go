@@ -31,6 +31,7 @@ type dashboardConnection struct {
 	savedSIPTransport   string
 	savedDevices        *sipDevices
 	backup              *backupManager
+	voicemail           *voicemailBox
 }
 
 func (c dashboardConnection) webAddress(sipAddress netip.Addr) netip.Addr {

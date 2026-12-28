@@ -38,6 +38,7 @@ const (
 	callNoPhone     = "No phone online"
 	callBusy        = "Line busy"
 	callVideo       = "Video call (not supported yet)"
+	callVoicemail   = "Left a voicemail"
 	// Outgoing calls only.
 	callNoAnswer      = "No answer"
 	callCancelled     = "Cancelled"

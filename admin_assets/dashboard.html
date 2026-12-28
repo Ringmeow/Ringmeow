@@ -20,6 +20,7 @@
     <a href="#overview" aria-current="location"><span class="house-icon" aria-hidden="true"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M11 2h2v3.6l-2-1.8z"/><path d="M8 1.2.6 8h2.1v6.8h3.8v-4.3h3v4.3h3.8V8h2.1z"/></svg></span> Dashboard</a>
     <div class="nav-label">Calls &amp; accounts</div>
     <a href="#call-history"><span aria-hidden="true">☰</span> Call history</a>
+    <a href="#voicemail"><span class="drawn-icon" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="4" cy="8" r="2.9"/><circle cx="12" cy="8" r="2.9"/><path d="M4 10.9h8"/></svg></span> Voicemail{{if .Voicemail.New}} <b class="nav-count" aria-label="{{.Voicemail.New}} new">{{.Voicemail.New}}</b>{{end}}</a>
     <a href="#callers"><span aria-hidden="true">☎</span> Call forwarding</a>
     <a href="#pairing"><span aria-hidden="true">◉</span> WhatsApp accounts</a>
     <a href="#outgoing"><span aria-hidden="true">↗</span> Outgoing calls</a>
@@ -164,6 +165,50 @@
       <div class="section-head"><div><h2>Call history</h2><p class="detail">The last {{.MaxCalls}} calls are kept, incoming and outgoing, with the line (WhatsApp account) each one used and what happened to it. The list is stored encrypted on this computer and included in backups.</p></div>{{if .AllCalls}}<form action="/calls/clear" method="post" id="clear-calls"><input type="hidden" name="token" value="{{.FormToken}}"><button class="logout">Clear</button></form>{{end}}</div>
       {{if .AllCalls}}<ul class="call-list">{{range .AllCalls}}{{template "call-row" .}}{{end}}</ul>
       {{else}}<p class="detail">No calls yet. WhatsApp calls will appear here.</p>{{end}}
+    </section>
+    <section class="panel settings-view" id="voicemail" data-dashboard-view="voicemail" data-title="Voicemail" data-description="Takes a message when nobody answers a WhatsApp call.">
+      {{with .Voicemail}}{{if not .Available}}<p class="notice" role="status">Voicemail is not available: its messages could not be opened. See the <a href="#log">Log</a>.</p>{{else}}
+      <div class="option-card">
+        <h3 class="option-title">Messages{{if .New}} <span class="detail">· {{.New}} new</span>{{end}}</h3>
+        {{if .Failed}}<p class="notice error" role="alert">The messages could not be read. Reload the page to try again.</p>{{end}}
+        {{if .Messages}}<ul class="voicemail-list">{{range .Messages}}
+          <li class="voicemail-message{{if .New}} new{{end}}">
+            <div class="voicemail-who"><strong>{{.Caller}}</strong>{{if .New}} <span class="voicemail-new">New</span>{{end}}<small>{{.Time}} · {{.Length}}{{if .Number}} · {{.Number}}{{end}}{{if .Line}} · Line: {{.Line}}{{end}}</small></div>
+            <audio controls preload="none" src="/voicemail/audio?id={{.ID}}" data-voicemail="{{.ID}}" aria-label="Voicemail from {{.Caller}}, {{.Time}}"></audio>
+            <div class="voicemail-actions"><a class="button logout" href="/voicemail/audio?id={{.ID}}" download="Voicemail {{.Time}}.wav">Download</a>
+            <form action="/voicemail/message" method="post"><input type="hidden" name="token" value="{{$.FormToken}}"><input type="hidden" name="id" value="{{.ID}}"><button name="action" value="delete" class="danger"><span aria-hidden="true">✕</span> Delete</button></form></div>
+          </li>{{end}}</ul>
+        <form action="/voicemail/message" method="post" id="clear-voicemail"><input type="hidden" name="token" value="{{$.FormToken}}"><input type="hidden" name="id" value="all"><button name="action" value="delete" class="logout">Delete all messages</button></form>
+        {{else if not .Failed}}<p class="detail">No messages yet.</p>{{end}}
+        <p class="detail">The last {{.Max}} messages are stored encrypted on this computer. They are not in backups.</p>
+      </div>
+      <form action="/voicemail" method="post" class="option-card">
+        <input type="hidden" name="token" value="{{$.FormToken}}">
+        <h3 class="option-title">Voicemail settings</h3>
+        <label class="inline-choice option-choice"><input type="checkbox" name="voicemail" value="yes" {{if .Settings.On}}checked{{end}}> Take a message when nobody answers</label>
+        <p class="detail">Your phones and your mobile ring first. Voicemail also takes a message when no home phone is online, and while Do Not Disturb keeps your home phones quiet. Blocked callers and group calls never reach it. While someone leaves a message, the line is busy for other calls.</p>
+        <div class="fields">
+          <label>Answer after<select name="voicemail-after">{{range .Afters}}<option value="{{.}}" {{if eq . $.Voicemail.Settings.AfterSeconds}}selected{{end}}>{{.}} seconds</option>{{end}}</select></label>
+          <label>Keep messages for<select name="voicemail-keep">{{range .Keeps}}<option value="{{.}}" {{if eq . $.Voicemail.Settings.KeepDays}}selected{{end}}>{{.}} days</option>{{end}}</select></label>
+        </div>
+        <label class="inline-choice option-choice"><input type="checkbox" name="voicemail-mail" value="yes" {{if .Settings.Mail}}checked{{end}}> E-mail me each message as a sound file</label>
+        <p class="detail">{{if .MailReady}}Sent with the e-mail settings under <a href="#alerts">Alerts</a>. If your phone system has its own voicemail, make it wait longer than Ringmeow, or turn one of them off.{{else}}Fill in the e-mail settings under <a href="#alerts">Alerts</a> first. If your phone system has its own voicemail, make it wait longer than Ringmeow, or turn one of them off.{{end}}</p>
+        <button>{{template "save-icon"}} Save voicemail settings</button>
+      </form>
+      <form action="/voicemail/greeting" method="post" enctype="multipart/form-data" class="option-card" id="greeting-form">
+        <input type="hidden" name="token" value="{{$.FormToken}}">
+        <h3 class="option-title">Greeting</h3>
+        <p class="detail">Callers hear {{if .OwnGreeting}}your own greeting{{else}}the ready-made greeting{{end}}, then a beep. Your own greeting is included in backups.</p>
+        <audio controls preload="none" src="/voicemail/greeting" aria-label="The greeting callers hear"></audio>
+        <div class="fields">
+          <label>Use my own recording <small>up to 60 seconds</small><input type="file" name="greeting" accept="audio/*,.m4a,.mp3,.wav,.ogg"></label>
+        </div>
+        <p class="detail" id="greeting-status" role="status"></p>
+        <div class="form-actions"><button name="action" value="save">{{template "save-icon"}} Save greeting</button>
+        <button type="button" class="logout" id="greeting-record" hidden><span aria-hidden="true">●</span> Record a greeting</button>
+        {{if .OwnGreeting}}<button name="action" value="reset" class="logout" formnovalidate>Use the ready-made greeting</button>{{end}}</div>
+      </form>
+      {{end}}{{end}}
     </section>
     <section class="panel settings-view" id="log" data-dashboard-view="log" data-title="Log" data-description="Ringmeow's latest messages, newest first.">
       <div class="section-head"><div><p class="detail">The log helps find problems. Not every entry is a real fault: many errors are brief, for example while the internet or a phone reconnects, and clear up by themselves. The last {{len .LogRows}} of up to 200 messages are kept on this computer, not in backups. Passwords, codes and web address details are left out, but treat the log as private.</p></div>{{if .LogRows}}<form action="/log/clear" method="post" id="clear-log"><input type="hidden" name="token" value="{{.FormToken}}"><button class="logout">Clear</button></form>{{end}}</div>

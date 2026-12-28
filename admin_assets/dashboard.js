@@ -936,3 +936,112 @@ if (menuToggle && menu) {
     }
   });
 }
+
+// Voicemail: playing a message marks it as heard.
+for (const player of document.querySelectorAll("[data-voicemail]")) {
+  player.addEventListener("play", () => {
+    const item = player.closest(".voicemail-message");
+    if (!item.classList.contains("new")) return;
+    const token = document.querySelector('#clear-voicemail [name="token"]').value;
+    fetch("/voicemail/message", { method: "POST", body: new URLSearchParams({ token, id: player.dataset.voicemail, action: "heard" }) }).then(reply => {
+      if (!reply.ok) return;
+      item.classList.remove("new");
+      item.querySelector(".voicemail-new")?.remove();
+      const count = document.querySelector(".nav-count");
+      if (!count) return;
+      const left = Number(count.textContent) - 1;
+      if (left > 0) { count.textContent = left; count.setAttribute("aria-label", left + " new"); }
+      else count.remove();
+    }).catch(() => {});
+  });
+}
+document.getElementById("clear-voicemail")?.addEventListener("submit", event => {
+  if (!window.confirm("Delete all voicemail messages? They cannot be brought back.")) event.preventDefault();
+});
+
+// The greeting is turned into the format Ringmeow plays (16 kHz mono WAV)
+// here in the browser, which can read whatever a phone or computer recorded.
+const greetingForm = document.getElementById("greeting-form");
+if (greetingForm) {
+  const input = greetingForm.querySelector('input[type="file"]');
+  const note = document.getElementById("greeting-status");
+  const record = document.getElementById("greeting-record");
+  const rate = 16000, longest = 60;
+  const toWAV = async data => {
+    const context = new (window.AudioContext || window.webkitAudioContext)();
+    let sound;
+    try { sound = await context.decodeAudioData(data); } finally { context.close(); }
+    if (sound.duration > longest + 0.5) throw new Error("long");
+    const length = Math.min(Math.ceil(sound.duration * rate), longest * rate);
+    const offline = new OfflineAudioContext(1, Math.max(length, 1), rate);
+    const source = offline.createBufferSource();
+    source.buffer = sound;
+    source.connect(offline.destination);
+    source.start();
+    const samples = (await offline.startRendering()).getChannelData(0);
+    // An even, clear volume: the loudest moment at about 70 percent.
+    let peak = 0;
+    for (const sample of samples) peak = Math.max(peak, Math.abs(sample));
+    const gain = peak > 0.001 ? Math.min(0.7 / peak, 8) : 1;
+    const view = new DataView(new ArrayBuffer(44 + samples.length * 2));
+    const text = (at, value) => { for (let i = 0; i < value.length; i++) view.setUint8(at + i, value.charCodeAt(i)); };
+    text(0, "RIFF"); view.setUint32(4, 36 + samples.length * 2, true); text(8, "WAVEfmt ");
+    view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+    view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+    text(36, "data"); view.setUint32(40, samples.length * 2, true);
+    samples.forEach((sample, i) => view.setInt16(44 + i * 2, Math.max(-1, Math.min(1, sample * gain)) * 32767, true));
+    return new File([view], "greeting.wav", { type: "audio/wav" });
+  };
+  const use = async (data, submit) => {
+    note.textContent = "Preparing the greeting…";
+    try {
+      const file = await toWAV(data);
+      const files = new DataTransfer();
+      files.items.add(file);
+      input.files = files.files;
+      note.textContent = submit ? "Saving…" : "Ready. Press Save greeting to use it.";
+      if (submit) greetingForm.requestSubmit(greetingForm.querySelector('button[value="save"]'));
+    } catch (problem) {
+      input.value = "";
+      note.textContent = problem.message === "long" ? "That recording is longer than 60 seconds. Choose a shorter one." : "This browser cannot read that sound file. Try an MP3, M4A or WAV file, or another browser.";
+    }
+  };
+  input.addEventListener("change", async () => {
+    const file = input.files[0];
+    if (!file) { note.textContent = ""; return; }
+    if (file.size > 50 * 1024 * 1024) { input.value = ""; note.textContent = "That file is too large for a greeting."; return; }
+    await use(await file.arrayBuffer(), false);
+  });
+  greetingForm.addEventListener("submit", event => {
+    if (event.submitter?.value === "reset") { input.value = ""; return; }
+    if (!input.files.length) { event.preventDefault(); note.textContent = "Choose or record a greeting first."; }
+  });
+  // Browsers allow the microphone only on HTTPS (or on this computer).
+  if (navigator.mediaDevices?.getUserMedia && window.MediaRecorder) {
+    record.hidden = false;
+    const label = record.innerHTML;
+    let recorder = null, stopTimer = 0;
+    record.addEventListener("click", async () => {
+      if (recorder) { recorder.stop(); return; }
+      let stream;
+      try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+      catch { note.textContent = "The microphone could not be used. Allow it in the browser, or choose a recording instead."; return; }
+      const parts = [];
+      recorder = new MediaRecorder(stream);
+      recorder.addEventListener("dataavailable", event => parts.push(event.data));
+      recorder.addEventListener("stop", async () => {
+        clearTimeout(stopTimer);
+        for (const track of stream.getTracks()) track.stop();
+        recorder = null;
+        record.innerHTML = label;
+        await use(await new Blob(parts).arrayBuffer(), false);
+      });
+      recorder.start();
+      record.textContent = "■ Stop recording";
+      note.textContent = "Recording. Press Stop when you have finished (60 seconds at most).";
+      stopTimer = setTimeout(() => recorder?.stop(), longest * 1000);
+    });
+  } else {
+    note.textContent = "To record here, open the Dashboard over HTTPS. A recording made on your phone or computer works either way.";
+  }
+}

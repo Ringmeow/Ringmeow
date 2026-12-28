@@ -518,6 +518,7 @@ html.christmas { background: #f5f7f2; --accent: #176044; --muted: #53685d; }
 .call-outcome[data-outcome="Cancelled"] { background: #edf0ed; color: #546257; }
 .call-outcome[data-outcome="Blocked"], .call-outcome[data-outcome="No phone online"] { background: #fce8e5; color: #8d3935; }
 .call-outcome[data-outcome="Caller hung up"], .call-outcome[data-outcome="Silenced by Do Not Disturb"] { background: #edf0ed; color: #546257; }
+.call-outcome[data-outcome="Left a voicemail"] { background: #e3ecfb; color: #2c4a7c; }
 .more-calls { margin: 0; padding: 9px 0; border-top: 1px solid var(--line); font-weight: 600; }
 @media (max-width: 560px) {
   .call-list li { flex-wrap: wrap; gap: 4px 10px; }
@@ -691,6 +692,18 @@ html.christmas .dashboard-sidebar { border-right: 2px solid var(--rm-navy); }
 .option-card > .backup-last { margin-bottom: 6px; }
 #dnd-all > .detail { margin-bottom: 16px; }
 .option-card form > button, form.option-card > button { margin-top: 14px; }
+.dashboard-sidebar a .nav-count { margin-left: auto; min-width: 22px; padding: 2px 7px; border-radius: 999px; background: var(--rm-teal-dark); color: #fff; font-size: .75rem; text-align: center; }
+.voicemail-list { list-style: none; margin: 6px 0 14px; padding: 0; }
+.voicemail-message { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 320px) auto; align-items: center; gap: 10px 16px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.voicemail-who { min-width: 0; overflow-wrap: anywhere; }
+.voicemail-who small { display: block; margin-top: 3px; color: var(--muted); }
+.voicemail-new { padding: 2px 8px; border-radius: 999px; background: #def2e4; color: #23633e; font-size: .72rem; font-weight: 700; }
+.voicemail-actions { display: flex; gap: 10px; align-items: center; }
+.voicemail-actions form, .option-card .voicemail-actions form > button { margin: 0; }
+#clear-voicemail + .detail { margin-top: 14px; }
+.option-card audio { width: 100%; max-width: 420px; height: 40px; }
+.option-card > audio { display: block; margin-top: 12px; }
+@media (max-width: 760px) { .voicemail-message { grid-template-columns: minmax(0, 1fr); } }
 .option-card .test-button { margin-top: 10px; padding: 6px 14px; font-size: 0.9rem; min-height: 0; }
 .option-card textarea { width: 100%; min-height: 96px; margin: 6px 0 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .92rem; }
 .points { margin: 0; padding-left: 20px; max-width: 78ch; color: var(--muted); line-height: 1.55; }

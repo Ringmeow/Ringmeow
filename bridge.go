@@ -41,6 +41,10 @@ type bridge struct {
 	// the home phones or was answered. It must never wait for the network:
 	// it only queues the event. It may be nil.
 	callEvent func(kind, id string, who caller)
+	// voicemail answers calls nobody took. It may be nil. account is the
+	// line's number, for the message; it must not wait.
+	voicemail *voicemailBox
+	account   func() string
 }
 
 // record notes a call that never rang the home phones, such as a blocked one.
@@ -168,6 +172,9 @@ func numberOf(identities ...types.JID) caller {
 type admittedCall struct {
 	caller caller
 	group  bool
+	// withheld is why the home phones do not ring for a call that only
+	// voicemail takes (Do Not Disturb, or no phone online), else "".
+	withheld string
 }
 
 func (b *bridge) install(ctx context.Context, slot *callGate) *meowcaller.Client {
@@ -206,16 +213,18 @@ func (b *bridge) install(ctx context.Context, slot *callGate) *meowcaller.Client
 			b.record(numberOf(offer.CallCreator, offer.CallCreatorAlt), callBlocked)
 			return false
 		}
+		withheld := ""
 		if !identity.Important && b.silence != nil && b.silence(identity) {
-			b.record(identity, callSilenced)
-			return false
-		}
-		if _, ready := b.route().target(); !ready {
+			withheld = callSilenced
+		} else if _, ready := b.route().target(); !ready {
 			b.note("No active SIP device registration")
-			b.record(identity, callNoPhone)
+			withheld = callNoPhone
+		}
+		if withheld != "" && (group || !b.voicemail.on()) {
+			b.record(identity, withheld)
 			return false
 		}
-		entry := &admittedCall{caller: identity, group: group}
+		entry := &admittedCall{caller: identity, group: group, withheld: withheld}
 		if _, duplicate := admitted.LoadOrStore(offer.CallID, entry); duplicate {
 			return false
 		}
@@ -247,10 +256,17 @@ func (b *bridge) install(ctx context.Context, slot *callGate) *meowcaller.Client
 			groupID = call.ID()
 		}
 		route := b.route()
+		if accepted.withheld != "" {
+			go b.withheldCall(ctx, call, accepted, route, slot)
+			return
+		}
 		if ring, answer, done, ok := slot.ring(ctx, groupID, route); ok {
 			id := newCallID()
 			stillRinging := func(fn func()) bool { return slot.whileRinging(ring, fn) }
-			go func() { defer done(); b.forward(ring, call, id, accepted.caller, route, answer, stillRinging) }()
+			go func() {
+				defer done()
+				b.forward(ring, call, id, accepted.caller, route, answer, stillRinging, !accepted.group && b.voicemail.on())
+			}()
 		} else {
 			b.record(accepted.caller, callBusy)
 		}
@@ -261,18 +277,25 @@ func (b *bridge) install(ctx context.Context, slot *callGate) *meowcaller.Client
 // forward rings the home phones for an incoming call and, once one answers,
 // bridges the audio. id is the call's ID in webhook events. stillRinging
 // runs a function only while no other line has answered (see
-// callGate.whileRinging).
-func (b *bridge) forward(parent context.Context, call *meowcaller.Call, id string, identity caller, route *registrar, answer func() bool, stillRinging func(func()) bool) {
+// callGate.whileRinging). With takeMessage, voicemail answers when no phone
+// does.
+func (b *bridge) forward(parent context.Context, call *meowcaller.Call, id string, identity caller, route *registrar, answer func() bool, stillRinging func(func()) bool, takeMessage bool) {
+	offered := time.Now()
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	call.OnEnd(func(string) { cancel() })
 	outcome := callNotAnswered
 	var answeredAt, endedAt time.Time
+	messageSeconds := 0
 	defer func() {
 		if outcome == callNotAnswered && ctx.Err() != nil && parent.Err() == nil {
 			outcome = callHungUp
 		}
-		b.recordTalk(id, identity, outcome, talkSeconds(answeredAt, endedAt))
+		seconds := messageSeconds
+		if outcome == callAnswered {
+			seconds = talkSeconds(answeredAt, endedAt)
+		}
+		b.recordTalk(id, identity, outcome, seconds)
 	}()
 	if call.State() != meowcaller.CallPhaseRinging {
 		outcome = callHungUp
@@ -288,7 +311,11 @@ func (b *bridge) forward(parent context.Context, call *meowcaller.Call, id strin
 		number = "anonymous"
 	}
 	from := &sip.FromHeader{DisplayName: identity.Username, Address: sip.Uri{User: number, Host: "ringmeow.local"}}
-	ring, stopRing := context.WithTimeout(ctx, 25*time.Second)
+	ringFor := 25 * time.Second
+	if takeMessage {
+		ringFor = b.voicemail.after()
+	}
+	ring, stopRing := context.WithTimeout(ctx, ringFor)
 	// Never after another line has answered this call: the check and the
 	// queueing happen together under the call gate's lock. Nor after the
 	// caller hung up, which cancels this line's own context.
@@ -326,6 +353,13 @@ func (b *bridge) forward(parent context.Context, call *meowcaller.Call, id strin
 	stopRing()
 	if err != nil {
 		b.note("SIP call did not connect")
+		// A phone can refuse at once (busy, or set to silent), and the call
+		// still rings on WhatsApp: voicemail waits its full time.
+		if takeMessage && b.untilVoicemail(ctx, call, offered) && answer() {
+			if messageSeconds = b.takeMessage(ctx, call, identity); messageSeconds > 0 {
+				outcome = callVoicemail
+			}
+		}
 		return
 	}
 	defer dialog.Close()
@@ -357,6 +391,70 @@ func (b *bridge) forward(parent context.Context, call *meowcaller.Call, id strin
 	b.note("Starting the two-way audio bridge")
 	pumpCallAudio(ctx, dialog.Context(), call, med)
 	endedAt = time.Now() // before hanging up, which can wait for the phone
+}
+
+// untilVoicemail waits until voicemail may answer a call offered at offered.
+// It reports false if the call ended or was answered on WhatsApp first.
+func (b *bridge) untilVoicemail(ctx context.Context, call *meowcaller.Call, offered time.Time) bool {
+	timer := time.NewTimer(time.Until(offered.Add(b.voicemail.after())))
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+	}
+	return ctx.Err() == nil && call.State() == meowcaller.CallPhaseRinging
+}
+
+// takeMessage has voicemail answer the call, and ends it. It returns how
+// long the message is, or 0 when none was left. The message is saved after
+// the call has ended.
+func (b *bridge) takeMessage(ctx context.Context, call *meowcaller.Call, identity caller) (seconds int) {
+	b.note("Voicemail is answering the call")
+	// Stopping Ringmeow waits until the message is saved.
+	b.voicemail.saving.Add(1)
+	defer b.voicemail.saving.Done()
+	pcm, answered := b.voicemail.take(ctx, call)
+	if answered && call.State() != meowcaller.CallPhaseEnded {
+		_ = call.Hangup()
+	}
+	if len(pcm) == 0 {
+		return 0
+	}
+	seconds = max(1, len(pcm)/(voicemailRate*2))
+	message := voicemailMessage{ID: newVoicemailID(), At: time.Now(), Caller: callerLabel(identity), Number: callerNumber(identity), Seconds: seconds}
+	if b.account != nil {
+		message.Account = b.account()
+	}
+	b.voicemail.save(message, pcm)
+	return seconds
+}
+
+// withheldCall leaves a call that does not ring the home phones ringing on
+// WhatsApp, then has voicemail answer it. The line is taken only from then
+// on, so other calls still ring the phones while this one waits.
+func (b *bridge) withheldCall(parent context.Context, call *meowcaller.Call, accepted *admittedCall, route *registrar, slot *callGate) {
+	offered := time.Now()
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	call.OnEnd(func(string) { cancel() })
+	outcome, seconds := accepted.withheld, 0
+	defer func() { b.recordTalk(newCallID(), accepted.caller, outcome, seconds) }()
+	if !b.untilVoicemail(ctx, call, offered) {
+		return
+	}
+	ring, answer, done, ok := slot.ring(ctx, "", route)
+	if !ok {
+		b.note("Voicemail could not answer: another call is in progress")
+		return
+	}
+	defer done()
+	if !answer() {
+		return
+	}
+	if seconds = b.takeMessage(ring, call, accepted.caller); seconds > 0 {
+		outcome = callVoicemail
+	}
 }
 
 const sipSamples = 160

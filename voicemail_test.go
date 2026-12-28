@@ -1,0 +1,430 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"errors"
+	"io"
+	"mime"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"net/mail"
+	"net/url"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/purpshell/meowcaller"
+)
+
+// fakeVoicemailCall plays the caller's side: it hears the greeting, then
+// speaks for a while.
+type fakeVoicemailCall struct {
+	mu       sync.Mutex
+	sink     meowcaller.AudioSink
+	ready    func()
+	answered bool
+	refuse   bool
+	heard    int           // samples of greeting played
+	greeted  chan struct{} // the greeting has ended
+}
+
+func (c *fakeVoicemailCall) Receive(sink meowcaller.AudioSink) { c.sink = sink }
+func (c *fakeVoicemailCall) OnReady(fn func())                 { c.ready = fn }
+func (c *fakeVoicemailCall) Answer() error {
+	if c.refuse {
+		return errors.New("already answered elsewhere")
+	}
+	c.answered = true
+	c.ready()
+	c.ready() // may come more than once
+	return nil
+}
+func (c *fakeVoicemailCall) Play(source meowcaller.AudioSource) *meowcaller.Player {
+	go func() {
+		for {
+			frame, err := source.ReadFrame()
+			if err != nil {
+				close(c.greeted)
+				return
+			}
+			c.mu.Lock()
+			c.heard += len(frame)
+			c.mu.Unlock()
+		}
+	}()
+	return meowcaller.NewPlayer()
+}
+
+func (c *fakeVoicemailCall) say(frames int, level float32) {
+	frame := make([]float32, meowcaller.FrameSamples)
+	for i := range frame {
+		frame[i] = level
+	}
+	for range frames {
+		_ = c.sink.WriteFrame(frame)
+	}
+}
+
+func voicemailTestBox(t *testing.T) *voicemailBox {
+	t.Helper()
+	db, err := openVoicemail(t.Context(), filepath.Join(t.TempDir(), "voicemail.db"), strings.Repeat("a1", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	box := newVoicemailBox(db)
+	box.times = voicemailTimes{ready: time.Second, longest: 2 * time.Second, silence: 150 * time.Millisecond}
+	box.settings.Store(&voicemailSettings{On: true})
+	return box
+}
+
+func TestVoicemailRecordsAfterTheGreeting(t *testing.T) {
+	box := voicemailTestBox(t)
+	call := &fakeVoicemailCall{greeted: make(chan struct{})}
+	go func() {
+		<-call.greeted
+		time.Sleep(20 * time.Millisecond)
+		call.say(10, 0.2) // 0.6 s of speech, then silence
+	}()
+	pcm, answered := box.take(t.Context(), call)
+	if !answered || call.heard < len(*box.greeting.Load()) {
+		t.Fatalf("answered %v, greeting played %d of %d samples", answered, call.heard, len(*box.greeting.Load()))
+	}
+	if want := 6 * voicemailRate * 2 / 10; len(pcm) != want {
+		t.Fatalf("message is %d bytes, want %d", len(pcm), want)
+	}
+	if samples := samplesFromPCM(pcm); samples[100] < 0.19 || samples[100] > 0.21 {
+		t.Fatalf("message volume changed: %v", samples[100])
+	}
+}
+
+// What is said over the greeting is not kept, and a call with nothing said
+// leaves no message.
+func TestVoicemailKeepsNothingWhenNothingWasSaid(t *testing.T) {
+	box := voicemailTestBox(t)
+	call := &fakeVoicemailCall{greeted: make(chan struct{})}
+	inner := call.greeted
+	go func() { <-inner; time.Sleep(20 * time.Millisecond); call.say(5, 0.001); call.say(1, 0.2) }()
+	if pcm, answered := box.take(t.Context(), call); !answered || pcm != nil {
+		t.Fatalf("kept %d bytes of silence and a click", len(pcm))
+	}
+
+	refused := &fakeVoicemailCall{greeted: make(chan struct{}), refuse: true}
+	if pcm, answered := box.take(t.Context(), refused); answered || pcm != nil {
+		t.Fatal("a call WhatsApp did not let voicemail answer counted as answered")
+	}
+
+	hungUp, cancel := context.WithCancel(t.Context())
+	early := &fakeVoicemailCall{greeted: make(chan struct{})}
+	cancel()
+	if pcm, _ := box.take(hungUp, early); pcm != nil {
+		t.Fatal("a caller who hung up during the greeting left a message")
+	}
+}
+
+func TestVoicemailStopsAtTheLongestMessageAndWhenTheCallerHangsUp(t *testing.T) {
+	box := voicemailTestBox(t)
+	box.times.silence = 10 * time.Second
+	call := &fakeVoicemailCall{greeted: make(chan struct{})}
+	go func() { <-call.greeted; time.Sleep(20 * time.Millisecond); call.say(100, 0.2) }() // 6 s in one go
+	pcm, _ := box.take(t.Context(), call)
+	if len(pcm) == 0 || len(pcm) > 2*voicemailRate*2 {
+		t.Fatalf("message of %d bytes, want at most 2 seconds", len(pcm))
+	}
+
+	ctx, hangUp := context.WithCancel(t.Context())
+	call = &fakeVoicemailCall{greeted: make(chan struct{})}
+	go func() { <-call.greeted; time.Sleep(20 * time.Millisecond); call.say(10, 0.2); hangUp() }()
+	if pcm, _ := box.take(ctx, call); len(pcm) != 6*voicemailRate*2/10 {
+		t.Fatalf("message of %d bytes after the caller hung up", len(pcm))
+	}
+}
+
+func TestVoicemailMessagesAreKeptAndExpire(t *testing.T) {
+	box := voicemailTestBox(t)
+	ctx := t.Context()
+	now := time.Now()
+	pcm := make([]byte, 1600)
+	old := voicemailMessage{ID: "old", At: now.AddDate(0, 0, -31), Caller: "Mum", Seconds: 1}
+	if err := box.store(ctx, old, pcm, false); err != nil {
+		t.Fatal(err)
+	}
+	box.save(voicemailMessage{ID: "new", At: now, Account: "441", Caller: "Mum", Number: "+447700900111", Seconds: 1}, pcm)
+	box.saving.Wait()
+	if err := box.expire(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+	list, err := box.list(ctx)
+	if err != nil || len(list) != 1 || list[0].ID != "new" || list[0].Heard || list[0].Number != "+447700900111" {
+		t.Fatalf("%+v, %v", list, err)
+	}
+	wav, _, err := box.audio(ctx, "new")
+	if err != nil || len(wav) != 44+len(pcm) || string(wav[:4]) != "RIFF" {
+		t.Fatalf("audio: %d bytes, %v", len(wav), err)
+	}
+	if err := box.markHeard(ctx, "new"); err != nil {
+		t.Fatal(err)
+	}
+	// When full, a heard message goes before a new one, and the message
+	// just saved always stays.
+	for i := range maxVoicemails {
+		if err := box.store(ctx, voicemailMessage{ID: newVoicemailID(), At: now.Add(time.Duration(i+1) * time.Second), Caller: "x"}, pcm, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list, _ = box.list(ctx)
+	if len(list) != maxVoicemails {
+		t.Fatalf("%d messages kept, want %d", len(list), maxVoicemails)
+	}
+	for _, m := range list {
+		if m.ID == "new" {
+			t.Fatal("the heard message was kept instead of a new one")
+		}
+	}
+	if err := box.store(ctx, voicemailMessage{ID: "late", At: now.AddDate(0, 0, -1), Caller: "x"}, pcm, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := box.audio(ctx, "late"); err != nil {
+		t.Fatal("the message just saved was deleted to make room")
+	}
+	if err := box.remove(ctx, "all"); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ := box.list(ctx); len(list) != 0 {
+		t.Fatal("delete all left messages")
+	}
+}
+
+func TestVoicemailMailsCarryTheMessageAndSurviveARestart(t *testing.T) {
+	box := voicemailTestBox(t)
+	box.line = func(string) string { return "Home" }
+	ctx, now := t.Context(), time.Now()
+	box.settings.Store(&voicemailSettings{On: true, Mail: true})
+	alerts := alertSettings{To: "a@example.com", From: "b@example.com", Host: "smtp.example.com", Port: 465, Security: "tls"}
+	pcm := bytes.Repeat([]byte{1, 2}, 900)
+	if err := box.store(ctx, voicemailMessage{ID: "one", At: now, Caller: "Mum", Number: "+447700900111", Seconds: 65}, pcm, true); err != nil {
+		t.Fatal(err)
+	}
+	fail := true
+	var sent []mailFile
+	var texts []string
+	send := func(_ context.Context, _ alertSettings, subject, text string, file mailFile) error {
+		if fail {
+			return errors.New("mail server away")
+		}
+		sent, texts = append(sent, file), append(texts, subject+"\n"+text)
+		return nil
+	}
+	current := func() alertSettings { return alerts }
+	box.sendMails(ctx, current, send, now)
+	fail = false
+	again := newVoicemailBox(box.db) // as after a restart
+	again.line = box.line
+	again.settings.Store(&voicemailSettings{On: true, Mail: true})
+	again.sendMails(ctx, current, send, now)
+	again.sendMails(ctx, current, send, now)
+	if len(sent) != 1 || !strings.Contains(texts[0], "voicemail from Mum") || !strings.Contains(texts[0], "1 min 5 s") || !strings.Contains(texts[0], "Line: Home") {
+		t.Fatalf("sent %d: %v", len(sent), texts)
+	}
+
+	// Unticking the box stops an e-mail already waiting.
+	if err := box.store(ctx, voicemailMessage{ID: "two", At: now, Caller: "Mum"}, pcm, true); err != nil {
+		t.Fatal(err)
+	}
+	again.settings.Store(&voicemailSettings{On: true})
+	again.sendMails(ctx, current, send, now)
+	again.settings.Store(&voicemailSettings{On: true, Mail: true})
+	again.sendMails(ctx, current, send, now)
+	if len(sent) != 1 {
+		t.Fatal("an e-mail was sent after its box was unticked")
+	}
+
+	// The e-mail itself: text first, then the sound file, whole.
+	parsed, err := mail.ReadMessage(bytes.NewReader(alertMessage(alerts, "Ringmeow: voicemail", "Hello\nthere", now, sent[0])))
+	if err != nil {
+		t.Fatal(err)
+	}
+	kind, params, err := mime.ParseMediaType(parsed.Header.Get("Content-Type"))
+	if err != nil || kind != "multipart/mixed" {
+		t.Fatal(kind, err)
+	}
+	parts := multipart.NewReader(parsed.Body, params["boundary"])
+	text, err := parts.NextPart()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body, _ := io.ReadAll(text); string(body) != "Hello\r\nthere" {
+		t.Fatalf("text part %q", body)
+	}
+	file, err := parts.NextPart()
+	if err != nil || file.FileName() != voicemailFileName(voicemailMessage{At: now}, time.Local) {
+		t.Fatalf("%v, %v", file, err)
+	}
+	body, _ := io.ReadAll(file)
+	for _, line := range strings.Split(string(body), "\r\n") {
+		if len(line) > 76 {
+			t.Fatal("a line of the attachment is too long for e-mail")
+		}
+	}
+	wav, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(string(body), "\r\n", ""))
+	if err != nil || !bytes.Equal(wav, voicemailWAV(pcm, voicemailRate)) {
+		t.Fatal("the attachment is not the message", err)
+	}
+	if _, err := parts.NextPart(); err != io.EOF {
+		t.Fatal("the e-mail does not end properly", err)
+	}
+}
+
+func TestGreetingFormat(t *testing.T) {
+	second := make([]byte, 32000)
+	good := voicemailWAV(second, 16000)
+	if samples, err := parseGreeting(good); err != nil || len(samples) != 16000 {
+		t.Fatal(len(samples), err)
+	}
+	// A file with another block before the sound.
+	extra := append(append(append([]byte{}, good[:36]...), "LIST\x03\x00\x00\x00abc\x00"...), good[36:]...)
+	if samples, err := parseGreeting(extra); err != nil || len(samples) != 16000 {
+		t.Fatal(len(samples), err)
+	}
+	stereo := bytes.Clone(good)
+	stereo[22] = 2
+	for name, bad := range map[string][]byte{
+		"empty": nil, "not sound": []byte("hello, this is not a sound file"), "another rate": voicemailWAV(second, 44100), "stereo": stereo,
+		"cut short": good[:1000], "too short": voicemailWAV(second[:1000], 16000), "too long": voicemailWAV(make([]byte, 61*32000), 16000),
+		"no format": append(append([]byte{}, good[:12]...), good[36:]...),
+	} {
+		if _, err := parseGreeting(bad); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+}
+
+func TestVoicemailPage(t *testing.T) {
+	ctx := t.Context()
+	db, err := openSessionDB(filepath.Join(t.TempDir(), "state.db"), strings.Repeat("a1", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	passwords, err := loadAdminPasswords(ctx, db, "", "6001", "admin password for voicemail test", "shared SIP password for voicemail")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "voicemail.db")
+	box := startVoicemail(ctx, passwords, path, strings.Repeat("a1", 32))
+	mux := http.NewServeMux()
+	var status int
+	var message string
+	voicemailRoutes(mux, box, passwords, func(_ http.ResponseWriter, _ *http.Request, code int, text string, _ bool, _ ...string) {
+		status, message = code, text
+	})
+	post := func(path string, form url.Values) {
+		r := httptest.NewRequest("POST", path, nil)
+		r.PostForm = form
+		mux.ServeHTTP(httptest.NewRecorder(), r)
+	}
+	post("/voicemail", url.Values{"voicemail": {"yes"}, "voicemail-after": {"15"}, "voicemail-keep": {"90"}, "voicemail-mail": {"yes"}})
+	if status != http.StatusBadRequest || box.on() {
+		t.Fatal("e-mail was switched on without e-mail settings", message)
+	}
+	post("/voicemail", url.Values{"voicemail": {"yes"}, "voicemail-after": {"3"}, "voicemail-keep": {"90"}})
+	if status != http.StatusBadRequest {
+		t.Fatal("a wait that is not offered was accepted")
+	}
+	post("/voicemail", url.Values{"voicemail": {"yes"}, "voicemail-after": {"15"}, "voicemail-keep": {"90"}})
+	if status != http.StatusOK || !box.on() || box.after() != 15*time.Second {
+		t.Fatal(status, message)
+	}
+
+	// Your own greeting, kept over a restart, then the ready-made one.
+	ready := len(*box.greeting.Load())
+	upload := func(wav []byte) {
+		var body bytes.Buffer
+		form := multipart.NewWriter(&body)
+		part, _ := form.CreateFormFile("greeting", "greeting.wav")
+		_, _ = part.Write(wav)
+		form.Close()
+		r := httptest.NewRequest("POST", "/voicemail/greeting", &body)
+		r.Header.Set("Content-Type", form.FormDataContentType())
+		if err := r.ParseMultipartForm(maxGreetingUpload); err != nil {
+			t.Fatal(err)
+		}
+		mux.ServeHTTP(httptest.NewRecorder(), r)
+	}
+	upload([]byte("not a sound"))
+	if status != http.StatusBadRequest || box.own.Load() {
+		t.Fatal("a file that is not sound became the greeting")
+	}
+	upload(voicemailWAV(make([]byte, 64000), 16000))
+	if status != http.StatusOK || !box.own.Load() || len(*box.greeting.Load()) == ready {
+		t.Fatal("the greeting was not saved:", message)
+	}
+	own := len(*box.greeting.Load())
+	box.close()
+	box = startVoicemail(ctx, passwords, path, strings.Repeat("a1", 32))
+	if !box.on() || !box.own.Load() || len(*box.greeting.Load()) != own {
+		t.Fatal("the settings or the greeting were lost in a restart")
+	}
+	// Backups hold the greeting, not the messages.
+	var greetings int
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM ringmeow_voicemail_greeting").Scan(&greetings); err != nil || greetings != 1 {
+		t.Fatal(greetings, err)
+	}
+	mux = http.NewServeMux()
+	voicemailRoutes(mux, box, passwords, func(_ http.ResponseWriter, _ *http.Request, code int, text string, _ bool, _ ...string) {
+		status, message = code, text
+	})
+	post("/voicemail/greeting", url.Values{"action": {"reset"}})
+	if status != http.StatusOK || box.own.Load() || len(*box.greeting.Load()) != ready {
+		t.Fatal("the ready-made greeting did not come back:", message)
+	}
+
+	if err := box.store(ctx, voicemailMessage{ID: "abc", At: time.Now(), Caller: `<b>Mum</b>`, Number: "+447700900111", Seconds: 4}, make([]byte, 64000), false); err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest("GET", "/voicemail/audio?id=abc", nil)
+	r.Header.Set("Range", "bytes=0-1") // as an iPhone asks first
+	reply := httptest.NewRecorder()
+	mux.ServeHTTP(reply, r)
+	if reply.Code != http.StatusPartialContent || reply.Header().Get("Content-Type") != "audio/wav" || reply.Body.String() != "RI" {
+		t.Fatal(reply.Code, reply.Header(), reply.Body.Len())
+	}
+	reply = httptest.NewRecorder()
+	mux.ServeHTTP(reply, httptest.NewRequest("GET", "/voicemail/audio?id=other", nil))
+	if reply.Code != http.StatusNotFound {
+		t.Fatal(reply.Code)
+	}
+	var page bytes.Buffer
+	view := dashboardView{Version: "test", DNDOverview: "Off", Voicemail: box.view(ctx, passwords.snapshot(), time.UTC)}
+	if err := dashboardTemplate.Execute(&page, view); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`&lt;b&gt;Mum&lt;/b&gt;`, `aria-label="1 new"`, `<option value="15" selected>15 seconds</option>`, `<option value="90" selected>90 days</option>`, `src="/voicemail/audio?id=abc"`} {
+		if !strings.Contains(page.String(), want) {
+			t.Errorf("the page has no %s", want)
+		}
+	}
+	post("/voicemail/message", url.Values{"action": {"heard"}, "id": {"abc"}})
+	if box.view(ctx, passwords.snapshot(), time.UTC).New != 0 {
+		t.Fatal("playing the message did not mark it as heard")
+	}
+	post("/voicemail/message", url.Values{"action": {"delete"}, "id": {"abc"}})
+	if len(box.view(ctx, passwords.snapshot(), time.UTC).Messages) != 0 {
+		t.Fatal("the message was not deleted")
+	}
+	box.close()
+	if dashboardSection("/voicemail/message", "") != "voicemail" || dashboardSection("/voicemail", "") != "voicemail" {
+		t.Fatal("form results are shown on another page")
+	}
+	// Without its file, voicemail is off and calls are as before.
+	var none *voicemailBox
+	if none.on() || newVoicemailBox(nil).on() || none.view(ctx, passwords.snapshot(), time.UTC).Available {
+		t.Fatal("voicemail without its messages must be off")
+	}
+}

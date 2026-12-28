@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -215,7 +216,14 @@ func (p *adminPasswords) saveAlerts(ctx context.Context, requested alertSettings
 	return nil
 }
 
-func alertMessage(s alertSettings, subject, text string, now time.Time) []byte {
+// mailFile is a file attached to an e-mail.
+type mailFile struct {
+	Name string // plain letters, digits, spaces, dots and dashes
+	Type string
+	Data []byte
+}
+
+func alertMessage(s alertSettings, subject, text string, now time.Time, files ...mailFile) []byte {
 	id := make([]byte, 12)
 	_, _ = rand.Read(id)
 	domain := s.From[strings.LastIndex(s.From, "@")+1:]
@@ -226,16 +234,42 @@ func alertMessage(s alertSettings, subject, text string, now time.Time) []byte {
 	fmt.Fprintf(&message, "Date: %s\r\n", now.Format(time.RFC1123Z))
 	fmt.Fprintf(&message, "Message-ID: <%s@%s>\r\n", hex.EncodeToString(id), domain)
 	message.WriteString("Auto-Submitted: auto-generated\r\nMIME-Version: 1.0\r\n")
+	boundary := "ringmeow-" + hex.EncodeToString(id)
+	if len(files) > 0 {
+		fmt.Fprintf(&message, "Content-Type: multipart/mixed; boundary=%q\r\n\r\n--%s\r\n", boundary, boundary)
+	}
 	message.WriteString("Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n")
 	body := quotedprintable.NewWriter(&message)
 	_, _ = body.Write([]byte(strings.ReplaceAll(text, "\n", "\r\n")))
 	_ = body.Close()
+	for _, file := range files {
+		fmt.Fprintf(&message, "\r\n--%s\r\nContent-Type: %s; name=%q\r\nContent-Disposition: attachment; filename=%q\r\nContent-Transfer-Encoding: base64\r\n\r\n", boundary, file.Type, file.Name, file.Name)
+		encoded := base64.StdEncoding.EncodeToString(file.Data)
+		for len(encoded) > 76 {
+			message.WriteString(encoded[:76] + "\r\n")
+			encoded = encoded[76:]
+		}
+		message.WriteString(encoded)
+	}
+	if len(files) > 0 {
+		fmt.Fprintf(&message, "\r\n--%s--\r\n", boundary)
+	}
 	return message.Bytes()
 }
 
 // sendAlertEmail delivers one message. The connection is always encrypted
 // and the server certificate checked before any password or message is sent.
 var sendAlertEmail = func(ctx context.Context, s alertSettings, subject, text string) error {
+	return deliverMail(ctx, s, 30*time.Second, subject, text)
+}
+
+// sendMailWithFile sends an e-mail with one file. It may take longer than
+// an ordinary one, as home connections often send slowly.
+func sendMailWithFile(ctx context.Context, s alertSettings, subject, text string, file mailFile) error {
+	return deliverMail(ctx, s, 5*time.Minute, subject, text, file)
+}
+
+func deliverMail(ctx context.Context, s alertSettings, limit time.Duration, subject, text string, files ...mailFile) error {
 	// Settings can come from the database or a restored backup, not only from
 	// the form: check them again and refuse anything but a known secure mode
 	// before opening any connection.
@@ -244,7 +278,7 @@ var sendAlertEmail = func(ctx context.Context, s alertSettings, subject, text st
 	if _, err := check.validate(); err != nil || !s.mailReady() || (s.Security != "tls" && s.Security != "starttls") {
 		return errors.New("The saved e-mail settings are not valid. Open Alerts, check them and save them again.")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	address := net.JoinHostPort(s.Host, strconv.Itoa(s.Port))
 	secure := &tls.Config{ServerName: s.Host, MinVersion: tls.VersionTLS12, RootCAs: alertRootCAs}
@@ -295,7 +329,7 @@ var sendAlertEmail = func(ctx context.Context, s alertSettings, subject, text st
 	}
 	writer, err := client.Data()
 	if err == nil {
-		_, err = writer.Write(alertMessage(s, subject, text, time.Now()))
+		_, err = writer.Write(alertMessage(s, subject, text, time.Now(), files...))
 		if closeErr := writer.Close(); err == nil {
 			err = closeErr
 		}

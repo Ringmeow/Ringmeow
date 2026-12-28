@@ -66,7 +66,7 @@ func (s alertSettings) missedCall(entry callLogEntry) bool {
 		return false
 	}
 	switch entry.Outcome {
-	case callNotAnswered, callHungUp, callNoPhone, callBusy, callVideo:
+	case callNotAnswered, callHungUp, callNoPhone, callBusy, callVideo, callVoicemail:
 		return true
 	case callSilenced:
 		return s.MissedSilenced
@@ -87,6 +87,8 @@ func missedReason(outcome string) string {
 		return "It was a video call, which Ringmeow cannot take yet."
 	case callSilenced:
 		return "Do Not Disturb silenced it."
+	case callVoicemail:
+		return "Voicemail answered, and the caller left a message."
 	}
 	return "Nobody answered."
 }

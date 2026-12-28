@@ -394,6 +394,13 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 	}
 	accounts := &whatsappAccounts{}
 	titles := &lineTitles{accounts: accounts, settings: passwords.snapshot}
+	voicemail := startVoicemail(ctx, passwords, filepath.Join(filepath.Dir(state), "voicemail.db"), key)
+	defer func() {
+		cancel() // ends a message still being recorded, which is then saved
+		voicemail.close()
+	}()
+	voicemail.line = titles.forAccount
+	connection.voicemail = voicemail
 	callSlot, err := newCallGate(setting("CALL_LOCK"))
 	if err != nil {
 		return err
@@ -568,7 +575,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		}, accountPolicy: func() (accountCallerPolicy, bool) {
 			settings := passwords.snapshot()
 			return settings.AccountCallerPolicies[pair.sipIdentity()], settings.AllowAllCalls
-		}, wa: client, callEvent: webhooks.callStart(passwords.webhookStateNow, func() string {
+		}, wa: client, voicemail: voicemail, account: pair.sipIdentity, callEvent: webhooks.callStart(passwords.webhookStateNow, func() string {
 			return titles.now(pair)
 		}), logCall: func(id string, who caller, outcome string, seconds int) {
 			saveCtx, cancel := context.WithTimeout(accountCtx, 2*time.Second)
@@ -693,7 +700,10 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 	// an e-mail or the webhook needs it.
 	passwords.onCall = func(entry callLogEntry, saved webhookSettings, alerts alertSettings) {
 		line := func() string { return titles.forAccount(entry.Account) }
-		callMails.callNotice(alerts, entry, line, time.Local)
+		// A message that is e-mailed itself needs no missed-call e-mail too.
+		if entry.Outcome != callVoicemail || !voicemail.settings.Load().Mail {
+			callMails.callNotice(alerts, entry, line, time.Local)
+		}
 		if !saved.sends(webhookEnded) {
 			return
 		}
@@ -704,6 +714,9 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 	go sendCallLists(ctx, passwords, func(settings passwordValues, account string) string {
 		return callLineTitle(accounts, settings, account)
 	}, func() string { return ringmeowHealth(accounts, passwords, registry) }, sendAlertEmail, time.Now, listTicker.C)
+	if voicemail.db != nil {
+		go voicemail.run(ctx, callMails.current, sendMailWithFile)
+	}
 	go watchPhones(ctx, passwords, registry)
 	go sendUpdateMail(ctx, passwords, appVersion, sendAlertEmail, updateMailSettle, []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute, time.Hour})
 	for _, account := range accounts.list() {

@@ -33,16 +33,17 @@ type passwordValues struct {
 	DND                   map[string]dndSchedule       `json:",omitempty"`
 	DNDHistory            map[string][]dndHistoryEntry `json:",omitempty"`
 	Ports                 servicePorts
-	SharedSIPDisabled     bool            `json:",omitempty"`
-	HTTPDisabled          bool            `json:",omitempty"`
-	SIPTransport          string          `json:",omitempty"`
-	OutgoingCalls         bool            `json:",omitempty"`
-	OutgoingRegion        string          `json:",omitempty"`
-	AllowAllCalls         bool            `json:",omitempty"`
-	Alerts                alertSettings   `json:",omitempty"`
-	CallListsSent         callListsSent   `json:",omitempty"`
-	UpdateMailVersion     string          `json:",omitempty"` // version the update e-mail was handled for
-	Webhook               webhookSettings `json:",omitempty"`
+	SharedSIPDisabled     bool              `json:",omitempty"`
+	HTTPDisabled          bool              `json:",omitempty"`
+	SIPTransport          string            `json:",omitempty"`
+	OutgoingCalls         bool              `json:",omitempty"`
+	OutgoingRegion        string            `json:",omitempty"`
+	AllowAllCalls         bool              `json:",omitempty"`
+	Alerts                alertSettings     `json:",omitempty"`
+	CallListsSent         callListsSent     `json:",omitempty"`
+	UpdateMailVersion     string            `json:",omitempty"` // version the update e-mail was handled for
+	Webhook               webhookSettings   `json:",omitempty"`
+	Voicemail             voicemailSettings `json:",omitempty"`
 	Admin                 [32]byte
 	AdminSalt             [16]byte
 	SIPFingerprint        [32]byte

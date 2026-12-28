@@ -180,6 +180,7 @@ type dashboardView struct {
 	LastBackup            string
 	WhatsNew              string
 	UpdatePending         bool
+	Voicemail             voicemailView
 }
 
 // dashboardSection keeps form results on the page where the user submitted them.
@@ -215,6 +216,9 @@ func dashboardSection(path, dndID string) string {
 	}
 	if strings.HasPrefix(path, "/updates/") {
 		return "updates"
+	}
+	if path == "/voicemail" || strings.HasPrefix(path, "/voicemail/") {
+		return "voicemail"
 	}
 	return "overview"
 }
@@ -471,6 +475,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		view.OutgoingRegion = settings.OutgoingRegion
 		view.DiallingRegions = diallingRegions()
 		view.ShowOutgoing = r.URL.Path == "/outgoing"
+		view.Voicemail = connection.voicemail.view(r.Context(), settings, time.Local)
 		view.Alerts = settings.Alerts
 		if typed, ok := r.Context().Value(typedAlertsKey{}).(alertSettings); ok {
 			view.Alerts = typed
@@ -997,6 +1002,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		render(w, r, status, message, false)
 	}
 	mux.HandleFunc("POST /test-ring", phoneTest)
+	voicemailRoutes(mux, connection.voicemail, passwords, render)
 	mux.HandleFunc("POST /calls/clear", func(w http.ResponseWriter, r *http.Request) {
 		if err := passwords.clearCalls(r.Context()); err != nil {
 			render(w, r, 500, "Could not clear the call list. Try again.", false)
@@ -1619,7 +1625,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'")
 		if connection.mode == "https-mtls" && (r.TLS == nil || len(r.TLS.VerifiedChains) == 0) {
 			http.Error(w, "Client certificate required", http.StatusUnauthorized)
 			return
@@ -1660,6 +1666,12 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 				}
 				if r.MultipartForm == nil {
 					parseErr = errors.New("multipart required")
+				}
+			} else if r.URL.Path == "/voicemail/greeting" {
+				r.Body = http.MaxBytesReader(w, r.Body, maxGreetingUpload)
+				parseErr = r.ParseMultipartForm(maxGreetingUpload) // #nosec G120 -- body is capped by MaxBytesReader on the line above
+				if r.MultipartForm != nil {
+					defer r.MultipartForm.RemoveAll()
 				}
 			} else if r.URL.Path == "/restore" && connection.backup != nil {
 				r.Body = http.MaxBytesReader(w, r.Body, backupLimit+8192)
