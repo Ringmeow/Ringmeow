@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -257,5 +258,26 @@ func TestForgottenPasswordWaitsForSetup(t *testing.T) {
 	}
 	if err := passwords.resetAdmin(passwords.currentResetRound(), "the password that is chosen now", "the password that is chosen now"); err == nil {
 		t.Fatal("the setup password was reset")
+	}
+}
+
+// Codex, 2026-12-28: neither ticked nor unticked, as after a new installation
+// or an update, and switched off before there are any e-mail settings.
+func TestResetByEmailNeedsNoTick(t *testing.T) {
+	mail := alertSettings{To: "me@example.com", From: "b@example.com", Host: "smtp.example.com", Port: 465, Security: "tls", Minutes: 10}
+	for _, c := range []struct {
+		saved string
+		off   bool
+	}{{`{}`, false}, {`{"NoMailReset":true}`, true}} {
+		var values passwordValues
+		if err := json.Unmarshal([]byte(c.saved), &values); err != nil {
+			t.Fatal(err)
+		}
+		if values.canMailReset() {
+			t.Error(c.saved, "sends a code without e-mail settings")
+		}
+		if values.Alerts = mail; values.canMailReset() == c.off {
+			t.Error(c.saved, "with e-mail settings:", !c.off)
+		}
 	}
 }
