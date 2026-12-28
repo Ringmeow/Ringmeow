@@ -226,11 +226,15 @@ func (m *mailbox) askPIN(question ...string) (string, bool) {
 		if !ok {
 			return "", false
 		}
-		if key == '#' || key == 0 && pin.Len() != 0 || pin.Len() > 12 {
+		if key == '#' || key == 0 && pin.Len() != 0 {
 			return pin.String(), true
 		}
 		if key >= '0' && key <= '9' {
-			pin.WriteRune(key)
+			// All the digits belong to the PIN, also those that make it too
+			// long: none may choose from a menu.
+			if pin.Len() <= 12 {
+				pin.WriteRune(key)
+			}
 		} else if key == '*' && question[0] != "pin" {
 			return "*", true
 		} else if key == 0 { // nothing typed at all

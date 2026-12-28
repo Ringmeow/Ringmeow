@@ -250,14 +250,7 @@ func (m *mailbox) changePIN(ctx context.Context, account string) bool {
 		case typed == "":
 			return m.keep(ctx, "pinremoved", func(ctx context.Context) error { return m.setPIN(ctx, account, nil) })
 		case !pinDigits.MatchString(typed):
-			// More digits may follow. They must not choose from the menu.
-			for key := rune(1); ok && key != 0; {
-				key, ok = m.phone.wait(time.Second)
-			}
-			if ok {
-				ok = m.tell("pinlength", ",")
-			}
-			return ok
+			return m.tell("pinlength", ",")
 		}
 		if again, ok = m.askPIN("pinagain"); !ok {
 			return false
