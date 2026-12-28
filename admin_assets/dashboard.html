@@ -225,7 +225,7 @@
     <section class="panel settings-view" id="callers" data-dashboard-view="callers" data-title="Call forwarding" data-description="Choose who can ring your phones.">
       <div class="section-head"><div><h2>Call forwarding</h2><p>The global block list takes priority for every account. Individual account rules can be set under WhatsApp accounts. For group calls, rules apply to the person who starts the call.</p></div></div>
       {{if .CallerFileIgnored}}<p class="notice" role="status">There is an <code>allowlist.json</code> or <code>blocklist.json</code> file in the settings folder. Ringmeow reads these files only once, to start a list, so changes to the file are not used. Make changes here, and delete the file to remove the plain copy of the numbers.</p>{{end}}
-      <form action="/call-policy" method="post" class="add">
+      <form action="/call-policy" method="post" class="option-card">
         <input type="hidden" name="token" value="{{.FormToken}}">
         <fieldset><legend>Which voice calls should ring?</legend>
           <label class="inline-choice"><input type="radio" name="mode" value="allow-list" {{if not .AllowAll}}checked{{end}}> Allow listed callers only</label>
@@ -233,7 +233,8 @@
         </fieldset>
         <button>{{template "save-icon"}} Save call policy</button>
       </form>
-      <h3 class="add">Allow list <span class="detail">· {{len .Callers}} allowed</span></h3>
+      <div class="option-card">
+      <h3 class="option-title">Allow list <span class="detail">· {{len .Callers}} allowed</span></h3>
       <p class="detail">★ Important callers still ring your phones when Do Not Disturb is on. Mark a caller as Important when you add or edit them. A caller must be on this allow list to be Important, and the block list always takes priority.</p>
       {{if .AllowListWarning}}<p class="notice error" role="alert">The saved allow list could not be read. Forwarding is disabled. Adding a caller starts a fresh list and keeps a copy of the old file.</p>{{end}}
       {{if .Callers}}<ul class="callers">
@@ -265,8 +266,9 @@
         <label class="inline-choice"><input type="checkbox" name="important" value="yes"> ★ Important caller</label>
             <button name="action" value="save"><span aria-hidden="true">＋</span> Add caller</button>
       </form></details>
+      </div>
       {{if .BlockWarning}}<p class="notice error" role="alert">The block list could not be read. Forwarding is disabled. Adding an entry starts a fresh list and keeps a copy of the old file.</p>{{end}}
-      <details class="add" id="block-list" {{if .AllowAll}}open{{end}}>
+      <details class="option-card" id="block-list" {{if .AllowAll}}open{{end}}>
         <summary class="password-summary"><h3 class="block-list-heading">Block list</h3> <span class="detail">· {{len .Blocked}} blocked</span></summary>
       {{if .Blocked}}<ul class="callers">
         {{range .Blocked}}
@@ -624,6 +626,8 @@
       <summary class="password-summary"><h2>Outgoing WhatsApp calls</h2></summary>
       <form class="add" action="/outgoing" method="post">
         <input type="hidden" name="token" value="{{.FormToken}}">
+        <div class="option-card">
+        <h3 class="option-title">Calls from your phones</h3>
         <label class="inline-choice"><input type="checkbox" name="outgoing-calls" value="yes" {{if .OutgoingCalls}}checked{{end}}> Enable outgoing calls from SIP</label>
         <p class="detail">Dial from an approved, registered SIP device. Select a country to accept full national numbers, including the area code where needed. International numbers starting with + or 00 also work. Use a dedicated SIP login if several linked accounts share the same line.</p>
         <div class="fields">
@@ -633,9 +637,12 @@
               {{range .DiallingRegions}}<option value="{{.Code}}" {{if eq .Code $.OutgoingRegion}}selected{{end}}>{{.Name}}</option>{{end}}
             </select>
           </label>
+        </div>
+        </div>
+        <div class="fields form-footer">
           <label>Current admin password<input type="password" name="password" autocomplete="current-password" maxlength="128" required></label>
         </div>
-        <button>{{template "save-icon"}} Save outgoing call settings</button>
+        <div class="form-actions"><button>{{template "save-icon"}} Save outgoing call settings</button></div>
       </form>
     </details>
     <details class="panel settings-view" id="alerts" data-dashboard-view="alerts" data-title="Alerts" data-description="E-mails about your calls, phones and updates, and alerts when WhatsApp disconnects." {{if .ShowAlerts}}open{{end}}>
@@ -746,7 +753,7 @@
             </select>
           </label>
           </div>
-          <button name="action" value="test-ring" class="logout test-button"><span aria-hidden="true">✉</span> Send a test</button>
+          <button name="action" value="test-ring" class="logout test-button"><span aria-hidden="true">☎</span> Ring a test</button>
         </div>
         <label class="inline-choice option-choice"><input type="checkbox" name="alerts" value="yes" {{if .Alerts.Enabled}}checked{{end}}> E-mail me</label>
         <div class="option-sub" data-alert-reveal="alerts">
@@ -765,7 +772,7 @@
           <label>Current admin password<input type="password" name="password" autocomplete="current-password" maxlength="128" required></label>
         </div>
         <div class="form-actions"><button name="action" value="save">{{template "save-icon"}} Save alerts</button>
-        <button name="action" value="test" class="logout"><span aria-hidden="true">✉</span> Save and test</button></div>
+        <button name="action" value="test" class="logout"><span aria-hidden="true">✉</span> Save, e-mail and ring</button></div>
       </form>
     </details>
     <details class="panel settings-view" id="webhook" data-dashboard-view="webhook" data-title="Webhook for calls" data-description="Send calls to your home automation as they happen." {{if .ShowWebhook}}open{{end}}>
@@ -800,6 +807,8 @@
     </details>
     <details class="panel settings-view" id="connection" data-dashboard-view="connection" data-title="Connection and ports" data-description="Configure the network settings for Ringmeow." {{if .ShowPorts}}open{{end}}>
       <summary class="password-summary"><h2>Connection and ports</h2></summary>
+      <div class="option-card">
+      <h3 class="option-title">Current connection</h3>
       {{if eq .ConnectionMode "both"}}
       <p class="detail">HTTP and HTTPS are available. Use HTTPS to encrypt dashboard traffic.</p>
       {{else if eq .ConnectionMode "https-mtls"}}
@@ -813,10 +822,13 @@
       {{if .HTTPSAddress}}<p class="detail">HTTPS (encrypted): <a href="{{.HTTPSAddress}}">{{displayWebAddress .HTTPSAddress}}</a></p>{{end}}
       {{if and .ExpectedSecondaryPort (not .SecondaryWebPort)}}<p class="notice" role="status">The optional web port {{.ExpectedSecondaryPort}} is busy or unavailable. Your selected dashboard port still works.</p>{{end}}
       {{if .SIPMode}}<p class="detail">SIP transport and media <strong>{{.SIPMode}}</strong></p>{{end}}
+      </div>
       {{if and .CanRestart .Ports.Web}}
-      <p class="detail">Saving restarts Ringmeow. If you change the SIP port or transport, update it on your SIP device. {{if .ManagedSIPDevices}}Ringmeow updates managed SIP and RTP firewall rules during restart.{{else}}If your host firewall restricts ports, allow the new ports before changing them.{{end}}</p>
       <form class="add" action="/ports" method="post" data-restart-confirm="Save these connection settings and restart Ringmeow? Active calls will end.">
         <input type="hidden" name="token" value="{{.FormToken}}"><input type="hidden" name="restart-confirmed" value="">
+        <div class="option-card">
+        <h3 class="option-title">Ports</h3>
+        <p class="detail">Saving restarts Ringmeow. If you change the SIP port or transport, update it on your SIP device. {{if .ManagedSIPDevices}}Ringmeow updates managed SIP and RTP firewall rules during restart.{{else}}If your host firewall restricts ports, allow the new ports before changing them.{{end}}</p>
         <div class="fields">
           <label>Web port<input type="number" name="web" min="80" max="65535" aria-describedby="dashboard-port-help" value="{{.Ports.Web}}" required></label>
           <label>SIP port<input type="number" name="sip" min="1024" max="65535" value="{{.Ports.SIP}}" required></label>
@@ -828,7 +840,6 @@
             </select>
           </label>
           {{end}}
-          <label>Current admin password<input type="password" name="password" autocomplete="current-password" maxlength="128" required></label>
         </div>
         {{if .CanToggleHTTP}}
         <input type="hidden" name="http-setting" value="1">
@@ -837,13 +848,19 @@
         {{end}}
         <p class="detail" id="dashboard-port-help">Choose web port 80, 443, or an available port above 1023. On Debian, selecting 80 or 443 also enables the other standard web port if available and permitted by your HTTP setting. Custom ports share the selected port for HTTP and HTTPS. The selected port remains active if the optional port is busy.</p>
         {{if .ManagedSIPDevices}}<p class="detail" id="sip-transport-help">UDP uses unencrypted RTP audio. TLS uses encrypted SRTP audio and requires a trusted SIP server certificate on the device.</p>{{end}}
-        <button>{{template "save-icon"}} Save ports and restart</button>
+        </div>
+        <div class="fields form-footer">
+          <label>Current admin password<input type="password" name="password" autocomplete="current-password" maxlength="128" required></label>
+        </div>
+        <div class="form-actions"><button>{{template "save-icon"}} Save ports and restart</button></div>
       </form>
       {{end}}
     </details>
     {{if .CanBackup}}
     <details class="panel settings-view" id="updates" data-dashboard-view="updates" data-title="Software updates" data-description="Check for a new version and manage automatic updates." {{if .UpdatesOpen}}open{{end}}>
       <summary class="password-summary"><h2>Software updates</h2></summary>
+      <div class="option-card">
+      <h3 class="option-title">Check for a new version</h3>
       <form class="update-check" action="/updates/check" method="post">
         <input type="hidden" name="token" value="{{.FormToken}}">
         <button><span aria-hidden="true">↻</span> Check for updates</button>
@@ -867,8 +884,12 @@
           <button><span aria-hidden="true">⤓</span> Verify and install</button>
         </form>
       </details>
-      <form class="update-schedule" action="/updates/settings" method="post">
+      {{end}}
+      </div>
+      {{if .CanScheduleUpdates}}
+      <form class="option-card" action="/updates/settings" method="post">
         <input type="hidden" name="token" value="{{.FormToken}}">
+        <h3 class="option-title">Automatic updates</h3>
         <label class="inline-choice"><input type="checkbox" name="automatic-updates" value="yes" {{if .AutomaticUpdates}}checked{{end}}> Install updates automatically</label>
         <label class="update-time">Daily install time<input type="time" name="update-time" value="{{.AutomaticUpdateTime}}" required></label>
         <p class="detail">Checked once a day using this machine’s clock{{if .ServerTime}} (now {{.ServerTime}}){{end}}. If the machine is off or busy at that time, it checks as soon as it can later the same day. Saving a new time allows another check that day. Verified updates wait while a call is ringing or active, then restart Ringmeow when idle.</p>
@@ -878,13 +899,14 @@
     </details>
     <details class="panel settings-view" id="backup" data-dashboard-view="backup" data-title="Backup and restore" data-description="Keep your accounts and settings safe." {{if .BackupOpen}}open{{end}}>
       <summary class="password-summary"><h2>Backup and restore</h2></summary>
+      <form class="option-card" action="/backup" method="post">
+        <input type="hidden" name="token" value="{{.FormToken}}">
+        <h3 class="option-title">Back up</h3>
       <p class="backup-last" role="status">{{if .LastBackup}}Last backup downloaded on {{.LastBackup}}.{{else}}No backup has been downloaded from this Dashboard yet.{{end}}</p>
       <p class="detail">An encrypted backup includes linked WhatsApp sessions, admin and SIP credentials, MFA, global and per-account caller lists, Do Not Disturb settings, shared SIP line preference and ports. Keep the backup passphrase separately.</p>
       {{if not .BackupOverTLS}}
       <p class="detail">The downloaded file is encrypted. Over HTTP your admin password and backup passphrase travel unencrypted. Use HTTPS if anyone else can monitor the connection.</p>
       {{end}}
-      <form class="add" action="/backup" method="post">
-        <input type="hidden" name="token" value="{{.FormToken}}">
         <div class="fields">
           <label>Current admin password<input name="password" type="password" autocomplete="current-password" required></label>
           <label>Backup passphrase<input name="passphrase" type="password" autocomplete="new-password" minlength="16" maxlength="256" required></label>
@@ -892,8 +914,8 @@
         </div>
         <button><span aria-hidden="true">⤓</span> Download encrypted backup</button>
       </form>
-      <form class="add" action="/restore" method="post" enctype="multipart/form-data">
-        <div class="section-head"><h3>Restore a backup</h3></div>
+      <form class="option-card" action="/restore" method="post" enctype="multipart/form-data">
+        <h3 class="option-title">Restore a backup</h3>
         <p class="detail">Restore replaces the current data and restarts Ringmeow. Sign in with the credentials from the backup. Pair WhatsApp again when restoring to another installation.</p>
         <input type="hidden" name="token" value="{{.FormToken}}">
         <div class="fields">
@@ -918,10 +940,19 @@
 </html>
 
 {{define "dndFields"}}
+            <div class="option-card">
+            <h3 class="option-title">Silence calls</h3>
             <label class="inline-choice"><input type="checkbox" name="manual" value="yes" {{if .Manual}}checked{{end}}> Silence calls now (until turned off)</label>
-            <p class="detail">Weekly quiet hours run automatically from the schedule below.</p>
-            <label>Time zone<select name="zone" required>{{range .TimeZones}}<option value="{{.Name}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+            <div class="fields">
             <label>Temporary Do Not Disturb until<input name="until" type="datetime-local" value="{{.Deadline}}"></label>
+            </div>
+            </div>
+            <div class="option-card">
+            <h3 class="option-title">Quiet hours</h3>
+            <p class="detail">Weekly quiet hours run automatically from this schedule.</p>
+            <div class="fields">
+            <label>Time zone<select name="zone" required>{{range .TimeZones}}<option value="{{.Name}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+            </div>
             <div class="dnd-controls" hidden>
               <fieldset><legend>Weekly quiet hours</legend>
                 <div data-dnd-rows="weekly"></div>
@@ -937,6 +968,7 @@
             <p class="detail">Enter one period per line, for example <code>Mon,Tue,Wed,Thu,Fri 22:00 07:00</code>. Overnight periods continue into the next day.</p>
             <label>Calendar exceptions<textarea name="calendar" rows="3" maxlength="4096">{{.Calendar}}</textarea></label>
             <p class="detail">Enter one period per line, for example <code>quiet 2026-12-24T18:00 2026-12-25T08:00</code>. Use <code>ring</code> to override weekly quiet hours. The last matching exception wins. Manual and temporary DND take priority.</p>
+            </div>
             </div>
             <div class="pair-actions">
             <button name="action" value="save">{{template "save-icon"}} Save Do Not Disturb</button>

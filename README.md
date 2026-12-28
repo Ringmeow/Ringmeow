@@ -302,7 +302,7 @@ Under **Alerts**, you can also choose **Ring my phones**, **E-mail me**, or both
 - **Ring my phones** rings the SIP phones for that account, showing **WhatsApp offline** as the caller. Choose **Ring for** 15, 30 (the default), 45 or 60 seconds; your phone system may stop sooner, for example if it sends unanswered calls to voicemail. If someone answers, Ringmeow hangs up after two seconds; no audio is sent. Phones are not rung while Do Not Disturb applies.
 - **E-mail me** sends an e-mail when an account disconnects and another when it connects again, using the e-mail settings above. If the mail server is unavailable, Ringmeow tries again every minute, up to five attempts in all.
 
-**Save and test** sends a test e-mail and rings the first linked account whose SIP phone is registered, and reports each result separately.
+**Save, e-mail and ring** at the bottom sends a test e-mail and, if **Ring my phones** is ticked, rings the first linked account whose SIP phone is registered. It reports each result separately and says when one was left out.
 
 ## Webhook for calls
 

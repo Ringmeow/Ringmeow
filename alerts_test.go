@@ -98,8 +98,25 @@ func TestSavedAlertPasswordStaysWithItsServer(t *testing.T) {
 		t.Fatal("a blank password must keep the saved password for the same server")
 	}
 	settings.Host = "smtp.other.example"
-	if err := p.saveAlerts(t.Context(), settings, admin); err != nil || p.snapshot().Alerts.Password != "" {
-		t.Fatal("the saved password must not be reused for a different server")
+	if err := p.saveAlerts(t.Context(), settings, admin); !errors.Is(err, errAlertPasswordNeeded) {
+		t.Fatalf("a different server must ask for the password again, got %v", err)
+	}
+	if kept := p.snapshot().Alerts; kept.Host != "smtp.example.com" || kept.Password != "app password" {
+		t.Fatalf("asking for the password must leave the saved settings alone: %+v", kept)
+	}
+	otherUser := settings
+	otherUser.Host, otherUser.Username = "SMTP.example.com ", "someone@example.com"
+	if err := p.saveAlerts(t.Context(), otherUser, admin); !errors.Is(err, errAlertPasswordNeeded) {
+		t.Fatalf("a different username must ask for the password again, got %v", err)
+	}
+	noLogin := settings
+	noLogin.Username = ""
+	if err := p.saveAlerts(t.Context(), noLogin, admin); err != nil || p.snapshot().Alerts.Password != "" {
+		t.Fatalf("a server without a login needs no password: %v", err)
+	}
+	settings.Password = "other password"
+	if err := p.saveAlerts(t.Context(), settings, admin); err != nil || p.snapshot().Alerts.Password != "other password" {
+		t.Fatalf("the new server's password was not saved: %v", err)
 	}
 	restored, err := loadAdminPasswords(t.Context(), db, "", "6001", "", "")
 	if err != nil || restored.snapshot().Alerts.Host != "smtp.other.example" {

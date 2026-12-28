@@ -180,9 +180,14 @@ func (s alertSettings) validate() (alertSettings, error) {
 	return s, nil
 }
 
+// errAlertPasswordNeeded is shown when the saved SMTP password no longer
+// belongs to the server and username in the form.
+var errAlertPasswordNeeded = errors.New("Not saved yet. The mail server or SMTP username is different from before, so enter the SMTP password again. Ringmeow never sends a saved password to a different server.")
+
 // saveAlerts stores new alert settings. A blank password keeps the saved one,
 // but only for the same server and username, so a saved password is never
-// sent to a different server.
+// sent to a different server. When either changed it asks for the password
+// instead of saving without one.
 func (p *adminPasswords) saveAlerts(ctx context.Context, requested alertSettings, admin string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -190,8 +195,12 @@ func (p *adminPasswords) saveAlerts(ctx context.Context, requested alertSettings
 		return errors.New("The current admin password is incorrect.")
 	}
 	saved := p.values.Alerts
-	if requested.Password == "" && strings.EqualFold(strings.TrimSpace(requested.Host), saved.Host) && strings.TrimSpace(requested.Username) == saved.Username {
-		requested.Password = saved.Password
+	if requested.Password == "" {
+		if strings.EqualFold(strings.TrimSpace(requested.Host), saved.Host) && strings.TrimSpace(requested.Username) == saved.Username {
+			requested.Password = saved.Password
+		} else if saved.Password != "" && strings.TrimSpace(requested.Username) != "" {
+			return errAlertPasswordNeeded
+		}
 	}
 	checked, err := requested.validate()
 	if err != nil {

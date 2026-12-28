@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"embed"
@@ -227,6 +228,10 @@ func linkedAccountCount(rows []accountStatus) int {
 	}
 	return count
 }
+
+// typedAlertsKey holds, in the request's context, alert settings that could
+// not be saved, so the page shows them again.
+type typedAlertsKey struct{}
 
 func dndOverview(global dndSchedule, rows []accountStatus, now time.Time) string {
 	if global.reason(now) != "" {
@@ -467,6 +472,9 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		view.DiallingRegions = diallingRegions()
 		view.ShowOutgoing = r.URL.Path == "/outgoing"
 		view.Alerts = settings.Alerts
+		if typed, ok := r.Context().Value(typedAlertsKey{}).(alertSettings); ok {
+			view.Alerts = typed
+		}
 		view.AlertPasswordSaved = settings.Alerts.Password != ""
 		view.Alerts.Password = ""
 		if view.Alerts.Minutes == 0 {
@@ -1057,7 +1065,8 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		}
 		requested = useMailProvider(requested, r.PostForm.Get("alert-provider"))
 		if err := passwords.saveAlerts(r.Context(), requested, r.PostForm.Get("password")); err != nil {
-			render(w, r, http.StatusBadRequest, err.Error(), false)
+			// The page keeps what was typed, except the passwords.
+			render(w, r.WithContext(context.WithValue(r.Context(), typedAlertsKey{}, requested)), http.StatusBadRequest, err.Error(), false)
 			return
 		}
 		saved := passwords.snapshot().Alerts
@@ -1105,6 +1114,8 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 				} else {
 					tested = append(tested, "A test e-mail was sent to "+saved.To+".")
 				}
+			} else {
+				tested = append(tested, "No test e-mail was sent, because the e-mail settings are not filled in.")
 			}
 			if saved.Ring {
 				result, ok := startTestRing(accounts)
@@ -1112,6 +1123,8 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 					status = http.StatusBadRequest
 				}
 				tested = append(tested, result)
+			} else {
+				tested = append(tested, "Your phones were not rung, because Ring my phones is not ticked.")
 			}
 			render(w, r, status, "Settings saved. "+strings.Join(tested, " "), false)
 			return

@@ -676,6 +676,21 @@ html.christmas .dashboard-sidebar { border-right: 2px solid var(--rm-navy); }
 .option-card .provider-tip strong { color: var(--rm-navy); }
 /* Enter in a field saves: the form's first button is an invisible Save. */
 .default-submit { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+/* A group of choices inside a card: its question is the heading, with no
+   second box around it. */
+.option-card > fieldset { margin: 0 0 14px; padding: 0; border: 0; }
+.option-card > fieldset > legend { padding: 0; margin-bottom: 6px; font-size: 1.06rem; font-weight: 750; color: var(--rm-navy); }
+.option-card .dnd-controls > fieldset { border: 0; border-top: 1px solid var(--line); border-radius: 0; margin: 16px 0 0; padding: 12px 0 0; }
+.option-card .dnd-controls > fieldset > legend { float: left; width: 100%; padding: 0; margin-bottom: 8px; font-weight: 700; }
+.option-card .dnd-controls > fieldset > legend + * { clear: both; }
+.option-card > .callers { margin-top: 10px; }
+.option-card > .callers:last-child li:last-child, .option-card > .callers + .add { border-bottom: 0; }
+.option-card > .update-check { margin: 6px 0 14px; }
+.option-card > .password-summary { margin: 0; }
+.option-card > .update-time, .option-card > .update-time + .detail { margin-top: 12px; }
+.option-card > .backup-last { margin-bottom: 6px; }
+#dnd-all > .detail { margin-bottom: 16px; }
+.option-card form > button, form.option-card > button { margin-top: 14px; }
 .option-card .test-button { margin-top: 10px; padding: 6px 14px; font-size: 0.9rem; min-height: 0; }
 .option-card textarea { width: 100%; min-height: 96px; margin: 6px 0 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .92rem; }
 .points { margin: 0; padding-left: 20px; max-width: 78ch; color: var(--muted); line-height: 1.55; }

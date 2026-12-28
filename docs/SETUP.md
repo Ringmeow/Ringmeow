@@ -219,7 +219,7 @@ Ringmeow can e-mail you about missed and blocked calls, send a daily or weekly c
 2. Under **E-mail settings**, choose your **E-mail provider** and follow its tip for the username and password; many providers want an app password, and the tip links to the provider's page for making one. Choose **Other** to type the SMTP details yourself. Enter the address to send e-mails to and the sender address.
 3. Tick what you would like under **Call history**, **Phones and updates** and **WhatsApp disconnected**, and choose the times for the call lists.
 4. Enter your current admin password and select **Save alerts**.
-5. Press **Send a test** under an option to get an example of that e-mail, marked [Test]. **Save and test** at the bottom sends a plain test e-mail and test-rings your phones if **Ring my phones** is ticked.
+5. Press **Send a test** under an option to get an example of that e-mail, marked [Test]. **Ring a test** under **Ring my phones** rings them. **Save, e-mail and ring** at the bottom sends a plain test e-mail and rings your phones if **Ring my phones** is ticked.
 
 A WhatsApp disconnection sends at most one ring and one e-mail, plus a second e-mail when the account connects again. See [Alerts](../README.md#alerts) for details.
 
