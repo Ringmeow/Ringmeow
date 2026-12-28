@@ -392,6 +392,10 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 	refreshWhatsAppVersion(ctx)
 	restartRequests := make(chan struct{}, 1)
 	restart := func() {
+		if connection.backup.resetUncertain.Load() {
+			log.Print("Not restarting: the disk has a problem, and a factory reset may still be waiting. See the message about cancelling it above.")
+			return
+		}
 		select {
 		case restartRequests <- struct{}{}:
 		default:

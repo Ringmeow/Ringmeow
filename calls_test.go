@@ -52,6 +52,33 @@ func TestCallLogKeepsNewestCallsAndPersists(t *testing.T) {
 	}
 }
 
+// CodeRabbit, 2026-12-28: a call whose voicemail took long to save is noted
+// after a later call, and still belongs below it.
+func TestCallHistoryIsInTheOrderOfItsTimes(t *testing.T) {
+	db, err := openSessionDB(filepath.Join(t.TempDir(), "state.db"), strings.Repeat("c4", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	p, err := loadAdminPasswords(t.Context(), db, "", "6001", "admin password for call order", "shared SIP password for call order")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Date(2026, 12, 28, 9, 0, 0, 0, time.UTC)
+	for _, minute := range []int{1, 5, 3, 3, 0, 6} {
+		if err := p.noteCall(t.Context(), callLogEntry{At: start.Add(time.Duration(minute) * time.Minute), Caller: fmt.Sprint(minute), Outcome: callAnswered}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := ""
+	for _, call := range p.snapshot().RecentCalls {
+		got += call.Caller
+	}
+	if got != "653310" {
+		t.Fatalf("order %s", got)
+	}
+}
+
 func TestRecentCallRowsNameAccounts(t *testing.T) {
 	zone := time.FixedZone("test", 0)
 	rows := recentCallRows([]callLogEntry{

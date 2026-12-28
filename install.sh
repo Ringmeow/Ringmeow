@@ -45,7 +45,7 @@ trap 'exit 143' TERM
 
 # The setup script's own version: shown in the menu, saved when setup
 # installs or repairs, and reported by health diagnostics.
-setup_version=2026.12.27.2
+setup_version=2026.12.28.1
 setup_record=/var/lib/ringmeow-setup/version
 
 # Reads an answer into the variable named $1. Express setup answers by itself
@@ -3208,28 +3208,45 @@ def staging(backup):
     return backup.with_name(backup.name + ".partial")
 
 
+# For root alone, whatever the folder above says: a default ACL there would
+# otherwise let others in, in spite of the umask.
+def private_folder(path):
+    os.mkdir(path, 0o700)
+    os.chmod(path, 0o700)
+
+
+def private_file(path):
+    handle = os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb")
+    os.fchmod(handle.fileno(), 0o600)
+    return handle
+
+
 def make_backup(backup, pending):
     """Copy the originals and a list of them (with checksums, also of the
     switched contents) into a staging folder, then rename it into place: the
     backup exists only when complete."""
     partial = staging(backup)
     shutil.rmtree(partial, ignore_errors=True)
+    private_folder(partial)
     files = []
     for path in sorted(pending):
         data = snapshot(path)
         info = path.stat()
         target = partial / path.relative_to("/")
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with open(target, "wb") as handle:
+        folder = partial
+        for part in path.relative_to("/").parts[:-1]:
+            folder /= part
+            if not folder.is_dir():
+                private_folder(folder)
+        with private_file(target) as handle:
             handle.write(data)
             handle.flush()
             os.fsync(handle.fileno())
         files.append({"path": str(path), "sha256": hashlib.sha256(data).hexdigest(),
                       "switched": hashlib.sha256(switched(path, pending[path])).hexdigest(),
                       "mode": info.st_mode & 0o7777, "uid": info.st_uid, "gid": info.st_gid})
-    partial.mkdir(parents=True, exist_ok=True)
-    with open(partial / MANIFEST, "w") as handle:
-        json.dump(files, handle)
+    with private_file(partial / MANIFEST) as handle:
+        handle.write(json.dumps(files).encode())
         handle.flush()
         os.fsync(handle.fileno())
     for folder in sorted({p for p in partial.rglob("*") if p.is_dir()} | {partial}, reverse=True):
@@ -3973,9 +3990,8 @@ cmd_after_restart() {
   # (security) updates go on again, also when something above needs fixing.
   release_updates
   remove_check_unit
-  if [ -n "$kept" ]; then
-    printf 'KEPT: %s\n' "$kept"
-  fi
+  # Also when there is nothing: an earlier check's list no longer counts then.
+  printf 'KEPT: %s\n' "$kept"
   if [ -z "$problems" ]; then
     rm -rf --one-file-system -- "$state"
     printf 'RESULT: %s The upgrade to Debian 13 finished and everything that was running before is running again.\n' "$(date -u '+%Y-%m-%d')"
@@ -4125,6 +4141,7 @@ os_upgrade_show_steps() {
   fi
 }
 
+# With an argument (a run nobody answers) it tells, and asks nothing.
 os_upgrade_last_result() {
   [ -r "$os_upgrade_log" ] || return 0
   result=$(sed -n 's/^RESULT: //p' "$os_upgrade_log" | tail -n 1)
@@ -4137,6 +4154,7 @@ os_upgrade_last_result() {
   done
   [ -n "$still" ] || return 0
   printf '\nThese programs are still installed but are no longer part of Debian 13,\nso they will not get security updates:\n %s\n' "$still"
+  [ -z "${1:-}" ] || return 0
   printf 'Show what removing them would remove? [y/N] '
   ask_yes_no no || return 0
   [ "$answer" = yes ] || return 0
@@ -4217,7 +4235,7 @@ os_upgrade_menu() {
     checking)
       printf 'Ringmeow is checking everything after the restart and tidying up.\n'
       os_upgrade_watch
-      os_upgrade_last_result
+      os_upgrade_last_result "$confirmed"
       [ "$(os_upgrade_status)" = none ]
       return $?
       ;;
@@ -4239,7 +4257,7 @@ os_upgrade_menu() {
       run_as_root systemd-run --unit="$os_upgrade_check_unit" --collect --quiet /bin/sh "$os_upgrade_state/helper.sh" after-restart
       sleep 2
       os_upgrade_watch
-      os_upgrade_last_result
+      os_upgrade_last_result "$confirmed"
       [ "$(os_upgrade_status)" = none ]
       return $?
       ;;
@@ -4262,7 +4280,7 @@ os_upgrade_menu() {
         fi
         sleep 2
         os_upgrade_watch
-        os_upgrade_last_result
+        os_upgrade_last_result "$confirmed"
         [ "$(os_upgrade_status)" = none ]
         return $?
       fi
@@ -4276,7 +4294,7 @@ os_upgrade_menu() {
   case "$kind" in
     debian13)
       printf 'This computer already runs Debian 13 (trixie), the latest version.\n'
-      os_upgrade_last_result
+      os_upgrade_last_result "$confirmed"
       return 0
       ;;
     raspios)

@@ -913,6 +913,9 @@ html[data-dark] .dashboard-page > .dashboard-sidebar.open { box-shadow: 4px 4px 
 .voicemail-pin input[type="password"] { flex: 1 1 200px; }
 @media (max-width: 760px) { .voicemail-pin { grid-column: 1; } }
 
+/* A message can hold a command to copy, with every space of a folder name. */
+p.notice[data-notice-view] { white-space: pre-wrap; }
+
 /* A small window or a tablet with the menu at the side: no squeezed text. */
 @media (min-width: 721px) and (max-width: 900px) {
   .callers summary, .callers summary:has(span:nth-child(4)) { grid-template-columns: minmax(0, 1fr) auto; gap: 3px 12px; }

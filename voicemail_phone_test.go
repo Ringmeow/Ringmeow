@@ -24,6 +24,7 @@ type scriptedPhone struct {
 	hung   bool
 	said   []byte          // what it records
 	during map[string]rune // pressed while this is said, once
+	before rune            // pressed as soon as it is answered
 }
 
 func newScriptedPhone(keys ...rune) *scriptedPhone {
@@ -51,7 +52,9 @@ func (p *scriptedPhone) say(sound []byte) (rune, bool) {
 
 func (p *scriptedPhone) wait(d time.Duration) (rune, bool) {
 	if d < keyWait {
-		return 0, !p.hung
+		key := p.before
+		p.before = 0
+		return key, !p.hung
 	}
 	if len(p.keys) == 0 {
 		return 0, !p.hung
@@ -237,6 +240,18 @@ func TestMailboxOnAPhone(t *testing.T) {
 	if got := call([]string{home}, '1', '2', '3', '4', '#'); !strings.HasPrefix(got, "pin nonew") {
 		t.Error("after the wait:", got)
 	}
+	// Typed before the question, or while "wrong" is still said: no digit is lost.
+	early := func(before rune, during map[string]rune, keys ...rune) string {
+		t.Helper()
+		p := newScriptedPhone(keys...)
+		p.before, p.during = before, during
+		(&mailbox{box: box, accounts: []string{home, shop}, line: "6001", now: func() time.Time { return now }, phone: p}).run(ctx)
+		return strings.Join(slices.DeleteFunc(p.heard, func(name string) bool {
+			return !slices.Contains([]string{"pin", "wrong", "new1", "nonew", "goodbye"}, name)
+		}), " ")
+	}
+	expect("typed at once", early('9', nil, '8', '7', '6', '5', '4', '#'), "nonew goodbye")
+	expect("typed during wrong", early(0, map[string]rune{"wrong": '9'}, '1', '#', '8', '7', '6', '5', '4', '#'), "pin wrong nonew goodbye")
 	for _, bad := range []string{"", "123", "12a4", "1234567890123"} {
 		if _, err := newPhonePIN(bad); err == nil {
 			t.Error("accepted as a PIN:", bad)

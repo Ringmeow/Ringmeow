@@ -515,6 +515,11 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			view.ServerTime = time.Now().Format("15:04 MST")
 		}
 		view.CanBackup = connection.backup != nil
+		if view.CanBackup && connection.backup.resetUncertain.Load() {
+			// Nothing here may restart Ringmeow or the computer now, and a backup or
+			// restore cannot run either.
+			view.CanBackup, view.CanReset, view.CanRestart, view.CanPower, view.BackupDue = false, false, false, false, false
+		}
 		view.BackupOverTLS = r.TLS != nil
 		view.BackupOpen = r.URL.Path == "/backup" || r.URL.Path == "/restore" || r.URL.Path == "/factory-reset"
 		settings := passwords.snapshot()
@@ -1568,7 +1573,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		time.AfterFunc(400*time.Millisecond, p.restart)
 	})
 	mux.HandleFunc("POST /system/power", func(w http.ResponseWriter, r *http.Request) {
-		if !connection.localAdmin || !powerAvailable() {
+		if !connection.localAdmin || !powerAvailable() || connection.backup != nil && connection.backup.resetUncertain.Load() {
 			render(w, r, http.StatusServiceUnavailable, "Shutting down or restarting the machine is not available here.", false)
 			return
 		}

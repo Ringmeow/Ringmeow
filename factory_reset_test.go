@@ -251,6 +251,9 @@ func TestAnUncertainResetSaysWhatToDo(t *testing.T) {
 		if backup.mu.TryLock() {
 			t.Error(name, "a backup or restore could start")
 		}
+		if !backup.resetUncertain.Load() {
+			t.Error(name, "the Dashboard would still offer a restart")
+		}
 	}
 }
 
@@ -291,5 +294,33 @@ func TestShellQuoted(t *testing.T) {
 		if got := shellQuoted(path); got != want {
 			t.Errorf("%s: %s, want %s", path, got, want)
 		}
+	}
+}
+
+// CodeRabbit, 2026-12-28: a data folder given as a relative path. The command
+// is typed somewhere else, so it needs the whole path.
+func TestAnUncertainResetNamesTheWholePath(t *testing.T) {
+	passwords, password := testPasswords(t)
+	t.Cleanup(func() { syncResetFolder = syncFolder; log.SetOutput(io.Discard) })
+	t.Chdir(t.TempDir())
+	here, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := filepath.Join("my  data", "state", "session.db")
+	if err := os.MkdirAll(filepath.Dir(state), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	syncResetFolder = func(string) error { return errors.New("disk") }
+	log.SetOutput(io.Discard)
+	said := ""
+	mux := http.NewServeMux()
+	registerReset(mux, dashboardConnection{localAdmin: true, backup: &backupManager{state: state}}, passwords, func(context.Context) {}, func() { t.Error("restarted") },
+		func(_ http.ResponseWriter, _ *http.Request, _ int, text string, _ bool, _ ...string) { said = text })
+	r := httptest.NewRequest("POST", "/factory-reset", nil)
+	r.PostForm = url.Values{"password": {password}, "confirmation": {"RESET"}}
+	mux.ServeHTTP(httptest.NewRecorder(), r)
+	if want := "sudo rm -f '" + filepath.Join(here, state) + resetMarker + "' && sync"; !strings.Contains(said, want) || !strings.Contains(said, filepath.Join(here, "my  data")+" to another disk") {
+		t.Fatalf("%s\nwant %s", said, want)
 	}
 }

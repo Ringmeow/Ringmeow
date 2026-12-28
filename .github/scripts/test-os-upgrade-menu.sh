@@ -172,4 +172,16 @@ done
 printf 'Purg oldprog [1]\n' > "$T/plan"; : > "$T/simfail"
 sh "$T/result.sh" > "$T/out" 2>&1
 [ ! -e "$T/log" ] || fail 'removed after a failed dry run'
+rm -f "$T/simfail"
+# A run nobody answers is told, and asked nothing (CodeRabbit, PR #34).
+sed 's/^os_upgrade_last_result$/os_upgrade_last_result confirmed/; s/ask_yes_no() { answer=yes; }/ask_yes_no() { echo asked >> "$T\/log"; answer=yes; }/' "$T/result.sh" > "$T/confirmed.sh"
+rm -f "$T/log"; sh "$T/confirmed.sh" > "$T/out" 2>&1
+grep -q ' oldprog$' "$T/out" || fail 'a confirmed run did not name the program'
+[ ! -e "$T/log" ] || fail 'a confirmed run asked or removed something'
+[ "$(grep -c 'os_upgrade_last_result "$confirmed"' "$script")" = 4 ] || fail 'a caller does not pass on that nobody answers'
+# A later check with nothing left clears the earlier list (CodeRabbit, PR #34).
+printf 'KEPT: \n' >> "$T/upgrade.log"
+rm -f "$T/log"; sh "$T/result.sh" > "$T/out" 2>&1
+if [ -s "$T/out" ] || [ -e "$T/log" ]; then fail 'an old list came back after a check without one'; fi
+if grep -B1 "printf 'KEPT: %s" "$script" | grep -q 'if \['; then fail 'an empty result is not written down'; fi
 echo 'Uninstall waits for the upgrade, paused updates are released or explained, and only what was shown is removed.'

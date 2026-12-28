@@ -431,4 +431,25 @@ in_namespace recover-sources
 diff -r "$work/original" "$apt"
 test -z "$(ls -A "$state")"
 
+# The folder of the backup lets another user read whatever is made in it (a
+# default access rule): the backup is for root alone all the same, since it can
+# hold the password of a source (CodeRabbit, PR #34).
+mkdir -m 0700 "$work/shared"
+if python3 - "$work/shared" 2>/dev/null <<'EOF'
+import os, struct, sys
+entries = [(1, 7, 0xffffffff), (2, 5, 1234), (4, 5, 0xffffffff), (16, 5, 0xffffffff), (32, 0, 0xffffffff)]
+os.setxattr(sys.argv[1], "system.posix_acl_default", struct.pack("<I", 2) + b"".join(struct.pack("<HHI", *e) for e in entries))
+EOF
+then
+  mkdir "$work/shared/plain"
+  test "$(stat -c %a "$work/shared/plain")" = 750 # what the rule does by itself
+  in_namespace sources switch "$work/shared/backup" > /dev/null
+  test -s "$work/shared/backup/ringmeow-backup.json"
+  test -z "$(find "$work/shared/backup" -type d ! -perm 700 -o -type f ! -perm 600)"
+  in_namespace sources restore "$work/shared/backup" > /dev/null
+  diff -r "$work/original" "$apt"
+else
+  echo 'This file system has no default access rules (ACLs); not tested.'
+fi
+
 echo 'OS upgrade package sources: only checked Debian entries switched, everything else untouched; failed or interrupted switches and roll-backs finished; incomplete or damaged backups never used.'

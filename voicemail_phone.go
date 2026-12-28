@@ -184,6 +184,7 @@ func (m *mailbox) open() (accounts []string, ok bool) {
 		}
 	}
 	if len(free) == len(m.accounts) {
+		m.early = 0 // nothing was asked yet
 		return free, true
 	}
 	for range 3 {
@@ -206,7 +207,8 @@ func (m *mailbox) open() (accounts []string, ok bool) {
 		if m.box.pins.tried(m.line, len(accounts) != 0, m.now()); len(accounts) != 0 {
 			return accounts, true
 		}
-		if _, ok := m.words("wrong", ","); !ok {
+		// Whoever types the next one already now loses no digit.
+		if !m.tell("wrong", ",") {
 			return nil, false
 		}
 	}
@@ -218,7 +220,11 @@ func (m *mailbox) open() (accounts []string, ok bool) {
 // something to go back to.
 func (m *mailbox) askPIN(question ...string) (string, bool) {
 	var pin strings.Builder
-	key, ok := m.words(question...)
+	key, ok := m.early, true
+	m.early = 0
+	if key == 0 {
+		key, ok = m.words(question...)
+	}
 	if ok && key == 0 {
 		key, ok = m.phone.wait(2 * keyWait)
 	}
@@ -247,7 +253,8 @@ func (m *mailbox) askPIN(question ...string) (string, bool) {
 
 // run plays the messages, the new ones first and each kind newest first.
 func (m *mailbox) run(ctx context.Context) {
-	if _, ok := m.phone.wait(500 * time.Millisecond); !ok {
+	var ok bool
+	if m.early, ok = m.phone.wait(500 * time.Millisecond); !ok {
 		return
 	}
 	accounts, ok := m.open()

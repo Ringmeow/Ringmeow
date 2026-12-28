@@ -152,9 +152,16 @@ func registerReset(mux *http.ServeMux, connection dashboardConnection, passwords
 		if pending {
 			// backup.mu stays locked, so nothing is backed up or restored on a
 			// disk in this state, and the page does not offer a backup either.
-			marker := shellQuoted(backup.state + resetMarker)
+			backup.resetUncertain.Store(true)
+			// The whole path: the command is typed in another folder than the one
+			// Ringmeow was started in.
+			state := backup.state
+			if whole, err := filepath.Abs(state); err == nil {
+				state = whole
+			}
+			marker := shellQuoted(state + resetMarker)
 			log.Print("The disk has a problem: it is not certain whether the factory reset is cancelled. The next start of Ringmeow may delete everything. To cancel it: sudo rm -f " + marker + " && sync")
-			render(w, r, http.StatusInternalServerError, "The disk has a problem, so it is not certain whether the reset is cancelled. Do not restart Ringmeow or the server yet: that could delete everything. On the server, first copy the folder "+filepath.Dir(filepath.Dir(backup.state))+" to another disk. Then cancel the reset with: sudo rm -f "+marker+" && sync. If that shows no error, restart Ringmeow. If it does, the disk needs attention first.", false)
+			render(w, r, http.StatusInternalServerError, "The disk has a problem, so it is not certain whether the reset is cancelled. Do not restart Ringmeow or the server yet: that could delete everything. On the server, first copy the folder "+filepath.Dir(filepath.Dir(state))+" to another disk. Then cancel the reset with: sudo rm -f "+marker+" && sync. If that shows no error, restart Ringmeow. If it does, the disk needs attention first.", false)
 			return
 		}
 		if !started {
