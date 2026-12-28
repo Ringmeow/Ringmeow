@@ -93,7 +93,7 @@ func (k *keptSettings) setPIN(_ context.Context, account string, _ phonePIN, pin
 
 func TestEverySpokenWordExists(t *testing.T) {
 	words := phoneWords()
-	need := []string{"youhave", "new1", "new", "saved1", "saved", "nonew", "none", "listen", "from", "withheld", "line", "menu", "sure", "kept", "deleted", "nomore", "goodbye", "pin", "wrong", "locked", "sorry", "today", "yesterday", "oclock", "am", "pm",
+	need := []string{"youhave", "new1", "new", "saved1", "saved", "nonew", "none", "listen", "from", "withheld", "line", "menu", "sure", "kept", "deleted", "nomore", "goodbye", "pin", "pinwhose", "pinfree", "wrong", "locked", "sorry", "today", "yesterday", "oclock", "am", "pm",
 		"options", "settings", "back", "greeting", "record", "useit", "greetsaved", "greetgone", "nothing", "newpin", "pinagain", "pindiffer", "pinlength", "pinsaved", "pinremoved"}
 	for n := range 101 {
 		need = append(need, fmt.Sprint("n", n))
@@ -173,7 +173,7 @@ func TestMailboxOnAPhone(t *testing.T) {
 		(&mailbox{box: box, accounts: accounts, line: "6001", now: func() time.Time { return now }, phone: p}).run(ctx)
 		var told []string // without the details of each message
 		for _, name := range p.heard {
-			if strings.HasPrefix(name, "<") || slices.Contains([]string{"n1", "n2", "n3", "new", "new1", "nonew", "saved", "saved1", "none", "kept", "deleted", "nomore", "goodbye", "pin", "wrong", "locked", "line"}, name) && !strings.HasPrefix(name, "n1") {
+			if strings.HasPrefix(name, "<") || slices.Contains([]string{"n1", "n2", "n3", "new", "new1", "nonew", "saved", "saved1", "none", "kept", "deleted", "nomore", "goodbye", "pin", "pinwhose", "pinfree", "wrong", "locked", "line"}, name) && !strings.HasPrefix(name, "n1") {
 				told = append(told, name)
 			}
 			if name == "MISSING" {
@@ -229,11 +229,11 @@ func TestMailboxOnAPhone(t *testing.T) {
 		return p
 	}
 	box.settings.Store(&voicemailSettings{On: true, PINs: map[string]phonePIN{home: pin("1234"), shop: pin("987654")}})
-	expect("the shop's PIN", call([]string{home, shop}, '9', '8', '7', '6', '5', '4', '#'), "pin new1 <8001> nomore goodbye")
-	expect("home's PIN, without #", call([]string{home, shop}, '1', '2', '3', '4', 0), "pin n2 new <8000> <8002> saved1 goodbye")
-	expect("nothing typed", call([]string{home, shop}), "pin goodbye")
-	expect("# with nobody free", call([]string{home, shop}, '#', '#', '#'), "pin wrong pin wrong pin wrong goodbye")
-	expect("# for the free one", call([]string{home, other}, '#'), "pin new1 <8004> nomore goodbye")
+	expect("the shop's PIN", call([]string{home, shop}, '9', '8', '7', '6', '5', '4', '#'), "pinwhose new1 <8001> nomore goodbye")
+	expect("home's PIN, without #", call([]string{home, shop}, '1', '2', '3', '4', 0), "pinwhose n2 new <8000> <8002> saved1 goodbye")
+	expect("nothing typed", call([]string{home, shop}), "pinwhose goodbye")
+	expect("# with nobody free", call([]string{home, shop}, '#', '#', '#'), "pinwhose wrong pinwhose wrong pinwhose wrong goodbye")
+	expect("# for the free one", call([]string{home, other}, '#'), "pinwhose pinfree new1 <8004> nomore goodbye")
 	expect("wrong until locked", call([]string{home}, '1', '#', '2', '#', '3', '#'), "pin wrong pin wrong pin wrong goodbye")
 	expect("locked", call([]string{home}, '1', '2', '3', '4', '#'), "locked")
 	now = now.Add(pinWait)
@@ -247,11 +247,11 @@ func TestMailboxOnAPhone(t *testing.T) {
 		p.before, p.during = before, during
 		(&mailbox{box: box, accounts: []string{home, shop}, line: "6001", now: func() time.Time { return now }, phone: p}).run(ctx)
 		return strings.Join(slices.DeleteFunc(p.heard, func(name string) bool {
-			return !slices.Contains([]string{"pin", "wrong", "new1", "nonew", "goodbye"}, name)
+			return !slices.Contains([]string{"pin", "pinwhose", "pinfree", "wrong", "new1", "nonew", "goodbye"}, name)
 		}), " ")
 	}
 	expect("typed at once", early('9', nil, '8', '7', '6', '5', '4', '#'), "nonew goodbye")
-	expect("typed during wrong", early(0, map[string]rune{"wrong": '9'}, '1', '#', '8', '7', '6', '5', '4', '#'), "pin wrong nonew goodbye")
+	expect("typed during wrong", early(0, map[string]rune{"wrong": '9'}, '1', '#', '8', '7', '6', '5', '4', '#'), "pinwhose wrong nonew goodbye")
 	for _, bad := range []string{"", "123", "12a4", "1234567890123"} {
 		if _, err := newPhonePIN(bad); err == nil {
 			t.Error("accepted as a PIN:", bad)

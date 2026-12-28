@@ -26,6 +26,7 @@ type whatsappAccounts struct {
 	// cannot ring now; ringLine rings that line for the Dashboard's phone
 	// test. Both are set at start-up.
 	lineRoute func(*pairing) (*registrar, error)
+	testLines func() []*registrar // every other phone that may ring for the test; may be nil
 	ringLine  func(context.Context, *registrar) error
 }
 

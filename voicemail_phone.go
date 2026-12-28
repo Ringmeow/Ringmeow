@@ -187,12 +187,19 @@ func (m *mailbox) open() (accounts []string, ok bool) {
 		m.early = 0 // nothing was asked yet
 		return free, true
 	}
+	question := []string{"pin"}
+	if len(m.accounts) > 1 { // a phone for several accounts: whose PIN?
+		question = []string{"pinwhose"}
+	}
+	if len(free) != 0 {
+		question = append(question, ",", "pinfree")
+	}
 	for range 3 {
 		if m.box.pins.locked(m.line, m.now()) {
 			m.words("locked")
 			return nil, false
 		}
-		pin, ok := m.askPIN("pin")
+		pin, ok := m.askPIN(question...)
 		if !ok {
 			return nil, false
 		}
@@ -241,7 +248,7 @@ func (m *mailbox) askPIN(question ...string) (string, bool) {
 			if pin.Len() <= 12 {
 				pin.WriteRune(key)
 			}
-		} else if key == '*' && question[0] != "pin" {
+		} else if key == '*' && question[0] != "pin" && question[0] != "pinwhose" {
 			return "*", true
 		} else if key == 0 { // nothing typed at all
 			m.words("goodbye")

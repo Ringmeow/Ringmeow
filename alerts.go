@@ -544,8 +544,9 @@ var phoneTestActive atomic.Bool
 // startPhoneTest rings every phone line that can ring now, once each, in the
 // background, showing testCallerName. Accounts that share a line ring it
 // once. route says which line an account uses, or why it cannot ring; ring
-// rings one line. ok is false when nothing was rung.
-func startPhoneTest(pairs []*pairing, route func(*pairing) (*registrar, error), ring func(context.Context, *registrar) error) (message string, ok bool) {
+// rings one line. more are phones that ring for no account, or besides its
+// own line. ok is false when nothing was rung.
+func startPhoneTest(pairs []*pairing, route func(*pairing) (*registrar, error), ring func(context.Context, *registrar) error, more ...*registrar) (message string, ok bool) {
 	if route == nil || ring == nil {
 		return "Ringing cannot be tested here.", false
 	}
@@ -566,6 +567,12 @@ func startPhoneTest(pairs []*pairing, route func(*pairing) (*registrar, error), 
 			}
 			continue
 		}
+		if !seen[line] {
+			seen[line] = true
+			lines = append(lines, line)
+		}
+	}
+	for _, line := range more {
 		if !seen[line] {
 			seen[line] = true
 			lines = append(lines, line)

@@ -17,6 +17,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -425,14 +426,12 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		if reason := passwords.snapshot().silenceReason(account, time.Now()); reason != "" {
 			return nil, fmt.Errorf("%w: Do Not Disturb (%s)", errAlertSilenced, reason)
 		}
-		route, _ := passwords.accountRoute(account, registry)
-		if route == nil {
-			return nil, errors.New("no SIP line is set up for this account")
+		for _, line := range passwords.forCall().ringLines(account, registry) {
+			if _, ok := line.target(); ok {
+				return line, nil
+			}
 		}
-		if _, ok := route.target(); !ok {
-			return nil, errors.New("no SIP phone is registered for this account")
-		}
-		return route, nil
+		return nil, errors.New("no SIP phone is registered for this account")
 	}
 	accounts.ringReady = func(pair *pairing) error {
 		_, err := alertRoute(pair)
@@ -449,6 +448,16 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		return ringForAlert(ctx, phone, dialogPeers, route, passwords.snapshot().Alerts.ringDuration(), alertCallerName)
 	}
 	accounts.lineRoute = alertRoute
+	accounts.testLines = func() (lines []*registrar) {
+		values, now := passwords.snapshot(), time.Now()
+		for line, on := range lineAccounts(passwords, accounts, registry) {
+			quiet := len(on) != 0 && !slices.ContainsFunc(on, func(account string) bool { return values.silenceReason(account, now) == "" })
+			if _, ok := line.target(); ok && !quiet {
+				lines = append(lines, line)
+			}
+		}
+		return lines
+	}
 	accounts.ringLine = func(ctx context.Context, route *registrar) error {
 		return ringForAlert(ctx, phone, dialogPeers, route, phoneTestRingFor, testCallerName)
 	}

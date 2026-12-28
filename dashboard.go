@@ -1138,7 +1138,11 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			render(w, r, http.StatusNotFound, "Ringing cannot be tested here.", false)
 			return
 		}
-		message, ok := startPhoneTest(accounts.list(), accounts.lineRoute, accounts.ringLine)
+		var more []*registrar
+		if accounts.testLines != nil {
+			more = accounts.testLines()
+		}
+		message, ok := startPhoneTest(accounts.list(), accounts.lineRoute, accounts.ringLine, more...)
 		status := http.StatusOK
 		if !ok {
 			status = http.StatusConflict
