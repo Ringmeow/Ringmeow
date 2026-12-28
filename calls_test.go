@@ -75,6 +75,12 @@ func TestRecentCallRowsNameAccounts(t *testing.T) {
 }
 
 func TestWhatsNewNote(t *testing.T) {
+	// John, 2026-12-28: "Set it normal mode by default and let the user change it".
+	theme, _ := dashboardFiles.ReadFile("admin_assets/theme.js")
+	page, _ := dashboardFiles.ReadFile("admin_assets/dashboard.html")
+	if !strings.Contains(string(theme), `localStorage.getItem(key) || "light"`) || !strings.Contains(string(theme), `choice === "dark" || (choice === "auto" && device.matches)`) || !strings.Contains(string(page), `<select data-appearance><option value="light">`) {
+		t.Fatal("the Dashboard must be light until someone chooses otherwise")
+	}
 	if note := whatsNew("2.0.0-1"); !strings.Contains(note, "Voicemail") || !strings.Contains(note, "Dark mode") || !strings.Contains(note, "off until you turn them on") {
 		t.Fatalf("2.0.0 note = %q", note)
 	}

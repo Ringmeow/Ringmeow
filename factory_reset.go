@@ -107,6 +107,21 @@ func syncFolder(folder string) error {
 	return f.Sync()
 }
 
+// startReset leaves the marker. If it is not certain to be on the disk it is
+// taken back, and pending says that this is not certain either.
+func startReset(state string, sync func(string) error) (started, pending bool) {
+	if saveAdminFile(state+resetMarker, time.Now().UTC()) == nil && sync(filepath.Dir(state)) == nil {
+		return true, false
+	}
+	switch err := os.Remove(state + resetMarker); {
+	case errors.Is(err, fs.ErrNotExist): // it never got there
+		return false, false
+	case err != nil:
+		return false, true
+	}
+	return false, sync(filepath.Dir(state)) != nil
+}
+
 // registerReset adds the reset to the Dashboard. logout unlinks the WhatsApp
 // accounts, as far as WhatsApp can be reached.
 func registerReset(mux *http.ServeMux, connection dashboardConnection, passwords *adminPasswords, logout func(context.Context), restart func(), render func(http.ResponseWriter, *http.Request, int, string, bool, ...string)) {
@@ -129,13 +144,14 @@ func registerReset(mux *http.ServeMux, connection dashboardConnection, passwords
 			return
 		}
 		// On the disk before anything is logged out, also if the power fails.
-		err := saveAdminFile(backup.state+resetMarker, time.Now().UTC())
-		if err == nil {
-			if err = syncFolder(filepath.Dir(backup.state)); err != nil {
-				_ = os.Remove(backup.state + resetMarker)
-			}
+		started, pending := startReset(backup.state, syncFolder)
+		if pending {
+			// backup.mu stays locked: the next start resets everything.
+			log.Print("The factory reset could not be started or taken back: the disk has a problem. It runs at the next start.")
+			render(w, r, http.StatusInternalServerError, "The disk has a problem, so the reset could be neither started nor cancelled. It will run the next time Ringmeow starts. Download a backup now if you want to keep your settings.", false)
+			return
 		}
-		if err != nil {
+		if !started {
 			backup.mu.Unlock()
 			log.Print("Could not start the factory reset")
 			render(w, r, http.StatusInternalServerError, "The reset could not be started. Nothing was changed.", false)

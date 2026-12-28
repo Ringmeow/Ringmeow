@@ -155,6 +155,36 @@ func TestPhoneSetUp(t *testing.T) {
 	if !passwords.phoneSetUp(&registrar{}) {
 		t.Error("a phone on an account's own line")
 	}
+	// CodeRabbit, PR #32: a call asks this, so it must not wait for a phone
+	// that is signing in and holds a line's lock.
+	asked := func(shared *registrar) bool {
+		t.Helper()
+		answer := make(chan bool, 1)
+		go func() { answer <- passwords.phoneSetUp(shared) }()
+		select {
+		case set := <-answer:
+			return set
+		case <-time.After(10 * time.Second):
+			t.Fatal("waited for a line's lock")
+			return false
+		}
+	}
+	idle, busy := &registrar{}, &registrar{}
+	passwords.callNow.Store(&callState{routes: map[string]*registrar{"441": busy}})
+	if asked(idle) {
+		t.Error("two lines without a phone")
+	}
+	busy.mu.Lock()
+	if asked(idle) {
+		t.Error("what was seen last is that there is none")
+	}
+	busy.mu.Unlock()
+	fresh := &registrar{}
+	fresh.mu.Lock()
+	defer fresh.mu.Unlock()
+	if !asked(fresh) {
+		t.Error("a line that is busy signing a phone in has one")
+	}
 }
 
 func TestVoicemailOnlyNeedsNoPhone(t *testing.T) {
@@ -222,7 +252,7 @@ func TestHowACallEndedIsNeverLost(t *testing.T) {
 				return "nothing"
 			}
 		}
-		b := &bridge{route: func() *registrar { return &registrar{} }, voicemail: box, logCall: func(_ string, _ caller, outcome string, _ int, _ bool) { entries <- outcome }}
+		b := &bridge{route: func() *registrar { return &registrar{} }, voicemail: box, logCall: func(_ string, _ caller, outcome string, _ int, _ bool, _ time.Time) { entries <- outcome }}
 		early := func() *callEnd { // ended before any worker runs
 			call := &endingCall{}
 			ended := watchEnd(call)

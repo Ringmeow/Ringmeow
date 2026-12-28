@@ -87,7 +87,7 @@
       <p class="detail">The code works once, for 15 minutes.{{if .MFAEnabled}} You still need your authenticator or a recovery code to sign in.{{end}}</p>
       <p class="login-links"><a href="/forgot">Get a new code</a><a href="/login">Back to sign in</a></p>
       {{else}}
-      <p class="detail">Get a one-time code to choose a new admin password.{{if .Reset.Mail}} It is e-mailed to the address saved under Alerts, and kept on the server.{{else}} It is kept on the server, so you need to be able to sign in there. To get it by e-mail next time, fill in the e-mail settings under Alerts once you are signed in.{{end}}</p>
+      <p class="detail">Get a one-time code to choose a new admin password.{{if .Reset.Mail}} It is e-mailed to the address saved under Alerts, and kept on the server.{{else}} It is kept on the server, so you need to be able to sign in there. To get it by e-mail next time, fill in the e-mail settings under Alerts once you are signed in, and leave Forgotten password ticked under Passwords.{{end}}</p>
       <form action="/forgot" method="post">
         <input type="hidden" name="token" value="{{.FormToken}}">
         <button>Get a code</button>

@@ -586,10 +586,10 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 			return settings.AccountCallerPolicies[pair.sipIdentity()], settings.AllowAllCalls
 		}, wa: client, voicemail: voicemail, account: pair.sipIdentity, phoneSetUp: func() bool { return passwords.phoneSetUp(registry) }, unlisted: func() bool { return passwords.forCall().values.UnlistedVoicemail }, callEvent: webhooks.callStart(passwords.webhookStateNow, func() string {
 			return titles.now(pair)
-		}), logCall: func(id string, who caller, outcome string, seconds int, mailed bool) {
+		}), logCall: func(id string, who caller, outcome string, seconds int, mailed bool, ended time.Time) {
 			saveCtx, cancel := context.WithTimeout(accountCtx, 2*time.Second)
 			defer cancel()
-			entry := callLogEntry{At: time.Now(), Account: pair.sipIdentity(), Caller: callerLabel(who), Outcome: outcome, Number: callerNumber(who), Name: who.Username, Seconds: seconds, ID: id, Mailed: mailed}
+			entry := callLogEntry{At: ended, Account: pair.sipIdentity(), Caller: callerLabel(who), Outcome: outcome, Number: callerNumber(who), Name: who.Username, Seconds: seconds, ID: id, Mailed: mailed}
 			if err := passwords.noteCall(saveCtx, entry); err != nil {
 				log.Print("Could not save the recent call list")
 			}

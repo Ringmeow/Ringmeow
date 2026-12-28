@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/emiago/sipgo"
@@ -21,6 +22,7 @@ import (
 )
 
 type registrar struct {
+	seen                     atomic.Pointer[[]netip.Addr] // see devicesNow
 	listenAddress            string
 	peer                     netip.Addr // the device for this line; learned at registration in home-network mode
 	approvedPeers            []netip.Addr

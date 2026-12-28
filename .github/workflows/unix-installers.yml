@@ -1083,7 +1083,7 @@ jobs:
           - **Your greeting:** a ready-made one, or your own recording, and a different one for each WhatsApp account if you like.
           - **Backup by e-mail:** under **Alerts**, get an encrypted backup every week or month, and the morning after you change a setting. It opens only with the backup password you choose, which Ringmeow does not keep.
           - **Call history** now says when you answered or declined a call on your mobile. Such calls no longer count as missed.
-          - **Dark mode:** the Dashboard follows your phone or computer. Choose Light or Dark at the bottom of the menu.
+          - **Dark mode:** choose Dark under Appearance at the bottom of the menu, or Automatic to follow your phone or computer.
           - **Simple view:** turn off **Advanced** at the bottom of the menu to see only the pages you use, and choose which ones. Problems still show on the main page. Your menu stays as it is until you change it.
           - **Forgotten password:** a link on the sign-in page gives you a one-time code to choose a new admin password. It is e-mailed to you if your e-mail settings under **Alerts** are filled in, and can be read on the server. Anyone who can read that mailbox could use it, so turn on two-step verification, which stays on, or switch the e-mail off under **Passwords**.
           - **Household password:** let others in your home use the Dashboard without your admin password. They see the main page and only the pages you ticked under **Choose pages**; Ringmeow refuses the rest. Voicemail of an account with a PIN stays private. Set it under **Passwords**.

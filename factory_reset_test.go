@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -15,6 +16,37 @@ import (
 	"testing"
 	"time"
 )
+
+// CodeRabbit, PR #32: "Nothing was changed" only when that is certain.
+func TestAResetIsStartedOrTakenBack(t *testing.T) {
+	bad := errors.New("disk")
+	for _, c := range []struct {
+		name             string
+		syncs            []error
+		folder           bool
+		started, pending bool
+		marker           bool
+	}{
+		{"works", []error{nil}, true, true, false, true},
+		{"not on the disk, taken back", []error{bad, nil}, true, false, false, false},
+		{"nor certain to be gone", []error{bad, bad}, true, false, true, false},
+		{"no folder", nil, false, false, false, false},
+	} {
+		state := filepath.Join(t.TempDir(), "session.db")
+		if !c.folder {
+			state = filepath.Join(t.TempDir(), "missing", "session.db")
+		}
+		started, pending := startReset(state, func(string) error {
+			err := c.syncs[0]
+			c.syncs = c.syncs[1:]
+			return err
+		})
+		_, err := os.Lstat(state + resetMarker)
+		if started != c.started || pending != c.pending || (err == nil) != c.marker || len(c.syncs) != 0 {
+			t.Errorf("%s: started %v, pending %v, marker %v", c.name, started, pending, err == nil)
+		}
+	}
+}
 
 // resetFolders makes an installation with every kind of file it can hold.
 func resetFolders(t *testing.T) (secrets, config, state string) {

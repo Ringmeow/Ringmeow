@@ -204,11 +204,12 @@ func TestHouseholdPassword(t *testing.T) {
 	guess := func(password string) int {
 		return request("POST", "/household", url.Values{"password": {password}, "household": {"four little new words"}, "confirm-household": {"four little new words"}}, family).Code
 	}
-	limited := false
+	now = now.Add(5 * time.Minute) // the sign-ins above count too
+	var answers []int
 	for range 6 {
-		limited = limited || guess("a guess") == http.StatusTooManyRequests
+		answers = append(answers, guess("a guess"))
 	}
-	if !limited || guess(admin) != http.StatusTooManyRequests || !passwords.snapshot().Household.matches("other little words") {
+	if !slices.Equal(answers, []int{400, 400, 400, 400, 400, 429}) || guess(admin) != http.StatusTooManyRequests || !passwords.snapshot().Household.matches("other little words") {
 		t.Fatal("the household can guess the admin password")
 	}
 	if got := set(url.Values{"password": {admin}, "action": {"off"}}); got != http.StatusOK || signedIn(family) || signIn("other little words") != nil {

@@ -36,8 +36,8 @@ type bridge struct {
 	wa            *whatsmeow.Client
 	// logCall records how an incoming call ended for the Recent calls list,
 	// with its call ID and how many seconds it lasted once answered. It may
-	// be nil.
-	logCall func(id string, who caller, outcome string, seconds int, mailed bool)
+	// be nil. ended is when it was over: saving a message can take longer.
+	logCall func(id string, who caller, outcome string, seconds int, mailed bool, ended time.Time)
 	// callEvent tells the call webhook that an incoming call started ringing
 	// the home phones or was answered. It must never wait for the network:
 	// it only queues the event. It may be nil.
@@ -58,7 +58,7 @@ func (b *bridge) record(who caller, outcome string) { b.recordTalk(newCallID(), 
 
 func (b *bridge) recordTalk(id string, who caller, outcome string, seconds int) {
 	if b.logCall != nil {
-		go b.logCall(id, who, outcome, seconds, false)
+		go b.logCall(id, who, outcome, seconds, false, time.Now())
 	}
 }
 
@@ -68,11 +68,12 @@ func (b *bridge) recordMessage(id string, who caller, message *keptMessage) {
 	if b.logCall == nil {
 		return
 	}
+	ended := time.Now()
 	go func() {
 		if <-message.done; message.kept {
-			b.logCall(id, who, callVoicemail, message.seconds, message.mailed)
+			b.logCall(id, who, callVoicemail, message.seconds, message.mailed, ended)
 		} else {
-			b.logCall(id, who, callNotAnswered, 0, false)
+			b.logCall(id, who, callNotAnswered, 0, false, ended)
 		}
 	}()
 }

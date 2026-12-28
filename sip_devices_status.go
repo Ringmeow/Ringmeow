@@ -27,17 +27,40 @@ func (p *adminPasswords) phoneSetUp(shared *registrar) bool {
 	}
 	state := p.forCall() // never waits: calls ask this too
 	names := state.values.SIPDeviceNames
-	primary, extra := shared.devices()
-	addresses := append([]netip.Addr{primary}, extra...)
-	for _, route := range state.routes { // a phone on an account's own line only
-		if route != nil {
-			own, more := route.devices()
-			addresses = append(append(addresses, own), more...)
+	set := func(line *registrar) bool {
+		if line == nil {
+			return false
+		}
+		addresses, known := line.devicesNow()
+		return !known || slices.ContainsFunc(addresses, func(address netip.Addr) bool {
+			return address.IsValid() && (!address.IsLoopback() || names[address.String()] != "")
+		})
+	}
+	if set(shared) {
+		return true
+	}
+	for _, line := range state.routes { // a phone on an account's own line only
+		if set(line) {
+			return true
 		}
 	}
-	return slices.ContainsFunc(addresses, func(address netip.Addr) bool {
-		return address.IsValid() && (!address.IsLoopback() || names[address.String()] != "")
-	})
+	return false
+}
+
+// devicesNow is devices for a call, which must never wait: a phone that signs
+// in holds the line's lock while it is answered. Then this is what was seen
+// last, or not known yet, in which case there is a phone: it is signing in.
+func (r *registrar) devicesNow() (addresses []netip.Addr, known bool) {
+	if r.mu.TryLock() {
+		now := append([]netip.Addr{r.peer}, r.approvedPeers...)
+		r.mu.Unlock()
+		r.seen.Store(&now)
+		return now, true
+	}
+	if last := r.seen.Load(); last != nil {
+		return *last, true
+	}
+	return nil, false
 }
 
 func (p *adminPasswords) sipDeviceStatuses(shared *registrar) []sipDeviceStatus {

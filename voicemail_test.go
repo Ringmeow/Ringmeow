@@ -472,7 +472,12 @@ func TestCallHistoryWaitsForTheMessage(t *testing.T) {
 		mailed  bool
 	}
 	box, entries := voicemailTestBox(t), make(chan entry, 1)
-	b := &bridge{voicemail: box, logCall: func(_ string, _ caller, outcome string, seconds int, mailed bool) {
+	saving := time.Duration(0) // at least
+	b := &bridge{voicemail: box, logCall: func(_ string, _ caller, outcome string, seconds int, mailed bool, ended time.Time) {
+		if late := time.Since(ended); late < saving {
+			t.Errorf("logged %v after the end of the call, but it was still being saved then", late)
+		}
+
 		entries <- entry{outcome, seconds, mailed}
 	}}
 	keep := func(id string) entry {
@@ -503,9 +508,11 @@ func TestCallHistoryWaitsForTheMessage(t *testing.T) {
 	}
 	break_(`ALTER TABLE voicemail RENAME TO away`)
 	time.AfterFunc(600*time.Millisecond, func() { _, _ = box.db.Exec(`ALTER TABLE away RENAME TO voicemail`) })
+	saving = 400 * time.Millisecond
 	if got := keep("three"); got != (entry{callVoicemail, 7, true}) {
 		t.Error("after a retry:", got)
 	}
+	saving = 0
 	break_(`DROP TABLE voicemail`)
 	box.times.save = 200 * time.Millisecond
 	if got := keep("four"); got != (entry{callNotAnswered, 0, false}) {
