@@ -38,6 +38,12 @@ type voicemailSettings struct {
 	// Off has the accounts voicemail does not answer for. Replaced, never
 	// changed.
 	Off map[string]bool `json:",omitempty"`
+	// PhoneOff: home phones cannot listen, and show no message light.
+	PhoneOff bool   `json:",omitempty"`
+	Dial     string `json:",omitempty"` // what they dial; "" means 1571
+	// PINs has the accounts whose messages need a PIN on a home phone.
+	// Replaced, never changed.
+	PINs map[string]phonePIN `json:",omitempty"`
 }
 
 const (
@@ -78,6 +84,12 @@ func (s voicemailSettings) validate() (voicemailSettings, error) {
 	if !slices.Contains(voicemailKeeps, s.KeepDays()) {
 		return s, errors.New("Choose how long to keep messages.")
 	}
+	if s.Dial = strings.TrimSpace(s.Dial); s.Dial == defaultVoicemailDial {
+		s.Dial = ""
+	}
+	if s.Dial != "" && !validVoicemailDial(s.Dial) {
+		return s, errors.New("Choose a voicemail number of 2 to 6 digits, such as 1571 or *97, that is not an emergency number.")
+	}
 	to := make(map[string]string)
 	for account, address := range s.MailTo {
 		if strings.TrimSpace(address) == "" {
@@ -116,6 +128,9 @@ type voicemailBox struct {
 	readyMade []float32
 	times     voicemailTimes
 	db        *sql.DB
+	pins      pinGuard
+	// changed wakes the message lights on the phones.
+	changed chan struct{}
 	// saving counts messages being saved, so stopping Ringmeow waits for them.
 	saving sync.WaitGroup
 	// mailNow wakes the e-mail worker.
@@ -125,7 +140,7 @@ type voicemailBox struct {
 }
 
 func newVoicemailBox(db *sql.DB) *voicemailBox {
-	v := &voicemailBox{db: db, times: defaultVoicemailTimes, mailNow: make(chan struct{}, 1), line: func(string) string { return "" }}
+	v := &voicemailBox{db: db, times: defaultVoicemailTimes, mailNow: make(chan struct{}, 1), changed: make(chan struct{}, 1), line: func(string) string { return "" }}
 	v.settings.Store(&voicemailSettings{})
 	v.readyMade = withBeep(readyMadeGreeting())
 	v.greetings.Store(&map[string][]float32{})
@@ -410,6 +425,7 @@ func (v *voicemailBox) save(message voicemailMessage, pcm []byte) {
 			return
 		}
 		log.Print("New voicemail message.")
+		v.wakeLights()
 		select {
 		case v.mailNow <- struct{}{}:
 		default:
@@ -467,6 +483,7 @@ func (v *voicemailBox) audio(ctx context.Context, id string) (wav []byte, at tim
 
 func (v *voicemailBox) markHeard(ctx context.Context, id string) error {
 	_, err := v.db.ExecContext(ctx, `UPDATE voicemail SET heard = 1 WHERE id = ?`, id)
+	v.wakeLights()
 	return err
 }
 
@@ -480,7 +497,15 @@ func (v *voicemailBox) remove(ctx context.Context, id string) error {
 		return err
 	}
 	v.shrink(ctx)
+	v.wakeLights()
 	return nil
+}
+
+func (v *voicemailBox) wakeLights() {
+	select {
+	case v.changed <- struct{}{}:
+	default:
+	}
 }
 
 // expire deletes messages older than the chosen number of days.

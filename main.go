@@ -412,7 +412,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 	}
 	connection.backupMailer = &backupMailer{backup: connection.backup, passwords: passwords, callers: callers, ports: connection.ports, send: sendMailWithFile, busy: callSlot.busy}
 	defer callSlot.close()
-	outgoing := &outgoingCalls{passwords: passwords, accounts: accounts, shared: registry, dialogs: dialogPeers, slot: callSlot, callers: callers}
+	outgoing := &outgoingCalls{passwords: passwords, accounts: accounts, shared: registry, dialogs: dialogPeers, slot: callSlot, callers: callers, voicemail: voicemail}
 	dialogPeers.outgoing = outgoing
 	alertRoute := func(pair *pairing) (*registrar, error) {
 		account := pair.sipIdentity()
@@ -638,6 +638,13 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 	if !sipRecovery {
 		if err := phone.ServeBackground(ctx, outgoing.serve); err != nil {
 			return fmt.Errorf("SIP listener failed on %s (%s): %w", net.JoinHostPort(bind.String(), strconv.Itoa(sipPort)), protocol, err)
+		}
+		send, err := lightSender(ua, protocol, bind, sipPort, func() string { return voicemail.settings.Load().DialNumber() })
+		if err != nil {
+			log.Print("Message lights on the phones are not available.")
+		} else if voicemail.db != nil {
+			lights := &messageLights{box: voicemail, notify: send, routes: func() map[*registrar][]string { return lineAccounts(passwords, accounts, registry) }}
+			go lights.run(ctx)
 		}
 	}
 	if saveLocalSIPPort {

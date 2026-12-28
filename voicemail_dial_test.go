@@ -1,0 +1,232 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"net/netip"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/emiago/diago"
+	"github.com/emiago/diago/media"
+	"github.com/emiago/sipgo"
+	"github.com/emiago/sipgo/sip"
+)
+
+func mustAddr(s string) netip.Addr         { return netip.MustParseAddr(s) }
+func mustAddrPort(s string) netip.AddrPort { return netip.MustParseAddrPort(s) }
+
+// A real SIP phone on this computer signs in, dials 1571, hears Ringmeow,
+// presses keys and is told about its light.
+func TestDiallingTheVoicemailNumber(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	const local, password = "127.0.0.1", "test-only sufficiently long password"
+	const account = "447700900123@s.whatsapp.net"
+	serverUA, err := sipgo.NewUA()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer serverUA.Close()
+	phoneUA, err := sipgo.NewUA()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer phoneUA.Close()
+	port, phonePort := udpPort(t), udpPort(t)
+	for phonePort == port {
+		phonePort = udpPort(t)
+	}
+
+	box := voicemailTestBox(t)
+	for _, id := range []string{"one", "two"} {
+		if err := box.store(ctx, voicemailMessage{ID: id, Account: account, Number: "+447700900111", At: time.Now(), Seconds: 1}, make([]byte, 16000), false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	line := &registrar{peer: mustAddr(local), user: "6001", password: password, protocol: "udp"}
+	settings := &adminPasswords{values: passwordValues{}} // calls to WhatsApp are off; the messages must work
+	settings.initializeRoutes(line)
+	accounts := &whatsappAccounts{entries: []*pairing{{identity: account}, {}}}
+	dialogs := &sipDialogPeers{registrar: line}
+	o := &outgoingCalls{passwords: settings, accounts: accounts, shared: line, dialogs: dialogs, voicemail: box}
+	dialogs.outgoing = o
+
+	server, err := sipgo.NewServer(serverUA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.OnRegister(func(req *sip.Request, tx sip.ServerTransaction) { settings.register(line, req, tx) })
+	ringmeow := diago.NewDiago(serverUA, diago.WithServer(server), diago.WithServerRequestMiddleware(dialogs.middleware),
+		diago.WithMediaConfig(diago.MediaConfig{Codecs: []media.Codec{media.CodecAudioAlaw, media.CodecAudioUlaw}}),
+		diago.WithTransport(diago.Transport{Transport: "udp", BindHost: local, BindPort: port, RewriteContact: true}))
+	if err := ringmeow.ServeBackground(ctx, o.serve); err != nil {
+		t.Fatal(err)
+	}
+	lights := make(chan string, 8)
+	phone := diago.NewDiago(phoneUA, diago.WithServerRequestMiddleware(func(next sipgo.RequestHandler) sipgo.RequestHandler {
+		return func(req *sip.Request, tx sip.ServerTransaction) {
+			if event := req.GetHeader("Event"); req.Method == sip.NOTIFY && event != nil && event.Value() == "message-summary" {
+				lights <- string(req.Body())
+				_ = tx.Respond(sip.NewResponseFromRequest(req, 200, "OK", nil))
+				return
+			}
+			next(req, tx)
+		}
+	}),
+		diago.WithMediaConfig(diago.MediaConfig{Codecs: []media.Codec{media.CodecAudioAlaw, media.CodecTelephoneEvent8000}}),
+		diago.WithTransport(diago.Transport{Transport: "udp", BindHost: local, BindPort: phonePort}))
+	if err := phone.ServeBackground(ctx, func(*diago.DialogServerSession) {}); err != nil {
+		t.Fatal(err)
+	}
+
+	dial := func(number string, auth string) (*diago.DialogClientSession, *diago.DialogMedia, int, error) {
+		code := 0
+		d, med, err := phone.Invite(ctx, sip.Uri{User: number, Host: local, Port: port}, diago.InviteOptions{
+			Transport: "udp", Username: "6001", Password: auth,
+			OnResponse: func(res *sip.Response) error { code = res.StatusCode; return nil },
+		})
+		return d, med, code, err
+	}
+	// Not signed in: nothing is played to it.
+	if _, _, code, err := dial("1571", password); err == nil || code != 403 {
+		t.Fatal("a phone that is not signed in got through:", code, err)
+	}
+	client, err := sipgo.NewClient(phoneUA, sipgo.WithClientHostname(local), sipgo.WithClientPort(phonePort))
+	if err != nil {
+		t.Fatal(err)
+	}
+	register := sip.NewRequest(sip.REGISTER, sip.Uri{Host: local, Port: port})
+	contact := sip.Uri{User: "6001", Host: local, Port: phonePort}
+	register.AppendHeader(&sip.ToHeader{Address: contact})
+	register.AppendHeader(&sip.ContactHeader{Address: contact})
+	res, err := client.Do(ctx, register)
+	if err == nil && res.StatusCode == 401 {
+		res, err = client.DoDigestAuth(ctx, register, res, sipgo.DigestAuth{Username: "6001", Password: password})
+	}
+	if err != nil || res.StatusCode != 200 {
+		t.Fatal("signing the phone in:", res, err)
+	}
+
+	// Its light.
+	send, err := lightSender(serverUA, "udp", mustAddr(local), port, func() string { return "1571" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	light := &messageLights{box: box, notify: send, routes: func() map[*registrar][]string { return lineAccounts(settings, accounts, line) }}
+	expectLight := func(want string) {
+		t.Helper()
+		light.check(ctx, time.Now())
+		select {
+		case got := <-lights:
+			if !strings.HasPrefix(got, "Messages-Waiting: "+want) || !strings.Contains(got, "Message-Account: sip:1571@") {
+				t.Fatalf("%q, want %s", got, want)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("the phone was not told about its light")
+		}
+	}
+	expectLight("yes\r\n")
+
+	for number, want := range map[string]int{"1572": 403, "999": 403} {
+		if _, _, code, err := dial(number, password); err == nil || code != want {
+			t.Errorf("%s: %d %v", number, code, err)
+		}
+	}
+	if _, _, code, err := dial("1571", "a wrong password, long enough"); err == nil {
+		t.Fatal("a wrong password got through:", code)
+	}
+
+	listen := func(press func(*diago.DialogMedia, *diago.DialogClientSession)) {
+		t.Helper()
+		d, med, code, err := dial("1571", password)
+		if err != nil {
+			t.Fatal("dialling 1571:", code, err)
+		}
+		defer d.Close()
+		reader, err := med.AudioReader()
+		if err != nil {
+			t.Fatal(err)
+		}
+		heard := make(chan int, 1)
+		go func() {
+			loud, buffer := 0, make([]byte, media.RTPBufSize)
+			for {
+				n, err := reader.Read(buffer)
+				if err != nil {
+					heard <- loud
+					return
+				}
+				if n != 0 && !bytes.Equal(buffer[:n], bytes.Repeat(buffer[:1], n)) {
+					loud++
+				}
+			}
+		}()
+		press(med, d)
+		select {
+		case <-d.Context().Done(): // Ringmeow said goodbye and hung up
+		case <-ctx.Done():
+			t.Fatal("the call did not end")
+		}
+		if loud := <-heard; loud < 50 {
+			t.Fatal("hardly anything was heard:", loud)
+		}
+	}
+	count := func() int {
+		messages, err := box.list(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(messages)
+	}
+	waitFor := func(what string, done func() bool) {
+		t.Helper()
+		for !done() {
+			select {
+			case <-ctx.Done():
+				t.Fatal("waited for", what)
+			case <-time.After(50 * time.Millisecond):
+			}
+		}
+	}
+	listen(func(med *diago.DialogMedia, d *diago.DialogClientSession) {
+		keys, err := med.AudioWriterDTMF()
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Another phone meanwhile: one listens at a time.
+		if _, _, code, err := dial("1571", password); err == nil || code != 486 {
+			t.Errorf("a second listener: %d %v", code, err)
+		}
+		fresh := func(want int) func() bool {
+			return func() bool { n, _, err := box.unheard(ctx); return err == nil && n == want }
+		}
+		waitFor("the first message to play", fresh(1))
+		for range 2 { // to delete, and to confirm it
+			if err := keys.WriteDTMF('3'); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(300 * time.Millisecond)
+		}
+		waitFor("the first message to go", func() bool { return count() == 1 })
+		waitFor("the second message to play", fresh(0))
+		// The other way phones send keys.
+		for range 2 {
+			info := sip.NewRequest(sip.INFO, d.RemoteContact().Address)
+			info.AppendHeader(sip.NewHeader("Content-Type", "application/dtmf-relay"))
+			info.SetBody([]byte("Signal=3\r\nDuration=160\r\n"))
+			if res, err := d.Do(ctx, info); err != nil || res.StatusCode != 200 {
+				t.Fatal("a key as SIP INFO:", res, err)
+			}
+		}
+		waitFor("the second message to go", func() bool { return count() == 0 })
+	})
+	expectLight("no\r\n")
+	if o.playing.Load() || !o.slotFree() {
+		t.Fatal("the line is still in use")
+	}
+	listen(func(*diago.DialogMedia, *diago.DialogClientSession) {}) // "You have no messages. Goodbye."
+}
+
+func (o *outgoingCalls) slotFree() bool { return o.slot == nil || !o.slot.busy() }

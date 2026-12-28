@@ -475,6 +475,26 @@ func TestVoicemailAddressSurvivesUnlinking(t *testing.T) {
 	if len(to) != 1 || to[0] != "home@example.com" {
 		t.Fatal("the waiting message went to", to)
 	}
+	// A PIN per account: kept when left blank, changed, and removed.
+	pin := func(account string) phonePIN { return box.settings.Load().PINs[account] }
+	save(url.Values{"voicemail-to-p2": {"shop@example.com"}, "voicemail-pin-p2": {"1234"}, "voicemail-phone": {"yes"}, "voicemail-dial": {"*97"}})
+	if !pin("442").matches("1234") || box.settings.Load().DialNumber() != "*97" {
+		t.Fatal("the PIN or the number was not saved")
+	}
+	linked = []voicemailAccount{{ID: "p1", Name: "Home", identity: "441"}}
+	save(url.Values{"voicemail-to-p1": {"home@example.com"}})
+	if !pin("442").matches("1234") || box.settings.Load().DialNumber() != "" {
+		t.Fatal("an account that is not on the form must keep its PIN, and unticked means off")
+	}
+	linked = []voicemailAccount{{ID: "p2", Name: "Shop", identity: "442"}}
+	save(url.Values{"voicemail-to-p2": {"shop@example.com"}, "voicemail-pin-p2": {"5678"}})
+	if pin("442").matches("1234") || !pin("442").matches("5678") {
+		t.Fatal("the PIN was not changed")
+	}
+	save(url.Values{"voicemail-to-p2": {"shop@example.com"}, "voicemail-no-pin-p2": {"yes"}})
+	if len(pin("442").Hash) != 0 {
+		t.Fatal("the PIN was not removed")
+	}
 	// Back to the usual times: nothing else on the page changes.
 	save(url.Values{"voicemail-after": {"40"}, "voicemail-keep": {"90"}, "voicemail-to-p2": {"shop@example.com"}})
 	before := passwords.snapshot().Voicemail

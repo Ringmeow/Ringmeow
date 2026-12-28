@@ -1,0 +1,617 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"log"
+	"net"
+	"net/netip"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/emiago/diago"
+	"github.com/emiago/diago/audio"
+	"github.com/emiago/diago/media"
+	"github.com/emiago/sipgo/sip"
+	"github.com/nyaruka/phonenumbers/v2"
+	"golang.org/x/crypto/argon2"
+)
+
+// A home phone can listen to the messages: it dials a number that Ringmeow
+// answers itself. A phone on an account's own line hears that account's
+// messages, one on the shared line those of every account that uses it. The
+// words are recordings, so names cannot be said: numbers are.
+
+const defaultVoicemailDial = "1571" // as BT customers know it
+
+var voicemailDial = regexp.MustCompile(`^\*?[0-9]{2,6}$`)
+
+// neverVoicemail are numbers a phone must be able to dial for help. Ringmeow
+// cannot call them, and it must not answer them with voicemail either.
+var neverVoicemail = []string{"000", "101", "110", "111", "112", "113", "115", "116", "117", "118", "119", "911", "988", "999"}
+
+// DialNumber is what a home phone dials, or "" when that is turned off.
+func (s voicemailSettings) DialNumber() string {
+	switch {
+	case !s.On || s.PhoneOff:
+		return ""
+	case s.Dial == "":
+		return defaultVoicemailDial
+	}
+	return s.Dial
+}
+
+func validVoicemailDial(number string) bool {
+	return voicemailDial.MatchString(number) && !slices.Contains(neverVoicemail, number)
+}
+
+// phonePIN keeps one account's messages to whoever knows it.
+type phonePIN struct {
+	Hash []byte
+	Salt []byte
+}
+
+var pinDigits = regexp.MustCompile(`^[0-9]{4,12}$`)
+
+func newPhonePIN(pin string) (phonePIN, error) {
+	if !pinDigits.MatchString(pin) {
+		return phonePIN{}, errors.New("Choose a PIN of 4 to 12 digits.")
+	}
+	salt := make([]byte, 16)
+	if _, err := rand.Read(salt); err != nil {
+		return phonePIN{}, errors.New("The PIN could not be saved. Try again.")
+	}
+	return phonePIN{Hash: argon2.IDKey([]byte(pin), salt, 2, adminArgon2Memory, 1, 32), Salt: salt}, nil
+}
+
+func (p phonePIN) matches(pin string) bool {
+	return len(p.Hash) != 0 && pinDigits.MatchString(pin) && subtle.ConstantTimeCompare(argon2.IDKey([]byte(pin), p.Salt, 2, adminArgon2Memory, 1, 32), p.Hash) == 1
+}
+
+// pinGuard makes guessing a PIN slow: after six wrong ones, a line waits.
+type pinGuard struct {
+	mu    sync.Mutex
+	wrong map[string]int
+	until map[string]time.Time
+}
+
+const (
+	pinTries = 6
+	pinWait  = 15 * time.Minute
+)
+
+func (g *pinGuard) locked(line string, now time.Time) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return now.Before(g.until[line])
+}
+
+func (g *pinGuard) tried(line string, right bool, now time.Time) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.wrong == nil {
+		g.wrong, g.until = make(map[string]int), make(map[string]time.Time)
+	}
+	if right {
+		delete(g.wrong, line)
+		return
+	}
+	if g.wrong[line]++; g.wrong[line] >= pinTries {
+		delete(g.wrong, line)
+		g.until[line] = now.Add(pinWait)
+	}
+}
+
+// The spoken words, 8 kHz mu-law, in the Isabella voice (bf_isabella) of the
+// Kokoro speech model, Apache 2.0.
+var phoneWords = sync.OnceValue(func() map[string][]byte {
+	raw, _ := dashboardFiles.ReadFile("admin_assets/voicemail-prompts.ulaw")
+	index, _ := dashboardFiles.ReadFile("admin_assets/voicemail-prompts.json")
+	var places map[string][2]int
+	if json.Unmarshal(index, &places) != nil {
+		return nil
+	}
+	words := make(map[string][]byte, len(places))
+	for name, at := range places {
+		if at[0] >= 0 && at[1] >= 0 && at[0]+at[1] <= len(raw) {
+			words[name] = raw[at[0] : at[0]+at[1]]
+		}
+	}
+	return words
+})
+
+// handset is the phone that dialled in. Both functions end early when a key
+// is pressed, and return its digit, "*" or "#"; 0 means none. ok is false
+// once the phone has hung up.
+type handset interface {
+	say(ulaw []byte) (key rune, ok bool)
+	wait(d time.Duration) (key rune, ok bool)
+}
+
+// mailbox is one call to the voicemail number.
+type mailbox struct {
+	box      *voicemailBox
+	accounts []string // those that ring on the phone's line
+	line     string   // the phone's login, for counting wrong PINs
+	now      func() time.Time
+	phone    handset
+}
+
+const keyWait = 5 * time.Second
+
+// words says recordings one after the other.
+func (m *mailbox) words(names ...string) (rune, bool) {
+	all := phoneWords()
+	for _, name := range names {
+		if name == "," {
+			if key, ok := m.phone.wait(250 * time.Millisecond); key != 0 || !ok {
+				return key, ok
+			}
+			continue
+		}
+		if key, ok := m.phone.say(all[name]); key != 0 || !ok {
+			return key, ok
+		}
+	}
+	return 0, true
+}
+
+// open asks for a PIN if an account on this line has one, and returns the
+// accounts to play. On a shared line the PIN chooses whose; # alone chooses
+// those without one.
+func (m *mailbox) open() (accounts []string, ok bool) {
+	pins := m.box.settings.Load().PINs
+	var free []string
+	for _, account := range m.accounts {
+		if len(pins[account].Hash) == 0 {
+			free = append(free, account)
+		}
+	}
+	if len(free) == len(m.accounts) {
+		return free, true
+	}
+	for range 3 {
+		if m.box.pins.locked(m.line, m.now()) {
+			m.words("locked")
+			return nil, false
+		}
+		pin, ok := m.askPIN()
+		if !ok {
+			return nil, false
+		}
+		if pin == "" && len(free) != 0 {
+			return free, true
+		}
+		for _, account := range m.accounts {
+			if pins[account].matches(pin) {
+				accounts = append(accounts, account)
+			}
+		}
+		if m.box.pins.tried(m.line, len(accounts) != 0, m.now()); len(accounts) != 0 {
+			return accounts, true
+		}
+		if _, ok := m.words("wrong", ","); !ok {
+			return nil, false
+		}
+	}
+	m.words("goodbye")
+	return nil, false
+}
+
+func (m *mailbox) askPIN() (string, bool) {
+	var pin strings.Builder
+	key, ok := m.words("pin")
+	if ok && key == 0 {
+		key, ok = m.phone.wait(2 * keyWait)
+	}
+	for {
+		if !ok {
+			return "", false
+		}
+		if key == '#' || key == 0 && pin.Len() != 0 || pin.Len() >= 12 {
+			return pin.String(), true
+		}
+		if key >= '0' && key <= '9' {
+			pin.WriteRune(key)
+		} else if key == 0 { // nothing typed at all
+			m.words("goodbye")
+			return "", false
+		}
+		key, ok = m.phone.wait(keyWait)
+	}
+}
+
+// run plays the messages, the new ones first and each kind newest first.
+func (m *mailbox) run(ctx context.Context) {
+	if _, ok := m.phone.wait(500 * time.Millisecond); !ok {
+		return
+	}
+	accounts, ok := m.open()
+	if !ok {
+		return
+	}
+	messages, err := m.box.list(ctx)
+	if err != nil {
+		m.words("sorry")
+		return
+	}
+	var fresh, saved []voicemailMessage
+	for _, message := range messages {
+		switch {
+		case !slices.Contains(accounts, message.Account):
+		case message.Heard:
+			saved = append(saved, message)
+		default:
+			fresh = append(fresh, message)
+		}
+	}
+	if len(fresh)+len(saved) == 0 {
+		m.words("none", ",", "goodbye")
+		return
+	}
+	if len(fresh) == 0 {
+		_, ok = m.words("nonew", ",")
+	} else if _, ok = m.words(counted(len(fresh), "new1", "new")...); ok {
+		ok = m.play(ctx, fresh, len(accounts) > 1)
+	}
+	if !ok {
+		return
+	}
+	if len(saved) != 0 {
+		key, ok := m.words(append(counted(len(saved), "saved1", "saved"), ",", "listen")...)
+		if ok && key == 0 {
+			key, ok = m.phone.wait(keyWait)
+		}
+		if !ok || key == '1' && !m.play(ctx, saved, len(accounts) > 1) {
+			return
+		}
+	}
+	m.words("nomore", ",", "goodbye")
+}
+
+func counted(n int, one, more string) []string {
+	if n == 1 {
+		more = one
+	}
+	return []string{"youhave", "n" + strconv.Itoa(min(n, 100)), more, ","}
+}
+
+// play plays messages in turn: 1 plays one again, 2 keeps it, 3 twice
+// deletes it, # goes on and * ends the call. It reports false when the call is over.
+func (m *mailbox) play(ctx context.Context, messages []voicemailMessage, sayLine bool) bool {
+	for _, message := range messages {
+		wav, _, err := m.box.audio(ctx, message.ID)
+		if err != nil || len(wav) < wavHeader {
+			continue // deleted in the Dashboard meanwhile
+		}
+		sound := toUlaw(wav[wavHeader:])
+		for again := true; again; {
+			again = false
+			key, ok := m.words(describe(message, m.now(), sayLine)...)
+			if ok && key == 0 {
+				if err := m.box.markHeard(ctx, message.ID); err != nil {
+					log.Print("Could not note that a voicemail message was played.")
+				}
+				key, ok = m.phone.say(sound)
+			}
+			if ok && key == 0 {
+				key, ok = m.words(",", "menu")
+			}
+			if ok && key == 0 {
+				key, ok = m.phone.wait(keyWait)
+			}
+			if ok && key == '3' { // a slip of the finger must not lose a message
+				if key, ok = m.words("sure"); ok && key == 0 {
+					key, ok = m.phone.wait(keyWait)
+				}
+				switch key {
+				case '3':
+				case '1', '*':
+				default:
+					key = '2'
+				}
+			}
+			if !ok {
+				return false
+			}
+			switch key {
+			case '1':
+				again = true
+			case '2':
+				_, ok = m.words("kept", ",")
+			case '3':
+				if err := m.box.remove(ctx, message.ID); err != nil {
+					m.words("sorry")
+					return false
+				}
+				_, ok = m.words("deleted", ",")
+			case '*':
+				m.words("goodbye")
+				return false
+			}
+			if !ok {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// describe says who left a message, when, and on which line.
+func describe(message voicemailMessage, now time.Time, sayLine bool) []string {
+	digits := func(s string) (names []string) {
+		for _, c := range s {
+			if c >= '0' && c <= '9' {
+				names = append(names, "n"+string(c))
+			} else if len(names) != 0 && names[len(names)-1] != "," {
+				names = append(names, ",")
+			}
+		}
+		return names
+	}
+	own, _, _ := strings.Cut(message.Account, "@")
+	names := []string{"withheld", ","}
+	if spoken := digits(spokenNumber(message.Number, own)); len(spoken) != 0 {
+		names = append(append([]string{"from"}, spoken...), ",")
+	}
+	at := message.At.In(now.Location())
+	day := func(t time.Time) time.Time { return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC) }
+	switch days := int(day(now).Sub(day(at)).Hours() / 24); {
+	case days <= 0:
+		names = append(names, "today")
+	case days == 1:
+		names = append(names, "yesterday")
+	case days < 7:
+		names = append(names, "week"+strconv.Itoa(int(at.Weekday())))
+	default:
+		names = append(names, "day"+strconv.Itoa(at.Day()), "month"+strconv.Itoa(int(at.Month())))
+	}
+	names = append(names, "at"+strconv.Itoa((at.Hour()+11)%12+1))
+	switch minute := at.Minute(); {
+	case minute == 0:
+		names = append(names, "oclock")
+	case minute < 10:
+		names = append(names, "oh"+strconv.Itoa(minute))
+	default:
+		names = append(names, "n"+strconv.Itoa(minute))
+	}
+	half := "am"
+	if at.Hour() >= 12 {
+		half = "pm"
+	}
+	names = append(names, half, ",")
+	if sayLine && len(own) >= 3 {
+		names = append(append(append(names, "line"), digits(own[len(own)-3:])...), ",")
+	}
+	return names
+}
+
+// spokenNumber is a caller's number as someone would dial it from the
+// account's own country, with spaces where people pause.
+func spokenNumber(number, account string) string {
+	parsed, err := phonenumbers.Parse(number, "ZZ")
+	if err != nil {
+		return "" // not a number, so withheld
+	}
+	if own, err := phonenumbers.Parse("+"+account, "ZZ"); err == nil && own.GetCountryCode() == parsed.GetCountryCode() {
+		return phonenumbers.Format(parsed, phonenumbers.NATIONAL)
+	}
+	return "00" + strings.TrimPrefix(phonenumbers.Format(parsed, phonenumbers.INTERNATIONAL), "+")
+}
+
+// inviteMailbox lets a signed-in phone through to its messages. It does not
+// take the call slot: a WhatsApp call can come in meanwhile, and rings as for
+// a phone that is in use.
+func (o *outgoingCalls) inviteMailbox(next func(), req *sip.Request, respond func(int, string), peer netip.Addr, state callState, route *registrar) {
+	var linked []string
+	for _, account := range o.accounts.list() {
+		identity := account.sipIdentity()
+		if identity == "" {
+			continue
+		}
+		if assigned, _ := state.accountRoute(identity, o.shared); assigned == route {
+			linked = append(linked, identity)
+		}
+	}
+	offer, valid := normalizeSIPAudioSDP(req.Body(), peer, o.shared.protocol == "tls")
+	if !valid {
+		respond(488, "Not Acceptable Here")
+		return
+	}
+	if !o.playing.CompareAndSwap(false, true) {
+		respond(486, "Busy Here")
+		return
+	}
+	defer o.playing.Store(false)
+	id := req.CallID().Value()
+	if _, loaded := o.dialogs.active.LoadOrStore(id, peer); loaded {
+		respond(482, "Call already exists")
+		return
+	}
+	defer o.dialogs.active.CompareAndDelete(id, peer)
+	keys := make(chan rune, 16)
+	o.listening.Store(id, keys)
+	defer o.listening.Delete(id)
+	o.authorized.Store(id, outgoingTarget{peer: peer, keys: keys, mailbox: &mailbox{box: o.voicemail, accounts: linked, line: route.login(), now: time.Now}})
+	defer o.authorized.Delete(id)
+	req.SetBody(offer)
+	next()
+}
+
+// login is the line's SIP username.
+func (r *registrar) login() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.user
+}
+
+// callMailbox answers a phone that dialled the voicemail number.
+func (o *outgoingCalls) callMailbox(d *diago.DialogServerSession, target outgoingTarget) {
+	ctx, cancel := context.WithTimeout(d.Context(), 30*time.Minute)
+	defer cancel()
+	med, err := d.Answer(diago.AnswerOptions{Codecs: []media.Codec{media.CodecAudioAlaw, media.CodecAudioUlaw, media.CodecTelephoneEvent8000}})
+	if err != nil {
+		if d.Context().Err() == nil && d.InviteResponse == nil {
+			_ = d.Respond(488, "Could not negotiate audio", nil)
+		}
+		return
+	}
+	defer func() {
+		bye, stop := context.WithTimeout(context.Background(), 3*time.Second)
+		defer stop()
+		_ = d.Hangup(bye)
+	}()
+	remote, valid := netip.AddrFromSlice(med.MediaSession().Raddr.IP)
+	if !valid || remote.Unmap() != target.peer {
+		return
+	}
+	phone, err := newSIPHandset(ctx, cancel, med, target.peer, target.keys)
+	if err != nil {
+		return
+	}
+	target.mailbox.phone = phone
+	target.mailbox.run(ctx)
+	_, _ = phone.wait(200 * time.Millisecond) // let the last word out before hanging up
+}
+
+// sipHandset is a phone on a SIP call. The writer keeps time: each piece of
+// 20 ms waits for its turn.
+type sipHandset struct {
+	ctx   context.Context
+	keys  chan rune
+	write func([]byte) (int, error)
+	alaw  bool
+}
+
+func newSIPHandset(ctx context.Context, hungUp func(), med *diago.DialogMedia, peer netip.Addr, keys chan rune) (*sipHandset, error) {
+	var props diago.MediaProps
+	reader, err := med.AudioReader(diago.WithAudioReaderMediaProps(&props))
+	if err != nil {
+		return nil, err
+	}
+	writer, err := med.AudioWriter()
+	if err != nil {
+		return nil, err
+	}
+	read := reader.Read
+	// A phone without this kind of keys may still send them another way (see
+	// infoKey), or have none: then the messages play one after the other.
+	if withKeys, err := med.AudioReaderDTMF(); err == nil {
+		withKeys.OnDTMF(func(key rune) error {
+			source, ok := med.MediaSession().ReadRTPFromAddr.(*net.UDPAddr)
+			if ok && source.AddrPort().Addr().Unmap() == peer {
+				pressKey(keys, key)
+			}
+			return nil
+		})
+		read = withKeys.Read
+	}
+	go func() {
+		defer hungUp()
+		buffer := make([]byte, media.RTPBufSize)
+		for ctx.Err() == nil {
+			if _, err := read(buffer); err != nil {
+				return
+			}
+		}
+	}()
+	return &sipHandset{ctx: ctx, keys: keys, write: writer.Write, alaw: props.Codec.PayloadType == media.CodecAudioAlaw.PayloadType}, nil
+}
+
+// pressKey never waits: keys nobody is listening for are dropped.
+func pressKey(keys chan rune, key rune) {
+	if !strings.ContainsRune("0123456789*#", key) {
+		return
+	}
+	select {
+	case keys <- key:
+	default:
+	}
+}
+
+const (
+	ulawSilence = 0xff
+	wavHeader   = 44 // of a saved message, see voicemailWAV
+)
+
+func (h *sipHandset) say(ulaw []byte) (rune, bool) {
+	for len(ulaw) != 0 {
+		var frame [sipSamples]byte
+		n := copy(frame[:], ulaw)
+		for i := n; i < len(frame); i++ {
+			frame[i] = ulawSilence
+		}
+		ulaw = ulaw[n:]
+		if key, ok := h.frame(frame[:]); key != 0 || !ok {
+			return key, ok
+		}
+	}
+	return 0, true
+}
+
+func (h *sipHandset) wait(d time.Duration) (rune, bool) {
+	var frame [sipSamples]byte
+	for ; d > 0; d -= 20 * time.Millisecond {
+		for i := range frame {
+			frame[i] = ulawSilence
+		}
+		if key, ok := h.frame(frame[:]); key != 0 || !ok {
+			return key, ok
+		}
+	}
+	return 0, true
+}
+
+func (h *sipHandset) frame(ulaw []byte) (rune, bool) {
+	select {
+	case <-h.ctx.Done():
+		return 0, false
+	case key := <-h.keys:
+		return key, true
+	default:
+	}
+	if h.alaw {
+		var pcm [sipSamples * 2]byte
+		var alaw [sipSamples]byte
+		if _, err := audio.DecodeUlawTo(pcm[:], ulaw); err != nil {
+			return 0, false
+		}
+		if _, err := audio.EncodeAlawTo(alaw[:], pcm[:]); err != nil {
+			return 0, false
+		}
+		ulaw = alaw[:]
+	}
+	_, err := h.write(ulaw)
+	return 0, err == nil
+}
+
+// toUlaw is 16-bit sound as a phone call carries it.
+func toUlaw(pcm []byte) []byte {
+	ulaw := make([]byte, len(pcm)/2)
+	n, _ := audio.EncodeUlawTo(ulaw, pcm[:len(ulaw)*2])
+	return ulaw[:n]
+}
+
+// infoKey takes a key that a phone sends as a SIP INFO request instead of in
+// the sound.
+func (o *outgoingCalls) infoKey(callID string, body []byte) bool {
+	keys, ok := o.listening.Load(callID)
+	if !ok || len(body) > 256 {
+		return false
+	}
+	for line := range strings.Lines(string(body)) {
+		if name, value, found := strings.Cut(line, "="); found && strings.EqualFold(strings.TrimSpace(name), "signal") {
+			if value = strings.TrimSpace(value); len(value) == 1 {
+				pressKey(keys.(chan rune), rune(value[0]))
+			}
+		}
+	}
+	return true
+}

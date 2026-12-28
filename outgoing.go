@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/emiago/diago"
@@ -26,6 +27,10 @@ type outgoingCalls struct {
 	slot      *callGate
 	callers   *allowedCallers    // names for the Recent calls list; may be nil
 	record    func(callLogEntry) // tests only: replaces saving to Recent calls
+
+	voicemail *voicemailBox // may be nil
+	listening sync.Map      // call ID to the keys of a phone listening to voicemail
+	playing   atomic.Bool   // one phone listens at a time
 
 	mu         sync.Mutex
 	challenges map[string]inviteChallenge
@@ -52,7 +57,9 @@ type outgoingTarget struct {
 	dial    func(context.Context, string) (outgoingAudioCall, error)
 	number  string
 	peer    netip.Addr
-	account string // linked account identity, for the Recent calls list
+	account string   // linked account identity, for the Recent calls list
+	mailbox *mailbox // the phone dialled the voicemail number, not a call
+	keys    chan rune
 }
 
 // outgoingLabel is how an outgoing call's number shows in Recent calls: the
@@ -99,7 +106,8 @@ func (o *outgoingCalls) invite(next func(), req *sip.Request, tx sip.ServerTrans
 	}
 	state := o.passwords.forCall()
 	settings := state.values
-	if !settings.OutgoingCalls || !strings.EqualFold(req.Transport(), o.shared.protocol) {
+	mailboxCall := o.voicemail.on() && req.Recipient.User != "" && req.Recipient.User == o.voicemail.settings.Load().DialNumber()
+	if !(settings.OutgoingCalls || mailboxCall) || !strings.EqualFold(req.Transport(), o.shared.protocol) {
 		respond(403, "Forbidden")
 		return
 	}
@@ -113,7 +121,7 @@ func (o *outgoingCalls) invite(next func(), req *sip.Request, tx sip.ServerTrans
 		return
 	}
 	number, valid := outgoingNumber(req.Recipient.User, settings.OutgoingRegion)
-	if !valid {
+	if !valid && !mailboxCall {
 		respond(484, "Use a full number")
 		return
 	}
@@ -141,6 +149,10 @@ func (o *outgoingCalls) invite(next func(), req *sip.Request, tx sip.ServerTrans
 	if route == nil || !route.authenticatedInvite(peer, algorithm, req.Recipient.String(), credentials) ||
 		!o.consumeChallenge(credentials.Nonce, peer, id.Value(), req.Recipient.String()) {
 		respond(403, "Forbidden")
+		return
+	}
+	if mailboxCall {
+		o.inviteMailbox(next, req, respond, peer, state, route)
 		return
 	}
 	var account *pairing
@@ -330,6 +342,10 @@ func (o *outgoingCalls) serve(d *diago.DialogServerSession) {
 		return
 	}
 	target := targetValue.(outgoingTarget)
+	if target.mailbox != nil {
+		o.callMailbox(d, target)
+		return
+	}
 	ctx, cancel := context.WithCancel(target.context)
 	defer cancel()
 	stopSIP := context.AfterFunc(d.Context(), cancel)

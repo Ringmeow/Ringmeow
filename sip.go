@@ -152,6 +152,10 @@ func (p *sipDialogPeers) middleware(next sipgo.RequestHandler) sipgo.RequestHand
 		}
 		if id := req.CallID(); id != nil {
 			if peer, ok := p.active.Load(id.Value()); ok && peer == source {
+				if req.Method == sip.INFO && p.outgoing != nil && p.outgoing.infoKey(id.Value(), req.Body()) {
+					_ = tx.Respond(sip.NewResponseFromRequest(req, 200, "OK", nil))
+					return
+				}
 				next(req, tx)
 			}
 		}

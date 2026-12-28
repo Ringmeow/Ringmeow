@@ -222,11 +222,18 @@
           <label>Keep messages for<select name="voicemail-keep">{{range .Keeps}}<option value="{{.}}" {{if eq . $.Voicemail.Settings.KeepDays}}selected{{end}}>{{.}} days{{if eq . $.Voicemail.UsualKeep}} (usual){{end}}</option>{{end}}</select></label>
         </div>
         <button name="usual" value="yes" class="logout">Reset to the usual times</button>
+        <h3 class="option-title voicemail-accounts-title">On your home phones</h3>
+        <label class="inline-choice option-choice"><input type="checkbox" name="voicemail-phone" value="yes" {{if not .Settings.PhoneOff}}checked{{end}}> Listen by dialling a number</label>
+        <p class="detail">A phone on an account's own line hears that account's messages. On the shared line it hears those of every account that uses it. Phones that sign in to Ringmeow themselves, such as a Yealink, also show their message light.</p>
+        <div class="fields" data-alert-reveal="voicemail-phone">
+          <label>Number to dial<input name="voicemail-dial" value="{{or .Settings.Dial "1571"}}" inputmode="tel" maxlength="7" pattern="\*?[0-9]{2,6}" autocomplete="off"><small>1571 is usual. Choose another, such as *97, if your phone system keeps it for itself.</small></label>
+        </div>
         {{if gt (len .Greetings) 1}}<h3 class="option-title voicemail-accounts-title">WhatsApp accounts</h3>
-        <p class="detail">Untick an account that should not take messages. With e-mail on, its messages can go to someone else; leave the address blank for the one under Alerts.</p>
+        <p class="detail">Untick an account that should not take messages. With e-mail on, its messages can go to someone else; leave the address blank for the one under Alerts. With a PIN, its messages can be heard on a home phone only by whoever knows it; on a shared line, the PIN also chooses whose messages you hear.</p>
         <ul class="voicemail-accounts">{{range .Greetings}}{{if ne .ID "all"}}
           <li><input type="hidden" name="voicemail-account" value="{{.ID}}"><label class="inline-choice option-choice"><input type="checkbox" name="voicemail-for-{{.ID}}" value="yes" {{if .On}}checked{{end}}> {{.Name}}</label>
-          <input type="email" name="voicemail-to-{{.ID}}" value="{{.MailTo}}" maxlength="254" placeholder="The address under Alerts" autocomplete="off" aria-label="E-mail address for messages to {{.Name}}" data-alert-reveal="voicemail-mail"></li>{{end}}{{end}}</ul>{{end}}
+          <input type="email" name="voicemail-to-{{.ID}}" value="{{.MailTo}}" maxlength="254" placeholder="The address under Alerts" autocomplete="off" aria-label="E-mail address for messages to {{.Name}}" data-alert-reveal="voicemail-mail">
+          <span class="voicemail-pin" data-alert-reveal="voicemail-phone"><input type="password" name="voicemail-pin-{{.ID}}" inputmode="numeric" pattern="[0-9]{4,12}" maxlength="12" autocomplete="off" placeholder="{{if .PIN}}PIN saved. Type a new one to change it.{{else}}PIN for home phones (none){{end}}" aria-label="PIN for messages to {{.Name}} on a home phone">{{if .PIN}}<label class="inline-choice"><input type="checkbox" name="voicemail-no-pin-{{.ID}}" value="yes"> Remove PIN</label>{{end}}</span></li>{{end}}{{end}}</ul>{{end}}
         <h3 class="option-title voicemail-accounts-title">Good to know</h3>
         <p class="detail">Voicemail also answers when no home phone is online and while Do Not Disturb is on. Blocked callers and group calls never reach it. While someone leaves a message, the line is busy for other calls. If your phone system has its own voicemail, make it wait longer than Ringmeow, or turn one of them off.</p>
         </details>
