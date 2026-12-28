@@ -410,4 +410,19 @@ func TestPhoneMailsFollowTheLoginsThatWereOnline(t *testing.T) {
 	if len(sent) != 6 {
 		t.Fatalf("a back-online e-mail for a replaced login: %q", sent)
 	}
+
+	// Replaced before the offline e-mail was due: that outage is over too,
+	// and the replacement is not reported until it has been online.
+	w.check(ctx, s, row("Waiting for registration", waiting("6004")), at(100))
+	w.check(ctx, s, row("Waiting for registration", waiting("6005")), at(102))
+	w.check(ctx, s, row("Waiting for registration", waiting("6005")), at(130))
+	if len(sent) != 6 {
+		t.Fatalf("an outage outlived its replaced login: %q", sent)
+	}
+	w.check(ctx, s, row("Registered", online("6005")), at(131))
+	w.check(ctx, s, row("Waiting for registration", waiting("6005")), at(132))
+	w.check(ctx, s, row("Waiting for registration", waiting("6005")), at(143))
+	if len(sent) != 7 || !strings.Contains(sent[6], "since 22:12") {
+		t.Fatalf("the replacement is not watched once online: %q", sent)
+	}
 }

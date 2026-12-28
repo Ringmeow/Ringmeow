@@ -141,10 +141,19 @@ func (st *phoneState) follow(device sipDeviceStatus) {
 			st.seenUsers[ext.User] = true
 		}
 	}
+	gone := false
 	for user := range st.seenUsers {
 		if !setUp[user] {
 			delete(st.seenUsers, user)
+			gone = true
 		}
+	}
+	if gone && len(st.seenUsers) == 0 && device.State != "Registered" {
+		// None of the logins seen online is set up any more: an outage
+		// on the way (before its e-mail, too) is over; a replacement is
+		// watched once it logs in.
+		*st = phoneState{}
+		return
 	}
 	if len(st.offlineUsers) == 0 {
 		return
