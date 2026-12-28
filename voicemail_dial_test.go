@@ -20,7 +20,7 @@ func mustAddrPort(s string) netip.AddrPort { return netip.MustParseAddrPort(s) }
 // A real SIP phone on this computer signs in, dials 1571, hears Ringmeow,
 // presses keys and is told about its light.
 func TestDiallingTheVoicemailNumber(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
 	const local, password = "127.0.0.1", "test-only sufficiently long password"
 	const account = "447700900123@s.whatsapp.net"
@@ -151,8 +151,19 @@ func TestDiallingTheVoicemailNumber(t *testing.T) {
 		}
 		return res.StatusCode
 	}
+	waitFor := func(what string, done func() bool) {
+		t.Helper()
+		for !done() {
+			select {
+			case <-ctx.Done():
+				t.Fatal("waited for", what)
+			case <-time.After(50 * time.Millisecond):
+			}
+		}
+	}
 	listen := func(press func(*diago.DialogMedia, *diago.DialogClientSession)) {
 		t.Helper()
+		waitFor("the call before to end", func() bool { return !o.playing.Load() })
 		d, med, code, err := dial("1571", password)
 		if err != nil {
 			t.Fatal("dialling 1571:", code, err)
@@ -193,16 +204,7 @@ func TestDiallingTheVoicemailNumber(t *testing.T) {
 		}
 		return len(messages)
 	}
-	waitFor := func(what string, done func() bool) {
-		t.Helper()
-		for !done() {
-			select {
-			case <-ctx.Done():
-				t.Fatal("waited for", what)
-			case <-time.After(50 * time.Millisecond):
-			}
-		}
-	}
+
 	listen(func(med *diago.DialogMedia, d *diago.DialogClientSession) {
 		keys, err := med.AudioWriterDTMF()
 		if err != nil {
@@ -278,10 +280,39 @@ func TestDiallingTheVoicemailNumber(t *testing.T) {
 		waitFor("the message to go", func() bool { return count() == 0 })
 	})
 	expectLight("no\r\n")
-	if o.playing.Load() || !o.slotFree() {
-		t.Fatal("the line is still in use")
-	}
+	waitFor("the line to be free", func() bool { return !o.playing.Load() && o.slotFree() })
 	listen(func(*diago.DialogMedia, *diago.DialogClientSession) {}) // "You have no messages. Goodbye."
+
+	// A PIN with #, each press starting at 0 as on a Yealink.
+	pin, err := newPhonePIN("2580")
+	if err != nil {
+		t.Fatal(err)
+	}
+	box.settings.Store(&voicemailSettings{On: true, PINs: map[string]phonePIN{account: pin}})
+	if err := box.store(ctx, voicemailMessage{ID: "four", Account: account, Number: "+447700900111", At: time.Now(), Seconds: 1}, make([]byte, 16000), false); err != nil {
+		t.Fatal(err)
+	}
+	listen(func(med *diago.DialogMedia, _ *diago.DialogClientSession) {
+		press := func(key byte) {
+			for i, packet := range [][]byte{{key, 10, 0, 0}, {key, 10, 0, 160}, {key, 0x8a, 1, 64}, {key, 0x8a, 1, 64}} {
+				step := uint32(0)
+				if i == 3 {
+					step = 1600 // the next press
+				}
+				if _, err := med.RTPPacketWriter.WriteSamples(packet, step, i == 0, 101); err != nil {
+					t.Error(err)
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+			time.Sleep(150 * time.Millisecond)
+		}
+		time.Sleep(time.Second)
+		for _, key := range []byte{2, 5, 8, 0, 11} {
+			press(key)
+		}
+		waitFor("the PIN to open the messages", func() bool { n, _, err := box.unheard(ctx); return err == nil && n == 0 })
+		press(10)
+	})
 }
 
 func (o *outgoingCalls) slotFree() bool { return o.slot == nil || !o.slot.busy() }

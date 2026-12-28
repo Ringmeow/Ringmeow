@@ -501,29 +501,64 @@ func newSIPHandset(ctx context.Context, hungUp func(), med *diago.DialogMedia, p
 	if err != nil {
 		return nil, err
 	}
-	read := reader.Read
 	// A phone without this kind of keys may still send them another way (see
 	// infoKey), or have none: then the messages play one after the other.
-	if withKeys, err := med.AudioReaderDTMF(); err == nil {
-		withKeys.OnDTMF(func(key rune) error {
-			source, ok := med.MediaSession().ReadRTPFromAddr.(*net.UDPAddr)
-			if ok && source.AddrPort().Addr().Unmap() == peer {
-				keys.press("sound", key)
-			}
-			return nil
-		})
-		read = withKeys.Read
+	var events keyEvents
+	for _, codec := range med.MediaSession().CommonCodecs() {
+		if strings.EqualFold(codec.Name, media.CodecTelephoneEvent8000.Name) {
+			events.kind, events.agreed = codec.PayloadTypeRecv(), true
+		}
+	}
+	if !events.agreed {
+		log.Printf("The phone at %s did not offer to send its keys in the sound (RFC 2833), so only keys sent as SIP INFO will work.", peer)
 	}
 	go func() {
 		defer hungUp()
 		buffer := make([]byte, media.RTPBufSize)
 		for ctx.Err() == nil {
-			if _, err := read(buffer); err != nil {
+			n, err := reader.Read(buffer)
+			if err != nil {
 				return
+			}
+			source, ok := med.MediaSession().ReadRTPFromAddr.(*net.UDPAddr)
+			if !ok || source.AddrPort().Addr().Unmap() != peer {
+				continue
+			}
+			packet := med.RTPPacketReader.PacketHeader
+			if key := events.key(packet.PayloadType, packet.Timestamp, packet.Marker, buffer[:n]); key != 0 {
+				keys.press("sound", key)
 			}
 		}
 	}()
 	return &sipHandset{ctx: ctx, keys: keys.pressed, write: writer.Write, alaw: props.Codec.PayloadType == media.CodecAudioAlaw.PayloadType}, nil
+}
+
+// keyEvents finds the keys among the packets of a call (RFC 4733). Each press
+// is a run of packets with the same timestamp, and counts at the first one
+// that arrives: the library's own reader misses a press that starts with a
+// length of 0, as some phones do, or whose last packet is lost.
+type keyEvents struct {
+	agreed bool
+	kind   uint8 // the payload type for keys in this call
+	seen   bool
+	ended  bool
+	last   uint32
+}
+
+func (e *keyEvents) key(kind uint8, timestamp uint32, first bool, payload []byte) rune {
+	const digits = "0123456789*#"
+	if !e.agreed || kind != e.kind || len(payload) < 4 || int(payload[0]) >= len(digits) {
+		return 0
+	}
+	end := payload[1]&0x80 != 0
+	// The clock of a phone that sends no sound meanwhile can stand still:
+	// then the mark on the first packet tells two presses apart.
+	if e.seen && timestamp == e.last && !(first && !end && e.ended) {
+		e.ended = e.ended || end
+		return 0
+	}
+	e.seen, e.ended, e.last = true, end, timestamp
+	return rune(digits[payload[0]])
 }
 
 // phoneKeys are the keys pressed on a phone during one call.
