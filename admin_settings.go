@@ -41,6 +41,7 @@ type passwordValues struct {
 	MailReset             bool              `json:",omitempty"` // a forgotten admin password can be reset by e-mail
 	OutgoingRegion        string            `json:",omitempty"`
 	AllowAllCalls         bool              `json:",omitempty"`
+	UnlistedVoicemail     bool              `json:",omitempty"` // voicemail takes callers who are not on the allow list
 	Alerts                alertSettings     `json:",omitempty"`
 	CallListsSent         callListsSent     `json:",omitempty"`
 	UpdateMailVersion     string            `json:",omitempty"` // version the update e-mail was handled for
@@ -443,11 +444,11 @@ func loadAdminPasswordsForSetup(ctx context.Context, db *sql.DB, legacyPath, use
 	return p, nil
 }
 
-func (p *adminPasswords) setAllowAll(ctx context.Context, enabled bool) error {
+func (p *adminPasswords) setCallPolicy(ctx context.Context, allowAll, unlistedVoicemail bool) error {
 	p.mu.Lock()
 	defer p.unlock()
 	next := p.values
-	next.AllowAllCalls = enabled
+	next.AllowAllCalls, next.UnlistedVoicemail = allowAll, unlistedVoicemail
 	if err := p.persist(ctx, next); err != nil {
 		return errors.New("Could not save the call policy.")
 	}

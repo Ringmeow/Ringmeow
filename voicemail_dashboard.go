@@ -8,6 +8,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -17,6 +18,7 @@ import (
 type voicemailRow struct {
 	ID, Time, Caller, Number, Line, Length string
 	New                                    bool
+	Seconds                                int
 }
 
 // voicemailView is the Voicemail page.
@@ -31,6 +33,9 @@ type voicemailView struct {
 	MailReady bool          // the Alerts e-mail settings are filled in
 	Failed    bool          // the messages could not be read
 	Max       int
+	Latest    string // the newest message, so the page can tell when another comes in
+	// What a new installation uses, marked in the lists.
+	UsualAfter, UsualKeep int
 }
 
 // greetingRow is a greeting on the Voicemail page: for all accounts (ID
@@ -38,7 +43,9 @@ type voicemailView struct {
 type greetingRow struct {
 	ID, Name string
 	Own      bool // has its own recording
+	Seconds  int  // how long it is, the beep included
 	MailTo   string
+	On       bool // voicemail answers for it
 }
 
 // voicemailAccount is a linked account that can have its own greeting. ID
@@ -56,24 +63,28 @@ func shortHash(identity string) string {
 const maxGreetingUpload = 60*32000 + 64<<10
 
 func (v *voicemailBox) view(ctx context.Context, settings passwordValues, accounts []voicemailAccount, zone *time.Location) voicemailView {
-	view := voicemailView{Settings: settings.Voicemail, Afters: voicemailAfters, Keeps: voicemailKeeps, MailReady: settings.Alerts.mailReady(), Max: maxVoicemails}
+	view := voicemailView{Settings: settings.Voicemail, Afters: voicemailAfters, Keeps: voicemailKeeps, MailReady: settings.Alerts.mailReady(), Max: maxVoicemails,
+		UsualAfter: voicemailSettings{}.AfterSeconds(), UsualKeep: voicemailSettings{}.KeepDays()}
 	if v == nil || v.db == nil {
 		return view
 	}
 	view.Available = true
 	own := *v.greetings.Load()
-	all := greetingRow{ID: "all", Name: "All accounts", Own: own[""] != nil}
+	all := greetingRow{ID: "all", Name: "All accounts", Own: own[""] != nil, Seconds: greetingSeconds(v.greeting(""))}
 	var rows []greetingRow
 	for _, account := range accounts {
-		rows = append(rows, greetingRow{ID: account.ID, Name: account.Name, Own: own[account.identity] != nil, MailTo: settings.Voicemail.MailTo[account.identity]})
+		rows = append(rows, greetingRow{ID: account.ID, Name: account.Name, Own: own[account.identity] != nil, Seconds: greetingSeconds(v.greeting(account.identity)), MailTo: settings.Voicemail.MailTo[account.identity], On: !settings.Voicemail.Off[account.identity]})
 	}
 	view.Greetings = append([]greetingRow{all}, rows...)
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	messages, err := v.list(ctx)
 	view.Failed = err != nil
+	if len(messages) != 0 {
+		view.Latest = messages[0].ID
+	}
 	for _, m := range messages {
-		row := voicemailRow{ID: m.ID, Time: m.At.In(zone).Format("Mon 2 Jan 15:04"), Caller: m.Caller, Line: v.line(m.Account), Length: talkTime(m.Seconds), New: !m.Heard}
+		row := voicemailRow{ID: m.ID, Time: m.At.In(zone).Format("Mon 2 Jan 15:04"), Caller: m.Caller, Line: v.line(m.Account), Length: talkTime(m.Seconds), Seconds: m.Seconds, New: !m.Heard}
 		if m.Number != m.Caller {
 			row.Number = m.Number
 		}
@@ -113,13 +124,16 @@ func voicemailRoutes(mux *http.ServeMux, box *voicemailBox, passwords *adminPass
 	mux.HandleFunc("POST /voicemail", ready(func(w http.ResponseWriter, r *http.Request) {
 		after, _ := strconv.Atoi(r.PostForm.Get("voicemail-after"))
 		keep, _ := strconv.Atoi(r.PostForm.Get("voicemail-keep"))
-		to, asked := make(map[string]string), make(map[string]bool)
+		to, asked, off := make(map[string]string), make(map[string]bool), make(map[string]bool)
 		for _, account := range accounts() {
-			if field := "voicemail-to-" + account.ID; r.PostForm.Has(field) {
-				to[account.identity], asked[account.identity] = r.PostForm.Get(field), true
+			if slices.Contains(r.PostForm["voicemail-account"], account.ID) {
+				to[account.identity], asked[account.identity] = r.PostForm.Get("voicemail-to-"+account.ID), true
+				if r.PostForm.Get("voicemail-for-"+account.ID) != "yes" {
+					off[account.identity] = true
+				}
 			}
 		}
-		wanted, err := voicemailSettings{On: r.PostForm.Get("voicemail") == "yes" || r.PostForm.Get("voicemail-only") == "yes", Only: r.PostForm.Get("voicemail-only") == "yes", Mail: r.PostForm.Get("voicemail-mail") == "yes", MailTo: to, After: after, Keep: keep}.validate()
+		wanted, err := voicemailSettings{On: r.PostForm.Get("voicemail") == "yes", Off: off, Mail: r.PostForm.Get("voicemail-mail") == "yes", MailTo: to, After: after, Keep: keep}.validate()
 		if err != nil {
 			render(w, r, http.StatusBadRequest, err.Error(), false)
 			return
@@ -133,11 +147,16 @@ func voicemailRoutes(mux *http.ServeMux, box *voicemailBox, passwords *adminPass
 		saving.Lock()
 		defer saving.Unlock()
 		if err := passwords.update(r.Context(), func(p *passwordValues) {
-			// An address not on the form stays as it was: an unlinked account
+			// What is not on the form stays as it was: an unlinked account
 			// can have messages waiting, which must not go to another mailbox.
 			for account, address := range p.Voicemail.MailTo {
 				if !asked[account] {
 					wanted.MailTo[account] = address
+				}
+			}
+			for account := range p.Voicemail.Off {
+				if !asked[account] {
+					wanted.Off[account] = true
 				}
 			}
 			p.Voicemail = wanted
@@ -149,18 +168,21 @@ func voicemailRoutes(mux *http.ServeMux, box *voicemailBox, passwords *adminPass
 		message := "Voicemail is on. It answers a WhatsApp call nobody took after " + strconv.Itoa(wanted.AfterSeconds()) + " seconds."
 		if !wanted.On {
 			message = "Voicemail is off."
-		} else if wanted.Only {
-			message = "Voicemail only: your home phones do not ring, and Ringmeow answers a WhatsApp call nobody took after " + strconv.Itoa(wanted.AfterSeconds()) + " seconds."
+		} else if linked := accounts(); len(linked) != 0 && !slices.ContainsFunc(linked, func(a voicemailAccount) bool { return !wanted.Off[a.identity] }) {
+			message = "Voicemail is on, but no WhatsApp account is ticked, so it takes no messages."
 		}
 		render(w, r, http.StatusOK, message, false)
 	}))
 	// The setup guide's "I only want voicemail": the other settings stay.
-	mux.HandleFunc("POST /voicemail/only", ready(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /voicemail/on", ready(func(w http.ResponseWriter, r *http.Request) {
 		saving.Lock()
 		defer saving.Unlock()
 		var wanted voicemailSettings
 		if err := passwords.update(r.Context(), func(p *passwordValues) {
-			p.Voicemail.On, p.Voicemail.Only = true, true
+			p.Voicemail.On = true
+			// Without a home phone, a new installation's empty allow list
+			// would leave nobody who can leave a message.
+			p.UnlistedVoicemail = true
 			wanted = p.Voicemail
 		}); err != nil {
 			http.Error(w, "Could not save the voicemail settings.", http.StatusInternalServerError)
@@ -252,6 +274,8 @@ func serveSound(w http.ResponseWriter, r *http.Request, at time.Time, wav []byte
 	w.Header().Set("Content-Type", "audio/wav")
 	http.ServeContent(w, r, "", at, bytes.NewReader(wav))
 }
+
+func greetingSeconds(samples []float32) int { return (len(samples) + voicemailRate/2) / voicemailRate }
 
 // startVoicemail opens the messages and loads the settings and greeting. If
 // the messages cannot be opened, calls work as without voicemail.

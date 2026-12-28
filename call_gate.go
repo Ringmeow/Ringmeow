@@ -112,7 +112,8 @@ func (g *callGate) ring(parent context.Context, group string, route *registrar) 
 		}
 		return true
 	}
-	done := func() {
+	// Once only: a second release could free another call's slot.
+	done := sync.OnceFunc(func() {
 		g.mu.Lock()
 		defer g.mu.Unlock()
 		cancel()
@@ -120,6 +121,6 @@ func (g *callGate) ring(parent context.Context, group string, route *registrar) 
 		if len(g.ringing) == 0 {
 			g.release()
 		}
-	}
+	})
 	return ctx, answer, done, true
 }

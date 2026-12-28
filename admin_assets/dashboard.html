@@ -21,7 +21,7 @@
     <a href="#overview" aria-current="location"><span class="house-icon" aria-hidden="true"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M11 2h2v3.6l-2-1.8z"/><path d="M8 1.2.6 8h2.1v6.8h3.8v-4.3h3v4.3h3.8V8h2.1z"/></svg></span> Dashboard</a>
     <div class="nav-label"{{if not (.Menu.ShowsAny "call-history" "voicemail" "callers" "pairing" "outgoing" "dnd-all")}} data-extra{{end}}>Calls &amp; accounts</div>
     <a href="#call-history"{{if not (.Menu.Shows "call-history")}} data-extra{{end}}><span aria-hidden="true">☰</span> Call history</a>
-    <a href="#voicemail"{{if not (.Menu.Shows "voicemail")}} data-extra{{end}}><span class="drawn-icon" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="4" cy="8" r="2.9"/><circle cx="12" cy="8" r="2.9"/><path d="M4 10.9h8"/></svg></span> Voicemail{{if .Voicemail.New}} <b class="nav-count" aria-label="{{.Voicemail.New}} new">{{.Voicemail.New}}</b>{{end}}</a>
+    <a href="#voicemail"{{if not (.Menu.Shows "voicemail")}} data-extra{{end}}><span class="drawn-icon" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="4" cy="8" r="2.9"/><circle cx="12" cy="8" r="2.9"/><path d="M4 10.9h8"/></svg></span> Voicemail <b class="nav-count" aria-label="{{.Voicemail.New}} new"{{if not .Voicemail.New}} hidden{{end}}>{{.Voicemail.New}}</b></a>
     <a href="#callers"{{if not (.Menu.Shows "callers")}} data-extra{{end}}><span aria-hidden="true">☎</span> Call forwarding</a>
     <a href="#pairing"{{if not (.Menu.Shows "pairing")}} data-extra{{end}}><span aria-hidden="true">◉</span> WhatsApp accounts</a>
     <a href="#outgoing"{{if not (.Menu.Shows "outgoing")}} data-extra{{end}}><span aria-hidden="true">↗</span> Outgoing calls</a>
@@ -107,7 +107,7 @@
       </section>
       {{end}}
       {{$health := healthItems .}}
-      <section class="panel overview-panel health" id="health" aria-live="polite" data-sip="{{if .SIPAddress}}yes{{end}}"{{if .VoicemailOnly}} data-voicemail-only{{end}} data-state="{{if $health}}attention{{else}}ok{{end}}">
+      <section class="panel overview-panel health" id="health" aria-live="polite" data-sip="{{if .SIPAddress}}yes{{end}}" data-state="{{if $health}}attention{{else}}ok{{end}}">
         <div class="health-head">
           <span class="health-icon" aria-hidden="true">{{if $health}}!{{else}}✓{{end}}</span>
           <div><h2 id="health-title">{{if not $health}}Everything is working{{else if eq (len $health) 1}}1 thing needs attention{{else}}{{len $health}} things need attention{{end}}</h2>
@@ -142,7 +142,7 @@
       {{end}}
       <div class="status-grid" aria-live="polite">
         <section class="status-card"><h2>WhatsApp <span aria-hidden="true">◉</span></h2><p id="wa-status" class="state" data-state="{{.Status.WhatsApp}}">{{.Status.WhatsApp}}</p><span id="overview-linked-count">{{linkedAccountCount .Accounts}}{{if eq (linkedAccountCount .Accounts) 1}} linked account{{else}} linked accounts{{end}}</span><a class="status-link" href="#pairing">Manage accounts <span aria-hidden="true">›</span></a></section>
-        {{if .VoicemailOnly}}<section class="status-card"><h2>Voicemail <span aria-hidden="true">☎</span></h2><p class="state" data-state="Connected">Voicemail only</p><span>{{if .Voicemail.New}}{{.Voicemail.New}} new{{else}}No new messages{{end}}</span><div>Home phones do not ring</div><a class="status-link" href="#voicemail">Listen to messages <span aria-hidden="true">›</span></a></section>{{end}}
+        {{if .VoicemailOnly}}<section class="status-card"><h2>Voicemail <span aria-hidden="true">☎</span></h2><p class="state" data-state="Connected">On</p><span><span id="voicemail-card-count">{{if .Voicemail.New}}{{.Voicemail.New}} new{{else}}No new messages{{end}}</span></span><div>Takes WhatsApp calls nobody answers</div><a class="status-link" href="#voicemail">Listen to messages <span aria-hidden="true">›</span></a></section>{{end}}
         <section class="status-card"{{if .VoicemailOnly}} hidden{{end}}><h2>Phones <span aria-hidden="true">☎</span></h2><p id="sip-status" class="state" data-state="{{.Status.SIP}}" data-short title="{{.Status.SIP}}">{{badgeText .Status.SIP}}</p><span id="registered-sip-users" data-device-count="{{len .SIPDeviceStatuses}}"{{if not (sipDeviceSummary .SIPDeviceStatuses .Status.RegisteredSIPUsers)}} hidden{{end}}>{{sipDeviceSummary .SIPDeviceStatuses .Status.RegisteredSIPUsers}}</span>{{if .SIPAddress}}<div class="sip-card-server">SIP server {{if .SIPNetworkAddress}}{{.SIPNetworkAddress}}{{else}}{{.SIPAddress}}{{end}}</div>{{end}}{{if .SIPMode}}<div>{{.SIPMode}}{{if .SIPNetworkAddress}} · Network setup required{{end}}</div>{{end}}{{if .SIPAddress}}<a class="status-link" href="#sip-setup">Manage phones <span aria-hidden="true">›</span></a>{{end}}</section>
         <section class="status-card"><h2>Call forwarding <span aria-hidden="true">↗</span></h2><p class="count">{{if or .AllowListWarning .BlockWarning}}Needs attention{{else if .AllowAll}}Allow all{{else}}Allow list only{{end}}</p><span>{{if or .AllowListWarning .BlockWarning}}Caller list needs attention{{else if .AllowAll}}{{len .Blocked}} blocked{{else}}{{len .Callers}} allowed{{end}}</span><a class="status-link" href="#callers">Manage call forwarding <span aria-hidden="true">›</span></a></section>
       </div>
@@ -180,12 +180,13 @@
     <section class="panel settings-view" id="voicemail" data-dashboard-view="voicemail" data-title="Voicemail" data-description="Takes a message when nobody answers a WhatsApp call.">
       {{with .Voicemail}}{{if not .Available}}<p class="notice" role="status">Voicemail is not available: its messages could not be opened. See the <a href="#log">Log</a>.</p>{{else}}
       <div class="option-card">
-        <h3 class="option-title">Messages{{if .New}} <span class="detail">· {{.New}} new</span>{{end}}</h3>
+        <h3 class="option-title">Messages <span class="detail" id="voicemail-new-count"{{if not .New}} hidden{{end}}>· {{.New}} new</span></h3>
+        <p class="notice" id="voicemail-arrived" role="status" data-latest="{{.Latest}}" hidden>A new message has arrived. <a href="/#voicemail">Show it</a></p>
         {{if .Failed}}<p class="notice error" role="alert">The messages could not be read. Reload the page to try again.</p>{{end}}
         {{if .Messages}}<ul class="voicemail-list">{{range .Messages}}
           <li class="voicemail-message{{if .New}} new{{end}}">
             <div class="voicemail-who"><strong>{{.Caller}}</strong>{{if .New}} <span class="voicemail-new">New</span>{{end}}<small>{{.Time}} · {{.Length}}{{if .Number}} · {{.Number}}{{end}}{{if .Line}} · Line: {{.Line}}{{end}}</small></div>
-            <audio controls preload="none" src="/voicemail/audio?id={{.ID}}" data-voicemail="{{.ID}}" aria-label="Voicemail from {{.Caller}}, {{.Time}}"></audio>
+            <audio controls preload="none" src="/voicemail/audio?id={{.ID}}" data-voicemail="{{.ID}}" data-seconds="{{.Seconds}}" aria-label="Voicemail from {{.Caller}}, {{.Time}}"></audio>
             <div class="voicemail-actions"><a class="button logout" href="/voicemail/audio?id={{.ID}}" download="Voicemail {{.Time}}.wav">Download</a>
             <form action="/voicemail/message" method="post"><input type="hidden" name="token" value="{{$.FormToken}}"><input type="hidden" name="id" value="{{.ID}}"><button name="action" value="delete" class="danger"><span aria-hidden="true">✕</span> Delete</button></form></div>
           </li>{{end}}</ul>
@@ -198,37 +199,38 @@
         <h3 class="option-title">Voicemail settings</h3>
         <label class="inline-choice option-choice"><input type="checkbox" name="voicemail" value="yes" {{if .Settings.On}}checked{{end}}> Take a message when nobody answers</label>
         <p class="detail">Your phones and your mobile ring first. Voicemail also takes a message when no home phone is online, and while Do Not Disturb keeps your home phones quiet. Blocked callers and group calls never reach it. While someone leaves a message, the line is busy for other calls.</p>
-        <label class="inline-choice option-choice"><input type="checkbox" name="voicemail-only" value="yes" {{if .Settings.Only}}checked{{end}}> Voicemail only: I don't use a home phone</label>
-        <p class="detail">Your mobile still rings first. Home phones do not ring, even if some are set up, and the Dashboard stops asking for one. This also turns voicemail on.</p>
+        <p class="detail">{{if $.AllowAll}}Everyone who is not blocked can leave a message.{{else if $.UnlistedVoicemail}}Callers who are not on your allow list can leave a message too.{{else}}Only callers on your allow list can leave a message.{{end}} <a href="#callers">Change this under Call forwarding</a>.</p>
         <div class="fields">
-          <label>Answer after<select name="voicemail-after">{{range .Afters}}<option value="{{.}}" {{if eq . $.Voicemail.Settings.AfterSeconds}}selected{{end}}>{{.}} seconds</option>{{end}}</select></label>
-          <label>Keep messages for<select name="voicemail-keep">{{range .Keeps}}<option value="{{.}}" {{if eq . $.Voicemail.Settings.KeepDays}}selected{{end}}>{{.}} days</option>{{end}}</select></label>
+          <label>Answer after<select name="voicemail-after">{{range .Afters}}<option value="{{.}}" {{if eq . $.Voicemail.Settings.AfterSeconds}}selected{{end}}>{{.}} seconds{{if eq . $.Voicemail.UsualAfter}} (usual){{end}}</option>{{end}}</select></label>
+          <label>Keep messages for<select name="voicemail-keep">{{range .Keeps}}<option value="{{.}}" {{if eq . $.Voicemail.Settings.KeepDays}}selected{{end}}>{{.}} days{{if eq . $.Voicemail.UsualKeep}} (usual){{end}}</option>{{end}}</select></label>
         </div>
         <label class="inline-choice option-choice"><input type="checkbox" name="voicemail-mail" value="yes" {{if .Settings.Mail}}checked{{end}}> E-mail me each message as a sound file</label>
         <p class="detail">{{if .MailReady}}Sent with the e-mail settings under <a href="#alerts">Alerts</a>. If your phone system has its own voicemail, make it wait longer than Ringmeow, or turn one of them off.{{else}}Fill in the e-mail settings under <a href="#alerts">Alerts</a> first. If your phone system has its own voicemail, make it wait longer than Ringmeow, or turn one of them off.{{end}}</p>
-        {{if .Greetings}}<div class="option-sub" data-alert-reveal="voicemail-mail">
-          <p class="detail">Send an account's messages to someone else, or leave it blank for the address under Alerts.</p>
-          <div class="fields">{{range .Greetings}}{{if ne .ID "all"}}
-          <label>{{.Name}}<input type="email" name="voicemail-to-{{.ID}}" value="{{.MailTo}}" maxlength="254" placeholder="The address under Alerts" autocomplete="off"></label>{{end}}{{end}}</div>
-        </div>{{end}}
+        {{if gt (len .Greetings) 1}}<h3 class="option-title">WhatsApp accounts</h3>
+        <p class="detail">Untick an account that should not take messages. Its calls ring as they do now. With e-mail on, an account's messages can go to someone else: leave it blank for the address under Alerts.</p>
+        <ul class="voicemail-accounts">{{range .Greetings}}{{if ne .ID "all"}}
+          <li><input type="hidden" name="voicemail-account" value="{{.ID}}"><label class="inline-choice option-choice"><input type="checkbox" name="voicemail-for-{{.ID}}" value="yes" {{if .On}}checked{{end}}> {{.Name}}</label>
+          <input type="email" name="voicemail-to-{{.ID}}" value="{{.MailTo}}" maxlength="254" placeholder="The address under Alerts" autocomplete="off" aria-label="E-mail address for messages to {{.Name}}" data-alert-reveal="voicemail-mail"></li>{{end}}{{end}}</ul>{{end}}
         <button>{{template "save-icon"}} Save voicemail settings</button>
       </form>
-      <form action="/voicemail/greeting" method="post" enctype="multipart/form-data" class="option-card" id="greeting-form">
-        <input type="hidden" name="token" value="{{$.FormToken}}">
+      <div class="option-card">
         <h3 class="option-title">Greeting</h3>
         <p class="detail">What callers hear before the beep. An account can have its own greeting; every other account uses the one for all accounts. Your own greetings are included in backups.</p>
         <ul class="greeting-list">{{range .Greetings}}
           <li><div class="voicemail-who"><strong>{{.Name}}</strong><small>{{if .Own}}Your own greeting{{else if eq .ID "all"}}The ready-made greeting{{else}}Uses the greeting for all accounts{{end}}</small></div>
-          <audio controls preload="none" src="/voicemail/greeting?account={{.ID}}" aria-label="The greeting for {{.Name}}"></audio></li>{{end}}</ul>
+          <audio controls preload="none" src="/voicemail/greeting?account={{.ID}}" data-seconds="{{.Seconds}}" aria-label="The greeting for {{.Name}}"></audio>
+          {{if .Own}}<form action="/voicemail/greeting" method="post" enctype="multipart/form-data"><input type="hidden" name="token" value="{{$.FormToken}}"><input type="hidden" name="account" value="{{.ID}}"><button name="action" value="reset" class="logout">{{if eq .ID "all"}}Use the ready-made greeting{{else}}Use the greeting for all accounts{{end}}</button></form>{{end}}</li>{{end}}</ul>
+      <form action="/voicemail/greeting" method="post" enctype="multipart/form-data" id="greeting-form">
+        <input type="hidden" name="token" value="{{$.FormToken}}">
         <div class="fields">
-          <label>Change the greeting for<select name="account">{{range .Greetings}}<option value="{{.ID}}"{{if .Own}} data-own{{end}}>{{.Name}}</option>{{end}}</select></label>
+          <label>Change the greeting for<select name="account">{{range .Greetings}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></label>
           <label>Use my own recording <small>up to 60 seconds</small><input type="file" name="greeting" accept="audio/*,.m4a,.mp3,.wav,.ogg"></label>
         </div>
         <p class="detail" id="greeting-status" role="status"></p>
         <div class="form-actions"><button name="action" value="save">{{template "save-icon"}} Save greeting</button>
-        <button type="button" class="logout" id="greeting-record" hidden><span aria-hidden="true">●</span> Record a greeting</button>
-        <button name="action" value="reset" class="logout" formnovalidate>Remove my recording</button></div>
+        <button type="button" class="logout" id="greeting-record" hidden><span aria-hidden="true">●</span> Record a greeting</button></div>
       </form>
+      </div>
       {{end}}{{end}}
     </section>
     <section class="panel settings-view" id="log" data-dashboard-view="log" data-title="Log" data-description="Ringmeow's latest messages, newest first.">
@@ -284,7 +286,7 @@
         <h3 class="option-title">Pages in the simple view</h3>
         <div class="menu-pages">{{range .MenuPages}}<label class="inline-choice"><input type="checkbox" name="page" value="{{.ID}}" {{if $.Menu.Shows .ID}}checked{{end}}> {{.Name}}</label>{{end}}</div>
         </div>
-        <div class="form-actions"><button>{{template "save-icon"}} Save menu</button></div>
+        <div class="form-actions"><button>{{template "save-icon"}} Save menu</button> <button name="usual" value="yes" class="logout">Reset to the usual pages</button></div>
       </form>
     </section>
     <section class="panel settings-view" id="about" data-dashboard-view="about" data-title="About Ringmeow" data-description="">
@@ -311,6 +313,8 @@
         <input type="hidden" name="token" value="{{.FormToken}}">
         <fieldset><legend>Which voice calls should ring?</legend>
           <label class="inline-choice"><input type="radio" name="mode" value="allow-list" {{if not .AllowAll}}checked{{end}}> Allow listed callers only</label>
+          <div class="inline-more"><label class="inline-choice"><input type="checkbox" name="unlisted-voicemail" value="yes" {{if .UnlistedVoicemail}}checked{{end}}> Send everyone else to voicemail</label>
+          <p class="detail">Your phones stay quiet, and the caller can leave a message. This also covers accounts with their own allow list. Blocked callers can never leave one.{{if and .Voicemail.Available (not .Voicemail.Settings.On)}} <strong>Voicemail is off:</strong> turn it on under <a href="#voicemail">Voicemail</a>.{{end}}</p></div>
           <label class="inline-choice"><input type="radio" name="mode" value="all" {{if .AllowAll}}checked{{end}}> Allow all calls except blocked callers</label>
         </fieldset>
         <button>{{template "save-icon"}} Save call policy</button>
@@ -1046,6 +1050,17 @@
         <label class="inline-choice"><input name="replace" type="checkbox" value="yes" required> Replace current Ringmeow data</label>
         <button class="danger"><span aria-hidden="true">↺</span> Restore and restart</button>
       </form>
+      {{if .CanReset}}<form class="option-card" action="/factory-reset" method="post">
+        <h3 class="option-title">Factory reset</h3>
+        <p class="detail">This deletes everything in Ringmeow and starts again at the welcome screen: WhatsApp accounts, phones, passwords, caller lists, call history, voicemail messages and all settings. It cannot be undone, so <strong>download a backup first</strong>. Voicemail messages are not in backups. The computer itself, the Dashboard's certificate and the update schedule stay as they are.</p>
+        <p class="detail">Ringmeow goes back to its first web address, and until you choose a new admin password there, anyone on your home network could choose it.</p>
+        <input type="hidden" name="token" value="{{.FormToken}}">
+        <div class="fields">
+          <label>Current admin password<input name="password" type="password" autocomplete="current-password" required></label>
+          <label>Type RESET to confirm<input name="confirmation" autocomplete="off" autocapitalize="characters" spellcheck="false" required pattern="RESET"></label>
+        </div>
+        <button class="danger"><span aria-hidden="true">↺</span> Delete everything and start again</button>
+      </form>{{end}}
     </details>
     {{end}}
     {{end}}

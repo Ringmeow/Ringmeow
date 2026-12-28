@@ -265,7 +265,7 @@ func watchPhones(ctx context.Context, passwords *adminPasswords, shared *registr
 		case now := <-ticker.C:
 			settings := passwords.snapshot()
 			phones := passwords.sipDeviceStatuses(shared)
-			if settings.Voicemail.noPhones() {
+			if settings.Voicemail.On && !passwords.phoneSetUp(shared) {
 				phones = nil
 			}
 			watch.check(ctx, settings.Alerts, phones, now)
@@ -421,8 +421,8 @@ func ringmeowHealth(accounts *whatsappAccounts, passwords *adminPasswords, regis
 		phones = append(phones, device)
 	}
 	free, total := storageSpace()
-	if passwords.snapshot().Voicemail.noPhones() {
-		return strings.Replace(healthReport(appVersion, nil, linked, free, total), "none set up", "not used, voicemail only", 1)
+	if len(phones) == 0 && passwords.snapshot().Voicemail.On {
+		return strings.Replace(healthReport(appVersion, nil, linked, free, total), "none set up", "none, voicemail takes the calls", 1)
 	}
 	return healthReport(appVersion, phones, linked, free, total)
 }

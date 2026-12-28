@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"net/netip"
+	"slices"
 	"sort"
 )
 
@@ -16,6 +17,19 @@ type sipDeviceStatus struct {
 	Primary    bool
 	Extensions []sipExtensionStatus
 	State      string
+}
+
+// phoneSetUp reports whether any home phone was set up, online or not. A new
+// installation lists this server's own address until one is added.
+func (p *adminPasswords) phoneSetUp(shared *registrar) bool {
+	if shared == nil {
+		return false
+	}
+	names := p.forCall().values.SIPDeviceNames
+	primary, extra := shared.devices()
+	return slices.ContainsFunc(append([]netip.Addr{primary}, extra...), func(address netip.Addr) bool {
+		return address.IsValid() && (!address.IsLoopback() || names[address.String()] != "")
+	})
 }
 
 func (p *adminPasswords) sipDeviceStatuses(shared *registrar) []sipDeviceStatus {

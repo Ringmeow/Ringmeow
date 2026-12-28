@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/polymorfa/hypermeow/types"
 	"github.com/purpshell/meowcaller"
 )
 
@@ -33,18 +34,114 @@ func TestVoicemailOnly(t *testing.T) {
 	quiet = true
 	expect(callSilenced, caller{})
 	expect("", mum)
-	// Voicemail only: no phone rings, however important the caller is.
-	set(voicemailSettings{On: true, Only: true})
+	// A phone that is set up but offline is named. With no phone at all there
+	// is nothing to blame, unless voicemail does not take the call either.
+	quiet, route = false, &registrar{}
+	phone := true
+	b.phoneSetUp, b.account = func() bool { return phone }, func() string { return "440" }
+	expect(callNoPhone, mum)
+	phone = false
 	expect(callNotAnswered, mum)
-	expect(callNotAnswered, caller{})
-	// With voicemail itself off, the box alone must not silence the phones.
-	set(voicemailSettings{Only: true})
-	quiet = false
-	expect("", caller{})
-	route = &registrar{}
-	expect(callNoPhone, caller{})
+	set(voicemailSettings{On: true, Off: map[string]bool{"440": true}})
+	expect(callNoPhone, mum)
+	set(voicemailSettings{})
+	expect(callNoPhone, mum)
 	b.voicemail = nil
 	expect(callNoPhone, caller{})
+}
+
+// Callers who are not on the allow list can go to voicemail; blocked ones,
+// and everyone while a list cannot be trusted, never do.
+func TestUnlistedCallersGoToVoicemail(t *testing.T) {
+	box := voicemailTestBox(t)
+	box.settings.Store(&voicemailSettings{On: true})
+	listed, stranger, blocked := types.NewJID("447700900001", types.DefaultUserServer), types.NewJID("447700900002", types.DefaultUserServer), types.NewJID("447700900003", types.DefaultUserServer)
+	entry := func(j types.JID) map[string]caller { return map[string]caller{j.String(): {Phone: "+" + j.User}} }
+	lists := &allowedCallers{entries: entry(listed), blocked: &allowedCallers{entries: entry(blocked)}}
+	policy, allowAll, on := accountCallerPolicy{}, false, true
+	b := &bridge{allow: lists, voicemail: box, accountPolicy: func() (accountCallerPolicy, bool) { return policy, allowAll }, unlisted: func() bool { return on }}
+	expect := func(when string, who types.JID, want verdict, voicemail bool) {
+		t.Helper()
+		identity, got := b.judge(t.Context(), who)
+		if got != want || b.toVoicemail(got, false) != voicemail || b.toVoicemail(got, true) {
+			t.Fatalf("%s: verdict %d, want %d; voicemail %v", when, got, want, b.toVoicemail(got, false))
+		}
+		if got != callerRefused && identity.Phone != "+"+who.User {
+			t.Fatalf("%s: named %q", when, identity.Phone)
+		}
+		if _, rings := b.identify(t.Context(), who); rings != (want == callerAllowed) {
+			t.Fatalf("%s: rings the phones: %v", when, rings)
+		}
+	}
+	expect("listed", listed, callerAllowed, false)
+	expect("not listed", stranger, callerUnlisted, true)
+	expect("blocked", blocked, callerRefused, false)
+	policy = accountCallerPolicy{Mode: "allow-list", Allow: []caller{{Phone: "+" + stranger.User}}, Block: []caller{{Phone: "+" + listed.User}}}
+	expect("on the account's own list", stranger, callerAllowed, false)
+	expect("blocked for the account", listed, callerRefused, false)
+	policy = accountCallerPolicy{Mode: "allow-list"}
+	expect("the account's own empty list", listed, callerUnlisted, true)
+	policy = accountCallerPolicy{Mode: "unknown"}
+	expect("a policy that makes no sense", stranger, callerRefused, false)
+	policy, allowAll = accountCallerPolicy{}, true
+	expect("all allowed", stranger, callerAllowed, false)
+	allowAll, on = false, false
+	expect("turned off", stranger, callerUnlisted, false)
+	on = true
+	box.settings.Store(&voicemailSettings{})
+	expect("voicemail off", stranger, callerUnlisted, false)
+	box.settings.Store(&voicemailSettings{On: true})
+	lists.blocked.invalid = true
+	expect("a block list that cannot be read", stranger, callerRefused, false)
+	lists.blocked.invalid, lists.invalid = false, true
+	expect("an allow list that cannot be read", stranger, callerRefused, false)
+}
+
+// Voicemail can be turned off for one WhatsApp account.
+func TestVoicemailForSomeAccounts(t *testing.T) {
+	box, account := voicemailTestBox(t), "440"
+	b := &bridge{voicemail: box, account: func() string { return account }}
+	for _, c := range []struct {
+		settings voicemailSettings
+		account  string
+		want     bool
+	}{
+		{voicemailSettings{}, "440", false},
+		{voicemailSettings{On: true}, "440", true},
+		{voicemailSettings{On: true, Off: map[string]bool{"440": true}}, "440", false},
+		{voicemailSettings{On: true, Off: map[string]bool{"440": true}}, "441", true},
+		{voicemailSettings{Off: map[string]bool{"440": true}}, "441", false},
+	} {
+		box.settings.Store(&c.settings)
+		account = c.account
+		if got := b.takesMessages(); got != c.want {
+			t.Errorf("%+v for %s: %v", c.settings, c.account, got)
+		}
+	}
+}
+
+// Whether a home phone was set up, not whether it is online, decides if
+// anything asks for one. A new installation lists its own address.
+func TestPhoneSetUp(t *testing.T) {
+	passwords := &adminPasswords{}
+	for _, c := range []struct {
+		shared *registrar
+		names  map[string]string
+		want   bool
+	}{
+		{nil, nil, false},
+		{&registrar{}, nil, false},
+		{&registrar{peer: netip.MustParseAddr("127.0.0.1")}, nil, false},
+		{&registrar{peer: netip.MustParseAddr("::1")}, nil, false},
+		{&registrar{peer: netip.MustParseAddr("127.0.0.1")}, map[string]string{"127.0.0.1": "Softphone"}, true},
+		{&registrar{peer: netip.MustParseAddr("192.0.2.5")}, nil, true},
+		{&registrar{peer: netip.MustParseAddr("127.0.0.1"), approvedPeers: []netip.Addr{netip.MustParseAddr("192.0.2.6")}}, nil, true},
+	} {
+		passwords.callNow.Store(&callState{values: passwordValues{SIPDeviceNames: c.names}})
+		if got := passwords.phoneSetUp(c.shared); got != c.want {
+			t.Errorf("%+v, names %v: %v", c.shared, c.names, got)
+		}
+	}
 }
 
 func TestVoicemailOnlyNeedsNoPhone(t *testing.T) {
@@ -64,9 +161,9 @@ func TestVoicemailOnlyNeedsNoPhone(t *testing.T) {
 	mux := http.NewServeMux()
 	voicemailRoutes(mux, box, passwords, func() []voicemailAccount { return nil }, nil)
 	w := httptest.NewRecorder()
-	mux.ServeHTTP(w, httptest.NewRequest("POST", "/voicemail/only", nil))
+	mux.ServeHTTP(w, httptest.NewRequest("POST", "/voicemail/on", nil))
 	saved := passwords.snapshot().Voicemail
-	if w.Code != http.StatusNoContent || !box.only() || !saved.noPhones() || saved.After != 15 || saved.Keep != 90 {
+	if w.Code != http.StatusNoContent || !box.on() || saved.After != 15 || saved.Keep != 90 {
 		t.Fatal(w.Code, saved)
 	}
 	view := dashboardView{SIPAddress: "192.0.2.1:5060", MissingBind: "192.0.2.9", Accounts: []accountStatus{}}
@@ -101,7 +198,7 @@ func (c *endingCall) OnEnd(fn func(string)) { c.fn = fn }
 // home phones has started. How it ended must not be lost.
 func TestHowACallEndedIsNeverLost(t *testing.T) {
 	box := voicemailTestBox(t)
-	box.settings.Store(&voicemailSettings{On: true, Only: true})
+	box.settings.Store(&voicemailSettings{On: true})
 	for reason, want := range map[string]string{"accepted_elsewhere": callElsewhere, "rejected_elsewhere": callDeclined, "": callHungUp} {
 		entries := make(chan string, 1) // Call history is written in the background
 		logged := func() string {
@@ -120,9 +217,17 @@ func TestHowACallEndedIsNeverLost(t *testing.T) {
 			return ended
 		}
 		// A zero Call is not ringing, as one that has ended.
-		b.forward(t.Context(), &meowcaller.Call{}, early(), "id", caller{}, &registrar{}, nil, nil, false)
+		b.forward(t.Context(), &meowcaller.Call{}, early(), "id", caller{}, &registrar{}, nil, func() {}, nil, false)
 		if got := logged(); got != want {
 			t.Errorf("%q, home phones: %q, want %q", reason, got, want)
+		}
+		// The line is free for the next caller before the reason is known, and
+		// call history still has the reason.
+		late := &endingCall{}
+		waiting := watchEnd(late)
+		b.forward(t.Context(), &meowcaller.Call{}, waiting, "id", caller{}, &registrar{}, nil, func() { time.AfterFunc(20*time.Millisecond, func() { late.fn(reason) }) }, nil, false)
+		if got := logged(); got != want {
+			t.Errorf("%q, told after the line was freed: %q, want %q", reason, got, want)
 		}
 		b.withheldCall(t.Context(), &meowcaller.Call{}, early(), &admittedCall{withheld: callNotAnswered}, &registrar{}, nil)
 		if got := logged(); got != want {

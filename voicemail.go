@@ -31,11 +31,13 @@ type voicemailSettings struct {
 	On    bool `json:",omitempty"`
 	After int  `json:",omitempty"` // seconds before it answers; 0 means the default
 	Keep  int  `json:",omitempty"` // days a message is kept; 0 means the default
-	Only  bool `json:",omitempty"` // no home phones: they never ring, and nothing asks for one
 	Mail  bool `json:",omitempty"` // e-mail each message, with the Alerts e-mail settings
 	// MailTo is where an account's messages go; without one, they go to the
 	// address under Alerts. Replaced, never changed.
 	MailTo map[string]string `json:",omitempty"`
+	// Off has the accounts voicemail does not answer for. Replaced, never
+	// changed.
+	Off map[string]bool `json:",omitempty"`
 }
 
 const (
@@ -133,10 +135,8 @@ func newVoicemailBox(db *sql.DB) *voicemailBox {
 // on reports whether voicemail answers calls. It never waits.
 func (v *voicemailBox) on() bool { return v != nil && v.db != nil && v.settings.Load().On }
 
-// only reports whether voicemail takes every call and no home phone rings.
-func (v *voicemailBox) only() bool { return v.on() && v.settings.Load().Only }
-
-func (s voicemailSettings) noPhones() bool { return s.On && s.Only }
+// takes reports whether voicemail answers calls to this account.
+func (v *voicemailBox) takes(account string) bool { return v.on() && !v.settings.Load().Off[account] }
 
 func (v *voicemailBox) after() time.Duration {
 	return time.Duration(v.settings.Load().AfterSeconds()) * time.Second
@@ -424,6 +424,15 @@ func (v *voicemailBox) store(ctx context.Context, m voicemailMessage, pcm []byte
 }
 
 // list returns the messages, newest first.
+// unheard is the number of new messages and the newest message's ID.
+func (v *voicemailBox) unheard(ctx context.Context) (count int, latest string, err error) {
+	if v == nil || v.db == nil {
+		return 0, "", nil
+	}
+	err = v.db.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM voicemail WHERE heard=0), coalesce((SELECT id FROM voicemail ORDER BY at DESC, rowid DESC LIMIT 1), '')`).Scan(&count, &latest)
+	return count, latest, err
+}
+
 func (v *voicemailBox) list(ctx context.Context) ([]voicemailMessage, error) {
 	if v == nil || v.db == nil {
 		return nil, nil

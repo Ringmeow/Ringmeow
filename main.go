@@ -143,6 +143,11 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 	if !digits.MatchString(user) {
 		return errors.New("SIP user must be a numeric extension")
 	}
+	if setting("DEBIAN_SETUP") == "1" {
+		if err := activateReset(secrets, config, state); err != nil {
+			return fmt.Errorf("could not finish the factory reset: %w", err)
+		}
+	}
 	key, err := secret(secrets, "session-key")
 	rawKey, decodeErr := hex.DecodeString(key)
 	if err != nil || decodeErr != nil || len(rawKey) != 32 {
@@ -579,7 +584,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		}, accountPolicy: func() (accountCallerPolicy, bool) {
 			settings := passwords.forCall().values
 			return settings.AccountCallerPolicies[pair.sipIdentity()], settings.AllowAllCalls
-		}, wa: client, voicemail: voicemail, account: pair.sipIdentity, callEvent: webhooks.callStart(passwords.webhookStateNow, func() string {
+		}, wa: client, voicemail: voicemail, account: pair.sipIdentity, phoneSetUp: func() bool { return passwords.phoneSetUp(registry) }, unlisted: func() bool { return passwords.forCall().values.UnlistedVoicemail }, callEvent: webhooks.callStart(passwords.webhookStateNow, func() string {
 			return titles.now(pair)
 		}), logCall: func(id string, who caller, outcome string, seconds int) {
 			saveCtx, cancel := context.WithTimeout(accountCtx, 2*time.Second)

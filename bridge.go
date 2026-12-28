@@ -44,7 +44,12 @@ type bridge struct {
 	// voicemail answers calls nobody took. It may be nil. account is the
 	// line's number, for the message; it must not wait.
 	voicemail *voicemailBox
-	account   func() string
+	// phoneSetUp reports whether there is a home phone at all; nil means yes.
+	phoneSetUp func() bool
+	// unlisted reports whether voicemail takes calls from people who are not
+	// on the allow list; nil means no. It must not wait.
+	unlisted func() bool
+	account  func() string
 }
 
 // record notes a call that never rang the home phones, such as a blocked one.
@@ -63,13 +68,31 @@ func (b *bridge) event(kind, id string, who caller) {
 	}
 }
 
+// verdict is what the caller policy says about a call.
+type verdict int
+
+const (
+	callerRefused  verdict = iota // blocked, or the lists cannot be trusted
+	callerUnlisted                // on no block list, but not on the allow list in use
+	callerAllowed
+)
+
+// identify names the caller and reports whether the home phones may ring.
 func (b *bridge) identify(ctx context.Context, jid types.JID, alternatives ...types.JID) (caller, bool) {
+	who, v := b.judge(ctx, jid, alternatives...)
+	if v != callerAllowed {
+		return caller{}, false
+	}
+	return who, true
+}
+
+func (b *bridge) judge(ctx context.Context, jid types.JID, alternatives ...types.JID) (caller, verdict) {
 	jid = jid.ToNonAD()
 	validIdentity := func(id types.JID) bool {
 		return id.User != "" && (id.Server == types.DefaultUserServer || id.Server == types.HiddenUserServer)
 	}
 	if !validIdentity(jid) || b.allow.invalidFile() {
-		return caller{}, false
+		return caller{}, callerRefused
 	}
 
 	identities := []types.JID{jid}
@@ -89,11 +112,11 @@ func (b *bridge) identify(ctx context.Context, jid types.JID, alternatives ...ty
 		block.mu.RLock()
 		defer block.mu.RUnlock()
 		if block.invalid {
-			return caller{}, false
+			return caller{}, callerRefused
 		}
 		for _, id := range identities {
 			if _, blocked := block.entries[id.String()]; blocked {
-				return caller{}, false
+				return caller{}, callerRefused
 			}
 		}
 	}
@@ -107,14 +130,14 @@ func (b *bridge) identify(ctx context.Context, jid types.JID, alternatives ...ty
 	allow, allowErr := indexCallers(policy.Allow)
 	block, blockErr := indexCallers(policy.Block)
 	if allowErr != nil || blockErr != nil {
-		return caller{}, false
+		return caller{}, callerRefused
 	}
 	var globalEntry, localEntry caller
 	globalListed, localListed := false, false
 	for _, id := range identities {
 		key := id.String()
 		if _, blocked := block[key]; blocked {
-			return caller{}, false
+			return caller{}, callerRefused
 		}
 		if entry, ok := b.allow.lookup(key); ok && !globalListed {
 			globalEntry, globalListed = entry, true
@@ -126,15 +149,15 @@ func (b *bridge) identify(ctx context.Context, jid types.JID, alternatives ...ty
 	switch policy.effectiveMode() {
 	case "inherit":
 		if !globalListed && !allowAll {
-			return caller{}, false
+			return numberOf(identities...), callerUnlisted
 		}
 	case "allow-list":
 		if !localListed {
-			return caller{}, false
+			return numberOf(identities...), callerUnlisted
 		}
 	case "all":
 	default:
-		return caller{}, false
+		return caller{}, callerRefused
 	}
 	if localListed {
 		// Important is applied only after the account's call policy admitted
@@ -149,12 +172,12 @@ func (b *bridge) identify(ctx context.Context, jid types.JID, alternatives ...ty
 		if localEntry.Username == "" {
 			localEntry.Username = globalEntry.Username
 		}
-		return localEntry, true
+		return localEntry, callerAllowed
 	}
 	if globalListed {
-		return globalEntry, true
+		return globalEntry, callerAllowed
 	}
-	return numberOf(identities...), true
+	return numberOf(identities...), callerAllowed
 }
 
 // numberOf names a caller the policy refused by their WhatsApp phone
@@ -172,25 +195,40 @@ func numberOf(identities ...types.JID) caller {
 // withheldReason is why the home phones do not ring for a caller the policy
 // allows, or "" when they do.
 func (b *bridge) withheldReason(identity caller) string {
-	if b.voicemail.only() {
-		return callNotAnswered
-	}
 	if !identity.Important && b.silence != nil && b.silence(identity) {
 		return callSilenced
 	}
 	if _, ready := b.route().target(); !ready {
 		b.note("No active SIP device registration")
+		if b.takesMessages() && b.phoneSetUp != nil && !b.phoneSetUp() {
+			return callNotAnswered // voicemail takes it: there is no home phone to blame
+		}
 		return callNoPhone
 	}
 	return ""
+}
+
+// takesMessages reports whether voicemail answers for the account called.
+func (b *bridge) takesMessages() bool {
+	account := ""
+	if b.account != nil {
+		account = b.account()
+	}
+	return b.voicemail.takes(account)
+}
+
+// toVoicemail reports whether voicemail takes a call the policy does not let
+// ring. Never one from a blocked caller.
+func (b *bridge) toVoicemail(v verdict, group bool) bool {
+	return v == callerUnlisted && !group && b.unlisted != nil && b.unlisted() && b.takesMessages()
 }
 
 type admittedCall struct {
 	caller caller
 	group  bool
 	// withheld is why the home phones do not ring for a call that only
-	// voicemail takes (Do Not Disturb, no phone online, or voicemail only),
-	// else "".
+	// voicemail takes (Do Not Disturb, no phone online, or a caller
+	// who is not on the allow list), else "".
 	withheld string
 }
 
@@ -224,14 +262,21 @@ func (b *bridge) install(ctx context.Context, slot *callGate) *meowcaller.Client
 		}
 		lookup, cancel := context.WithTimeout(ctx, time.Second)
 		defer cancel()
-		identity, allowed := b.identify(lookup, offer.CallCreator, offer.CallCreatorAlt)
-		if !allowed {
+		identity, verdict := b.judge(lookup, offer.CallCreator, offer.CallCreatorAlt)
+		withheld := ""
+		switch {
+		case verdict == callerAllowed:
+			withheld = b.withheldReason(identity)
+		case b.toVoicemail(verdict, group):
+			// The phones stay quiet. Without a message it stays a blocked call.
+			b.note("Caller is not on the allow list, so voicemail takes the call")
+			withheld = callBlocked
+		default:
 			b.note("Call rejected by the caller policy")
 			b.record(numberOf(offer.CallCreator, offer.CallCreatorAlt), callBlocked)
 			return false
 		}
-		withheld := b.withheldReason(identity)
-		if withheld != "" && (group || !b.voicemail.on()) {
+		if withheld != "" && (group || !b.takesMessages()) {
 			b.record(identity, withheld)
 			return false
 		}
@@ -279,7 +324,7 @@ func (b *bridge) install(ctx context.Context, slot *callGate) *meowcaller.Client
 			stillRinging := func(fn func()) bool { return slot.whileRinging(ring, fn) }
 			go func() {
 				defer done()
-				b.forward(ring, call, ended, id, accepted.caller, route, answer, stillRinging, !accepted.group && b.voicemail.on())
+				b.forward(ring, call, ended, id, accepted.caller, route, answer, done, stillRinging, !accepted.group && b.takesMessages())
 			}()
 		} else {
 			b.record(accepted.caller, callBusy)
@@ -345,18 +390,22 @@ func (e *callEnd) outcome() string {
 // forward rings the home phones for an incoming call and, once one answers,
 // bridges the audio. id is the call's ID in webhook events. stillRinging
 // runs a function only while no other line has answered (see
-// callGate.whileRinging). With takeMessage, voicemail answers when no phone
+// callGate.whileRinging), and free gives up the line. With takeMessage, voicemail answers when no phone
 // does.
-func (b *bridge) forward(parent context.Context, call *meowcaller.Call, ended *callEnd, id string, identity caller, route *registrar, answer func() bool, stillRinging func(func()) bool, takeMessage bool) {
+func (b *bridge) forward(parent context.Context, call *meowcaller.Call, ended *callEnd, id string, identity caller, route *registrar, answer func() bool, free func(), stillRinging func(func()) bool, takeMessage bool) {
 	offered := time.Now()
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	ended.whenEnded(cancel)
 	outcome := callNotAnswered
 	var answeredAt, endedAt time.Time
-	messageSeconds := 0
+	messageSeconds, stopped := 0, false
 	defer func() {
-		if outcome == callNotAnswered && parent.Err() == nil && (ctx.Err() != nil || call.State() == meowcaller.CallPhaseEnded) {
+		// Runs after the phone was hung up. The line is free from here: what
+		// follows can wait for how the call ended, and another call must not.
+		how := outcome == callNotAnswered && parent.Err() == nil && (stopped || ctx.Err() != nil || call.State() == meowcaller.CallPhaseEnded)
+		free()
+		if how {
 			outcome = ended.outcome()
 		}
 		seconds := messageSeconds
@@ -366,7 +415,7 @@ func (b *bridge) forward(parent context.Context, call *meowcaller.Call, ended *c
 		b.recordTalk(id, identity, outcome, seconds)
 	}()
 	if call.State() != meowcaller.CallPhaseRinging {
-		outcome = ended.outcome()
+		stopped = true
 		return
 	}
 	target, ok := route.target()
@@ -472,7 +521,7 @@ func (b *bridge) untilVoicemail(ctx context.Context, call interface{ State() meo
 		return false
 	case <-timer.C:
 	}
-	return b.voicemail.on() && ctx.Err() == nil && call.State() == meowcaller.CallPhaseRinging
+	return b.takesMessages() && ctx.Err() == nil && call.State() == meowcaller.CallPhaseRinging
 }
 
 // takeMessage has voicemail answer the call, and ends it. It returns how
@@ -511,7 +560,8 @@ func (b *bridge) withheldCall(parent context.Context, call *meowcaller.Call, end
 	outcome, seconds := accepted.withheld, 0
 	defer func() {
 		if outcome != callVoicemail && parent.Err() == nil && (ctx.Err() != nil || call.State() == meowcaller.CallPhaseEnded) {
-			// Without a home phone to blame, how the call ended is what matters.
+			// The line is free already. Without a home phone to blame, how the
+			// call ended is what matters.
 			if how := ended.outcome(); how != callHungUp || outcome == callNotAnswered {
 				outcome = how
 			}

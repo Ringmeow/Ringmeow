@@ -95,6 +95,7 @@ type dashboardView struct {
 	BackupOverTLS          bool
 	BackupOpen             bool
 	AllowAll               bool
+	UnlistedVoicemail      bool
 	Blocked                []caller
 	BlockWarning           bool
 	Ports                  servicePorts
@@ -180,6 +181,7 @@ type dashboardView struct {
 	LastBackup            string
 	LastBackupMail        string
 	CanMailBackup         bool
+	CanReset              bool // a factory reset, on Debian only
 	BackupMailSaved       bool // a backup password is saved
 	WhatsNew              string
 	UpdatePending         bool
@@ -187,7 +189,7 @@ type dashboardView struct {
 	Reset                 *resetView // the forgotten password page
 	MailReset             bool
 	Menu                  menuSettings
-	VoicemailOnly         bool // no home phones: nothing asks for one
+	VoicemailOnly         bool // voicemail is on and no home phone is set up: nothing asks for one
 	MenuOffer             bool // ask a new installation about the simple view
 	ResetMailReady        bool // the e-mail settings it needs are saved
 }
@@ -218,7 +220,7 @@ func dashboardSection(path, dndID string) string {
 		return "passwords"
 	case "/ports":
 		return "connection"
-	case "/backup", "/restore":
+	case "/backup", "/restore", "/factory-reset":
 		return "backup"
 	case "/calls/clear":
 		return "call-history"
@@ -488,6 +490,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			view.CanScheduleUpdates = true
 			view.System = readSystemInfo()
 			view.CanPower = powerAvailable()
+			view.CanReset = connection.backup != nil && p.restart != nil
 			view.GuidePending = passwords.snapshot().GuidePending
 			if _, err := os.Lstat("/var/lib/ringmeow-update-settings/local-update"); err == nil {
 				view.UpdateResult = "Files pending verification or waiting for calls to finish."
@@ -500,12 +503,13 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		}
 		view.CanBackup = connection.backup != nil
 		view.BackupOverTLS = r.TLS != nil
-		view.BackupOpen = r.URL.Path == "/backup" || r.URL.Path == "/restore"
+		view.BackupOpen = r.URL.Path == "/backup" || r.URL.Path == "/restore" || r.URL.Path == "/factory-reset"
 		settings := passwords.snapshot()
 		view.AllowAll = settings.AllowAllCalls
+		view.UnlistedVoicemail = settings.UnlistedVoicemail
 		view.SharedLineEnabled = !settings.SharedSIPDisabled
 		view.OutgoingCalls = settings.OutgoingCalls
-		view.VoicemailOnly = settings.Voicemail.noPhones()
+		view.VoicemailOnly = settings.Voicemail.On && !passwords.phoneSetUp(registry)
 		view.Menu, view.MenuOffer = settings.Menu, settings.Menu.Offer && !settings.Menu.Simple
 		view.MailReset, view.ResetMailReady = settings.MailReset, settings.Alerts.mailReady()
 		view.OutgoingRegion = settings.OutgoingRegion
@@ -798,9 +802,16 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		render(w, r, 200, "", false)
 	})
-	mux.HandleFunc("GET /status", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /status", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		rows, overview := listStatus()
+		var newMessages *int // left out if they cannot be counted now
+		counting, cancel := context.WithTimeout(r.Context(), time.Second)
+		defer cancel()
+		count, latest, err := connection.voicemail.unheard(counting)
+		if err == nil {
+			newMessages = &count
+		}
 		_ = json.NewEncoder(w).Encode(struct {
 			Version string
 			liveStatus
@@ -810,7 +821,10 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			SIPDevices        []sipDeviceStatus
 			SharedLineEnabled bool
 			AddPhone          *addPhoneStatus `json:",omitempty"`
-		}{appVersion, overview, rows, dndOverview(passwords.snapshot().DND[allAccountsDND], rows, time.Now()), linkedAccountCount(rows), passwords.sipDeviceStatuses(registry), !passwords.snapshot().SharedSIPDisabled, addPhoneJSON(registry)})
+			VoicemailOnly     bool            `json:",omitempty"`
+			VoicemailNew      *int            `json:",omitempty"`
+			VoicemailLatest   string          `json:",omitempty"`
+		}{appVersion, overview, rows, dndOverview(passwords.snapshot().DND[allAccountsDND], rows, time.Now()), linkedAccountCount(rows), passwords.sipDeviceStatuses(registry), !passwords.snapshot().SharedSIPDisabled, addPhoneJSON(registry), passwords.snapshot().Voicemail.On && !passwords.phoneSetUp(registry), newMessages, latest})
 	})
 	assets, _ := fs.Sub(dashboardFiles, "admin_assets")
 	for _, filename := range []string{"dashboard.css", "dashboard.js", "setup.js", "theme.js", "login-cartoon.webp", "login-christmas.webp", "ringmeow-logo.svg", "ringmeow-logo-dark.svg", "ringmeow-icon.svg", "favicon.svg"} {
@@ -1033,7 +1047,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			render(w, r, 400, "Choose a call policy.", false)
 			return
 		}
-		if err := passwords.setAllowAll(r.Context(), mode == "all"); err != nil {
+		if err := passwords.setCallPolicy(r.Context(), mode == "all", r.PostForm.Get("unlisted-voicemail") == "yes"); err != nil {
 			render(w, r, 500, err.Error(), false)
 			return
 		}
@@ -1494,6 +1508,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		}
 		render(w, r, http.StatusAccepted, "Hang on to your handset! Update requested. Ringmeow waits for any active call to finish, verifies the update and then restarts if it installs.", false)
 	})
+	registerReset(mux, connection, passwords, accounts.logoutEverywhere, p.restart, render)
 	mux.HandleFunc("POST /restart", func(w http.ResponseWriter, r *http.Request) {
 		if p.restart == nil {
 			render(w, r, http.StatusServiceUnavailable, "Restart is unavailable.", false)

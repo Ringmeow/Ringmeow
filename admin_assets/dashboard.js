@@ -235,6 +235,7 @@ async function refreshStatus() {
       }
       if (addPhone && status.AddPhone) showAddPhone(status.AddPhone);
       showHealth(status);
+      showVoicemail(status);
       if (linkWarning && linkWarningList) {
         const offline = status.Accounts.filter(account => account.LinkWarning);
         linkWarningList.replaceChildren(...offline.map(account => {
@@ -606,7 +607,7 @@ const steps = [
   ["sip-setup", "Connect a SIP device", "Follow the steps below to register a phone. Choose Skip for now to set it up later."],
   ["pairing", "Link WhatsApp", "Choose Pair WhatsApp, then scan the QR code from Linked devices on your phone. You can cancel pairing or leave this for later."],
   ["finish", "Finish setup", "The Dashboard shows whether everything is working. Press Ring my phones there to check your phones ring. You can reopen this guide at any time under Help."]
-].filter(([key]) => !("voicemailOnly" in pageRoot.dataset) || (key !== "outgoing" && key !== "sip-setup"));
+];
 if ("voicemailOnly" in pageRoot.dataset) steps[steps.length - 1][2] = "Ask someone to call you on WhatsApp and let it ring. Ringmeow takes a message, which you find under Voicemail. You can reopen this guide at any time under Help.";
 let step = guide ? steps.findIndex(([key]) => key === sessionStorage.getItem(guideKey)) : -1;
 function renderGuide(page) {
@@ -687,10 +688,10 @@ if (guide) {
   }
   document.getElementById("guide-next").onclick = () => moveGuide(step+1);
   document.getElementById("guide-skip").onclick = () => moveGuide(step+1);
-  // No home phone: turn on voicemail only and go on with linking WhatsApp.
+  // No home phone: turn on voicemail and go on with linking WhatsApp.
   document.getElementById("guide-voicemail").onclick = async () => {
     try {
-      const reply = await fetch("/voicemail/only", { method: "POST", body: new URLSearchParams({ token: guide.dataset.token }) });
+      const reply = await fetch("/voicemail/on", { method: "POST", body: new URLSearchParams({ token: guide.dataset.token }) });
       if (reply.status !== 204) throw new Error();
       sessionStorage.setItem(guideKey, "pairing");
       location.assign("/");
@@ -862,10 +863,11 @@ function showHealth(status) {
   for (const account of status.Accounts) {
     if (account.LinkWarning && !account.Hidden) items.push([(account.FriendlyName || "WhatsApp account " + account.Number) + " is disconnected from WhatsApp.", "#pairing"]);
   }
-  const only = "voicemailOnly" in health.dataset;
-  const devices = only ? [] : status.SIPDevices || [];
+  const devices = status.SIPDevices || [];
+  // Voicemail is on and no home phone is set up: nothing asks for one.
+  const only = !!status.VoicemailOnly;
   if (!only && health.dataset.sip && !devices.length) items.push(["Set up a phone.", "#sip-setup"]);
-  for (const device of devices) {
+  for (const device of only ? [] : devices) {
     const name = device.Name || device.IP;
     if (device.State === "Registered") continue;
     if (device.State === "No SIP extension assigned") items.push([name + " has no number assigned.", "#pairing"]);
@@ -978,6 +980,70 @@ document.querySelector(".advanced")?.addEventListener("submit", async event => {
   }
 });
 
+// showVoicemailCount puts the number of new messages in the menu, on the
+// main page and on the Voicemail page.
+function showVoicemailCount(count) {
+  count = Math.max(count, 0);
+  const badge = document.querySelector(".nav-count");
+  if (badge) { badge.textContent = count; badge.setAttribute("aria-label", count + " new"); badge.hidden = !count; }
+  const heading = document.getElementById("voicemail-new-count");
+  if (heading) { heading.textContent = "· " + count + " new"; heading.hidden = !count; }
+  const card = document.getElementById("voicemail-card-count");
+  if (card) card.textContent = count ? count + " new" : "No new messages";
+}
+
+// showVoicemail follows /status. A message that came in after this page was
+// loaded gets a link, instead of a list that changes while one is playing.
+function showVoicemail(status) {
+  if (!("VoicemailNew" in status)) return;
+  showVoicemailCount(status.VoicemailNew);
+  const arrived = document.getElementById("voicemail-arrived");
+  if (arrived && status.VoicemailLatest && status.VoicemailLatest !== arrived.dataset.latest) arrived.hidden = false;
+}
+document.querySelector("#voicemail-arrived a")?.addEventListener("click", event => {
+  event.preventDefault();
+  location.hash = "voicemail";
+  location.reload();
+});
+
+// The sound players on the Voicemail page: play, a bar and the time. The
+// browser's own player stays if this script does not run.
+const playIcon = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11l9-5.5z" fill="currentColor"/></svg>';
+const pauseIcon = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z" fill="currentColor"/></svg>';
+for (const sound of document.querySelectorAll("#voicemail audio")) {
+  const clock = seconds => Math.floor(seconds / 60) + ":" + String(Math.floor(seconds % 60)).padStart(2, "0");
+  const length = () => Number.isFinite(sound.duration) && sound.duration > 0 ? sound.duration : Number(sound.dataset.seconds) || 0;
+  const name = sound.getAttribute("aria-label");
+  const player = document.createElement("div"), toggle = document.createElement("button"), bar = document.createElement("input"), time = document.createElement("span");
+  player.className = "player";
+  toggle.type = "button";
+  toggle.className = "player-toggle";
+  bar.type = "range"; bar.min = 0; bar.step = 0.1; bar.value = 0;
+  bar.setAttribute("aria-label", "Position in: " + name);
+  time.className = "player-time";
+  const show = () => {
+    const at = Math.min(sound.currentTime, length());
+    bar.max = length() || 1;
+    bar.value = at;
+    bar.setAttribute("aria-valuetext", clock(at) + " of " + clock(length()));
+    time.textContent = clock(at) + " / " + clock(length());
+    toggle.innerHTML = sound.paused ? playIcon : pauseIcon;
+    toggle.setAttribute("aria-label", (sound.paused ? "Play: " : "Pause: ") + name);
+  };
+  toggle.addEventListener("click", () => {
+    if (!sound.paused) { sound.pause(); return; }
+    for (const other of document.querySelectorAll("#voicemail audio")) if (other !== sound) other.pause();
+    sound.play().catch(() => { time.textContent = "Could not play"; });
+  });
+  bar.addEventListener("input", () => { sound.currentTime = Number(bar.value); show(); });
+  for (const event of ["play", "pause", "timeupdate", "loadedmetadata", "seeked"]) sound.addEventListener(event, show);
+  sound.addEventListener("ended", () => { sound.currentTime = 0; show(); });
+  sound.controls = false;
+  player.append(toggle, bar, time);
+  sound.after(player);
+  show();
+}
+
 // Voicemail: playing a message marks it as heard.
 for (const player of document.querySelectorAll("[data-voicemail]")) {
   player.addEventListener("play", () => {
@@ -988,11 +1054,7 @@ for (const player of document.querySelectorAll("[data-voicemail]")) {
       if (!reply.ok) return;
       item.classList.remove("new");
       item.querySelector(".voicemail-new")?.remove();
-      const count = document.querySelector(".nav-count");
-      if (!count) return;
-      const left = Number(count.textContent) - 1;
-      if (left > 0) { count.textContent = left; count.setAttribute("aria-label", left + " new"); }
-      else count.remove();
+      showVoicemailCount(Number(document.querySelector(".nav-count").textContent) - 1);
     }).catch(() => {});
   });
 }
@@ -1008,12 +1070,6 @@ if (greetingForm) {
   const note = document.getElementById("greeting-status");
   const record = document.getElementById("greeting-record");
   const rate = 16000, longest = 60;
-  // Removing is offered only for a greeting that has its own recording.
-  const account = greetingForm.querySelector('[name="account"]');
-  const reset = greetingForm.querySelector('button[value="reset"]');
-  const offerReset = () => { reset.hidden = !account.selectedOptions[0]?.hasAttribute("data-own"); };
-  account.addEventListener("change", offerReset);
-  offerReset();
   const toWAV = async data => {
     const context = new (window.AudioContext || window.webkitAudioContext)();
     let sound;

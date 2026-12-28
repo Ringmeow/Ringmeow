@@ -48,6 +48,7 @@ func registerMenu(mux *http.ServeMux, passwords *adminPasswords, render func(htt
 	mux.HandleFunc("POST /menu", func(w http.ResponseWriter, r *http.Request) {
 		simple := r.PostForm.Get("simple") == "yes"
 		choose := r.PostForm.Get("choose") == "yes"
+		usual := r.PostForm.Get("usual") == "yes"
 		var pages []string
 		for _, page := range menuPages {
 			if slices.Contains(r.PostForm["page"], page.ID) {
@@ -55,7 +56,12 @@ func registerMenu(mux *http.ServeMux, passwords *adminPasswords, render func(htt
 			}
 		}
 		if err := passwords.update(r.Context(), func(v *passwordValues) {
-			v.Menu.Simple, v.Menu.Offer = simple, false
+			v.Menu.Offer = false
+			if usual { // the view stays as it is
+				v.Menu.Chosen, v.Menu.Pages = false, nil
+				return
+			}
+			v.Menu.Simple = simple
 			if choose {
 				v.Menu.Chosen, v.Menu.Pages = true, pages
 			}
@@ -66,6 +72,8 @@ func registerMenu(mux *http.ServeMux, passwords *adminPasswords, render func(htt
 		switch {
 		case r.PostForm.Get("quiet") == "yes": // the button in the menu, which changes the page itself
 			w.WriteHeader(http.StatusNoContent)
+		case usual:
+			render(w, r, http.StatusOK, "The simple view has its usual pages again.", false)
 		case choose && simple:
 			render(w, r, http.StatusOK, "The menu now shows the pages you chose. Turn on Advanced to see everything.", false)
 		case choose:

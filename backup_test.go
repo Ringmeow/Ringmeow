@@ -39,7 +39,7 @@ func TestEncryptedBackupAndRestore(t *testing.T) {
 	if err := settings.saveOutgoingCalls(ctx, false, "GB", admin); err != nil {
 		t.Fatal(err)
 	}
-	if err := settings.setAllowAll(ctx, true); err != nil {
+	if err := settings.setCallPolicy(ctx, true, true); err != nil {
 		t.Fatal(err)
 	}
 	alerts := alertSettings{Ring: true, Enabled: true, To: "owner@example.com", From: "sender@example.com", Host: "smtp.example.com", Port: 465, Security: "tls", Username: "sender@example.com", Password: "app password", Minutes: 30, RingSeconds: 45}

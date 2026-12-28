@@ -92,6 +92,36 @@ func TestGroupOfferRingsSharedAndDedicated(t *testing.T) {
 	}
 }
 
+// A worker frees the line early and again when it returns. The second time
+// must not free the line of a call that came in between.
+func TestFreeingTheLineTwice(t *testing.T) {
+	gate, err := newCallGate("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := &registrar{}
+	_, _, first, ok := gate.ring(t.Context(), "", line)
+	if !ok {
+		t.Fatal("the first call was refused")
+	}
+	first()
+	ctx, _, second, ok := gate.ring(t.Context(), "", line)
+	if !ok {
+		t.Fatal("the line was not free after the first call")
+	}
+	first()
+	if ctx.Err() != nil {
+		t.Fatal("freeing the first call twice stopped the second")
+	}
+	if _, _, _, ok := gate.ring(t.Context(), "", &registrar{}); ok {
+		t.Fatal("freeing the first call twice freed the second call's line")
+	}
+	second()
+	if _, _, _, ok := gate.ring(t.Context(), "", line); !ok {
+		t.Fatal("the line was not free after the second call")
+	}
+}
+
 func TestConcurrentGroupAnswer(t *testing.T) {
 	gate, err := newCallGate("")
 	if err != nil {

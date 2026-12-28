@@ -114,8 +114,11 @@ nav { align-items: center; flex-wrap: wrap; justify-content: flex-end; }
 .sign-in label + label { margin-top: 12px; }
 .recovery-codes { padding-left: 1.35em; line-height: 1.75; overflow-wrap: anywhere; }
 
-.inline-choice { display: flex; gap: 8px; align-items: baseline; margin-block: 5px; }
-.inline-choice input { width: auto; margin-top: 0; }
+/* The box is centred on the first line of its text. Lining up baselines puts
+   it higher in Firefox than in other browsers. */
+.inline-choice { display: flex; gap: 8px; align-items: flex-start; margin-block: 5px; line-height: 1.5; }
+.inline-choice input { flex: none; width: 16px; height: 16px; margin: calc((1.5em - 16px) / 2) 0 0; }
+.inline-choice.option-choice input { margin-top: calc((1.5em - 18px) / 2); }
 .update-check { margin: 16px 0 14px; }
 .update-schedule { margin-top: 20px; padding-top: 17px; border-top: 1px solid var(--line); }
 .update-time { display: block; max-width: 12rem; margin-top: 12px; }
@@ -865,3 +868,20 @@ html[data-dark] .login-layout .sign-in { background: transparent; box-shadow: no
 .dashboard-sidebar .advanced a[aria-current] { background: none; box-shadow: none; text-decoration: none; }
 html[data-dark] .dashboard-page > .dashboard-sidebar.open { box-shadow: 4px 4px 0 var(--dark-shadow); }
 .status-card[hidden] { display: none; }
+
+/* Sound players on the Voicemail page. */
+.player { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 5px 12px 5px 5px; border: 1px solid var(--line); border-radius: 999px; background: var(--raised); }
+.player .player-toggle { flex: none; display: grid; place-items: center; width: 34px; height: 34px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 50%; box-shadow: none; background: var(--rm-teal-dark); color: #fff; }
+.player .player-toggle svg { width: 16px; height: 16px; }
+.player input[type="range"] { flex: 1; min-width: 60px; width: auto; margin: 0; padding: 0; accent-color: var(--rm-teal-dark); }
+.player-time { flex: none; font-size: .8rem; font-variant-numeric: tabular-nums; color: var(--muted); }
+[data-dark] .player .player-toggle { background: #027a82; }
+[data-dark] .player input[type="range"] { accent-color: #27b3a8; }
+.nav-count[hidden], #voicemail-new-count[hidden] { display: none; }
+.voicemail-accounts { list-style: none; margin: 4px 0 14px; padding: 0; }
+.voicemail-accounts li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); align-items: center; gap: 4px 16px; min-height: 48px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.voicemail-accounts [hidden] { display: none; }
+.greeting-list li > form { grid-column: 1 / -1; margin: 0; }
+@media (max-width: 760px) { .voicemail-accounts li { grid-template-columns: minmax(0, 1fr); } }
+.inline-more { margin: 0 0 10px 24px; }
+.inline-more .detail { margin: 0; }

@@ -437,6 +437,9 @@ func TestVoicemailAddressSurvivesUnlinking(t *testing.T) {
 		form := url.Values{"voicemail": {"yes"}, "voicemail-after": {"25"}, "voicemail-keep": {"30"}, "voicemail-mail": {"yes"}}
 		for name, value := range extra {
 			form[name] = value
+			if id, ok := strings.CutPrefix(name, "voicemail-to-"); ok {
+				form.Add("voicemail-account", id)
+			}
 		}
 		r := httptest.NewRequest("POST", "/voicemail", nil)
 		r.PostForm = form
@@ -444,7 +447,10 @@ func TestVoicemailAddressSurvivesUnlinking(t *testing.T) {
 			t.Fatal(status)
 		}
 	}
-	save(url.Values{"voicemail-to-p1": {"home@example.com"}, "voicemail-to-p2": {""}})
+	save(url.Values{"voicemail-to-p1": {"home@example.com"}, "voicemail-to-p2": {""}, "voicemail-for-p2": {"yes"}})
+	if !box.takes("442") || box.takes("441") {
+		t.Fatal("only the ticked account must take messages")
+	}
 	if err := box.store(ctx, voicemailMessage{ID: "a", Account: "441", At: time.Unix(1, 0)}, make([]byte, 1600), true); err != nil {
 		t.Fatal(err)
 	}
@@ -461,6 +467,9 @@ func TestVoicemailAddressSurvivesUnlinking(t *testing.T) {
 	box.sendMails(ctx, current, send, time.Unix(1, 0))
 	linked = linked[1:]
 	save(url.Values{"voicemail-to-p2": {"shop@example.com"}})
+	if box.takes("441") || box.takes("442") {
+		t.Fatal("an account that is not on the form must keep its choice")
+	}
 	online = true
 	box.sendMails(ctx, current, send, time.Unix(2, 0))
 	if len(to) != 1 || to[0] != "home@example.com" {
@@ -468,7 +477,10 @@ func TestVoicemailAddressSurvivesUnlinking(t *testing.T) {
 	}
 	// Linked again, and emptied on the form: now it is gone.
 	linked = []voicemailAccount{{ID: "p1", Name: "Home", identity: "441"}}
-	save(url.Values{"voicemail-to-p1": {""}})
+	save(url.Values{"voicemail-to-p1": {""}, "voicemail-for-p1": {"yes"}})
+	if !box.takes("441") || box.takes("442") || !passwords.snapshot().Voicemail.Off["442"] {
+		t.Fatal("the choice per account was not saved")
+	}
 	if left := box.settings.Load().MailTo; len(left) != 1 || left["442"] != "shop@example.com" {
 		t.Fatal(left)
 	}

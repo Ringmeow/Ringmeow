@@ -719,7 +719,7 @@ func TestFreshCallPolicyAndSavedPreference(t *testing.T) {
 	if !settings.snapshot().AllowAllCalls {
 		t.Fatal("fresh installation must allow non-blocked callers")
 	}
-	if err := settings.setAllowAll(ctx, false); err != nil {
+	if err := settings.setCallPolicy(ctx, false, false); err != nil {
 		t.Fatal(err)
 	}
 	reloaded, err := loadAdminPasswords(ctx, db, legacy, "6001", "", "")
