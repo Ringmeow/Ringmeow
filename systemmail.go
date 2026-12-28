@@ -76,6 +76,10 @@ type phoneState struct {
 	backFailures int       // tries of the "back online" e-mail that failed
 	backSince    time.Time // when the phone was first seen back while that e-mail is due
 	offlineUsers []string  // the logins that were offline when the "offline" e-mail went
+	// seenUsers are the logins seen online at this address that are still
+	// set up. Only they make an outage, and only they must be back for the
+	// "back online" e-mail: a login that never registered is not missing.
+	seenUsers map[string]bool
 }
 
 // restartOutage starts a new time offline at now when the phone came back
@@ -83,7 +87,7 @@ type phoneState struct {
 // it watches stay the same.
 func (st *phoneState) restartOutage(now time.Time) {
 	if !st.backSince.IsZero() {
-		*st = phoneState{seenOnline: true, emailed: true, offlineSince: now, offlineUsers: st.offlineUsers}
+		*st = phoneState{seenOnline: true, emailed: true, offlineSince: now, offlineUsers: st.offlineUsers, seenUsers: st.seenUsers}
 	}
 }
 
@@ -104,15 +108,58 @@ func loggedIn(device sipDeviceStatus, users []string) bool {
 	return true
 }
 
-// offlineLogins lists the logins on device waiting to register.
-func offlineLogins(device sipDeviceStatus) []string {
-	var users []string
+// offlineLogins lists the logins on device waiting to register that were
+// seen online before; all of the waiting ones if none of them was.
+func offlineLogins(device sipDeviceStatus, seen map[string]bool) []string {
+	var users, waiting []string
 	for _, ext := range device.Extensions {
 		if ext.State == "Waiting for registration" {
-			users = append(users, ext.User)
+			waiting = append(waiting, ext.User)
+			if seen[ext.User] {
+				users = append(users, ext.User)
+			}
 		}
 	}
+	if len(users) == 0 {
+		return waiting
+	}
 	return users
+}
+
+// follow keeps st in step with the logins set up on device: it notes the
+// ones online now, forgets the ones no longer set up, and drops an outage
+// whose logins were all replaced or removed (nothing is sent about it; the
+// replacement is watched once it registers).
+func (st *phoneState) follow(device sipDeviceStatus) {
+	setUp := map[string]bool{}
+	for _, ext := range device.Extensions {
+		setUp[ext.User] = true
+		if ext.State == "Registered" {
+			if st.seenUsers == nil {
+				st.seenUsers = map[string]bool{}
+			}
+			st.seenUsers[ext.User] = true
+		}
+	}
+	for user := range st.seenUsers {
+		if !setUp[user] {
+			delete(st.seenUsers, user)
+		}
+	}
+	if len(st.offlineUsers) == 0 {
+		return
+	}
+	var kept []string
+	for _, user := range st.offlineUsers {
+		if setUp[user] {
+			kept = append(kept, user)
+		}
+	}
+	if len(kept) > 0 {
+		st.offlineUsers = kept
+		return
+	}
+	*st = phoneState{seenOnline: device.State == "Registered", seenUsers: st.seenUsers}
 }
 
 // check sends the phone e-mails due now. It returns what it did, for tests.
@@ -136,6 +183,7 @@ func (w *phoneWatch) check(ctx context.Context, settings alertSettings, devices 
 			st = &phoneState{}
 			w.state[device.IP] = st
 		}
+		st.follow(device)
 		switch device.State {
 		case "Registered":
 			if st.emailed && !loggedIn(device, st.offlineUsers) {
@@ -161,7 +209,7 @@ func (w *phoneWatch) check(ctx context.Context, settings alertSettings, devices 
 					did = append(did, "back "+device.IP)
 				}
 			}
-			*st = phoneState{seenOnline: true}
+			*st = phoneState{seenOnline: true, seenUsers: st.seenUsers}
 		case "Waiting for registration":
 			if !st.seenOnline {
 				continue
@@ -181,7 +229,7 @@ func (w *phoneWatch) check(ctx context.Context, settings alertSettings, devices 
 				continue
 			}
 			st.emailed = true
-			st.offlineUsers = offlineLogins(device)
+			st.offlineUsers = offlineLogins(device, st.seenUsers)
 			did = append(did, "offline "+device.IP)
 		default:
 			// No number or turned off: nothing to watch.

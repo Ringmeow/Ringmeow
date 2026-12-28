@@ -351,3 +351,63 @@ func TestPhoneBackMailIsAboutThePhoneThatWentOffline(t *testing.T) {
 		t.Fatalf("mixed address: %q", sent)
 	}
 }
+
+func TestPhoneMailsFollowTheLoginsThatWereOnline(t *testing.T) {
+	var sent []string
+	w := &phoneWatch{zone: time.UTC, send: func(_ context.Context, _ alertSettings, subject, text string) error {
+		sent = append(sent, subject+"\n"+text)
+		return nil
+	}}
+	s := mailOK
+	s.PhoneOffline = true
+	row := func(state string, exts ...sipExtensionStatus) []sipDeviceStatus {
+		return []sipDeviceStatus{{IP: "192.168.1.50", State: state, Extensions: exts}}
+	}
+	start := time.Date(2026, 12, 27, 20, 0, 0, 0, time.UTC)
+	at := func(minutes int) time.Time { return start.Add(time.Duration(minutes) * time.Minute) }
+	ctx := t.Context()
+	waiting := func(user string) sipExtensionStatus { return sipExtensionStatus{user, "Waiting for registration"} }
+	online := func(user string) sipExtensionStatus { return sipExtensionStatus{user, "Registered"} }
+
+	// 6002 is set up for this phone but has never logged in: only 6001 has
+	// to be back for the "back online" e-mail, and later outages are sent.
+	w.check(ctx, s, row("Registered", online("6001"), waiting("6002")), at(0))
+	w.check(ctx, s, row("Waiting for registration", waiting("6001"), waiting("6002")), at(1))
+	w.check(ctx, s, row("Waiting for registration", waiting("6001"), waiting("6002")), at(12))
+	w.check(ctx, s, row("Registered", online("6001"), waiting("6002")), at(13))
+	if len(sent) != 2 || !strings.Contains(sent[1], "again at 20:13") {
+		t.Fatalf("a login never used held back the back-online e-mail: %q", sent)
+	}
+	w.check(ctx, s, row("Waiting for registration", waiting("6001"), waiting("6002")), at(20))
+	w.check(ctx, s, row("Waiting for registration", waiting("6001"), waiting("6002")), at(31))
+	if len(sent) != 3 {
+		t.Fatalf("the next outage was not sent: %q", sent)
+	}
+
+	// 6001 is replaced by 6003 while it is offline: nothing is sent about
+	// 6001 coming back, and 6003 is watched once it logs in.
+	w.check(ctx, s, row("Registered", online("6003")), at(40))
+	if len(sent) != 3 {
+		t.Fatalf("the replacement login confirmed the old one: %q", sent)
+	}
+	w.check(ctx, s, row("Waiting for registration", waiting("6003")), at(41))
+	w.check(ctx, s, row("Waiting for registration", waiting("6003")), at(52))
+	w.check(ctx, s, row("Registered", online("6003")), at(53))
+	if len(sent) != 5 || !strings.Contains(sent[3], "since 20:41") || !strings.Contains(sent[4], "offline since 20:41") || !strings.Contains(sent[4], "again at 20:53") {
+		t.Fatalf("the replacement login is not watched: %q", sent)
+	}
+
+	// Replaced while offline and the replacement not logged in yet: no
+	// outage for it until it has been online.
+	w.check(ctx, s, row("Waiting for registration", waiting("6003")), at(60))
+	w.check(ctx, s, row("Waiting for registration", waiting("6003")), at(71))
+	w.check(ctx, s, row("Waiting for registration", waiting("6004")), at(72))
+	w.check(ctx, s, row("Waiting for registration", waiting("6004")), at(90))
+	if len(sent) != 6 {
+		t.Fatalf("a login never online was reported offline: %q", sent)
+	}
+	w.check(ctx, s, row("Registered", online("6004")), at(91))
+	if len(sent) != 6 {
+		t.Fatalf("a back-online e-mail for a replaced login: %q", sent)
+	}
+}
