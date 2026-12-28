@@ -335,7 +335,7 @@ func (p *adminPasswords) saveDND(ctx context.Context, account string, schedule d
 		return err
 	}
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	defer p.unlock()
 	next := p.values
 	next.DND = maps.Clone(next.DND)
 	if next.DND == nil {
@@ -351,7 +351,7 @@ func (p *adminPasswords) saveDND(ctx context.Context, account string, schedule d
 
 func (p *adminPasswords) noteDND(ctx context.Context, account string, at time.Time, reason string) error {
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	defer p.unlock()
 	next := p.values
 	next.DNDHistory = maps.Clone(next.DNDHistory)
 	if next.DNDHistory == nil {

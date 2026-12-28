@@ -192,8 +192,14 @@ var errAlertPasswordNeeded = errors.New("Not saved yet. The mail server or SMTP 
 // sent to a different server. When either changed it asks for the password
 // instead of saving without one.
 func (p *adminPasswords) saveAlerts(ctx context.Context, requested alertSettings, admin string) error {
+	return p.saveAlertsAndBackupKey(ctx, requested, admin, nil)
+}
+
+// saveAlertsAndBackupKey also saves a new key for e-mailed backups, in one
+// go: a new address never gets backups that open with the old password.
+func (p *adminPasswords) saveAlertsAndBackupKey(ctx context.Context, requested alertSettings, admin string, key *backupMail) error {
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	defer p.unlock()
 	if !p.values.matchesAdmin(admin) {
 		return errors.New("The current admin password is incorrect.")
 	}
@@ -211,6 +217,9 @@ func (p *adminPasswords) saveAlerts(ctx context.Context, requested alertSettings
 	}
 	next := p.values
 	next.Alerts = checked
+	if key != nil {
+		next.BackupMail = *key
+	}
 	if err := p.persist(ctx, next); err != nil {
 		return errors.New("Could not save the alert settings.")
 	}

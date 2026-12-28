@@ -415,7 +415,11 @@ func (b *bridge) takeMessage(ctx context.Context, call *meowcaller.Call, identit
 	// Stopping Ringmeow waits until the message is saved.
 	b.voicemail.saving.Add(1)
 	defer b.voicemail.saving.Done()
-	pcm, answered := b.voicemail.take(ctx, call)
+	account := ""
+	if b.account != nil {
+		account = b.account()
+	}
+	pcm, answered := b.voicemail.take(ctx, call, account)
 	if answered && call.State() != meowcaller.CallPhaseEnded {
 		_ = call.Hangup()
 	}
@@ -423,10 +427,7 @@ func (b *bridge) takeMessage(ctx context.Context, call *meowcaller.Call, identit
 		return 0
 	}
 	seconds = max(1, len(pcm)/(voicemailRate*2))
-	message := voicemailMessage{ID: newVoicemailID(), At: time.Now(), Caller: callerLabel(identity), Number: callerNumber(identity), Seconds: seconds}
-	if b.account != nil {
-		message.Account = b.account()
-	}
+	message := voicemailMessage{ID: newVoicemailID(), At: time.Now(), Caller: callerLabel(identity), Number: callerNumber(identity), Account: account, Seconds: seconds}
 	b.voicemail.save(message, pcm)
 	return seconds
 }

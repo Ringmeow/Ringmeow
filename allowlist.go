@@ -96,7 +96,8 @@ type allowedCallers struct {
 	// ignoredFile: a plain list file is in the settings folder but will not
 	// be read, because the list is already in the encrypted database.
 	ignoredFile bool
-	mu          sync.RWMutex
+	mu          sync.RWMutex // held only for a moment: calls read the lists
+	changing    sync.Mutex   // held while a change is saved
 	db          *sql.DB
 	name        string // "allow" or "block"
 	legacy      string // plain file imported at startup
@@ -249,8 +250,10 @@ func (l *allowedCallers) list() []caller {
 }
 
 func (l *allowedCallers) change(key string, replacement *caller) error {
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	// changing keeps changes one after another; mu is taken only to swap in
+	// the saved list, so a call never waits for the save.
+	l.changing.Lock()
+	defer l.changing.Unlock()
 	rows := uniqueCallers(l.entries)
 	if key != "" {
 		entry, ok := l.entries[key]
@@ -315,6 +318,8 @@ func (l *allowedCallers) change(key string, replacement *caller) error {
 		// The invalid file was copied aside above; the database now holds the list.
 		_ = os.Remove(l.legacy)
 	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	l.entries = index
 	l.invalid = false
 	return nil

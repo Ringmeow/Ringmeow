@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"log"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -31,6 +32,9 @@ type voicemailSettings struct {
 	After int  `json:",omitempty"` // seconds before it answers; 0 means the default
 	Keep  int  `json:",omitempty"` // days a message is kept; 0 means the default
 	Mail  bool `json:",omitempty"` // e-mail each message, with the Alerts e-mail settings
+	// MailTo is where an account's messages go; without one, they go to the
+	// address under Alerts. Replaced, never changed.
+	MailTo map[string]string `json:",omitempty"`
 }
 
 const (
@@ -71,6 +75,18 @@ func (s voicemailSettings) validate() (voicemailSettings, error) {
 	if !slices.Contains(voicemailKeeps, s.KeepDays()) {
 		return s, errors.New("Choose how long to keep messages.")
 	}
+	to := make(map[string]string)
+	for account, address := range s.MailTo {
+		if strings.TrimSpace(address) == "" {
+			continue
+		}
+		plain, err := plainAddress(address)
+		if err != nil {
+			return s, errors.New("Enter each voicemail e-mail address like you@example.com, or leave it blank.")
+		}
+		to[account] = plain
+	}
+	s.MailTo = to
 	return s, nil
 }
 
@@ -90,10 +106,13 @@ const minVoicemailSpeech = 15
 // voicemailBox holds the settings, the greeting and the saved messages.
 type voicemailBox struct {
 	settings atomic.Pointer[voicemailSettings]
-	greeting atomic.Pointer[[]float32] // the greeting and the tone, ready to play
-	own      atomic.Bool               // greeting is your own, not the ready-made one
-	times    voicemailTimes
-	db       *sql.DB
+	// greetings holds each greeting with its tone, ready to play: by
+	// account, and "" for every account without its own. An account that is
+	// not there, or no "", means the ready-made one. Replaced, never changed.
+	greetings atomic.Pointer[map[string][]float32]
+	readyMade []float32
+	times     voicemailTimes
+	db        *sql.DB
 	// saving counts messages being saved, so stopping Ringmeow waits for them.
 	saving sync.WaitGroup
 	// mailNow wakes the e-mail worker.
@@ -105,7 +124,8 @@ type voicemailBox struct {
 func newVoicemailBox(db *sql.DB) *voicemailBox {
 	v := &voicemailBox{db: db, times: defaultVoicemailTimes, mailNow: make(chan struct{}, 1), line: func(string) string { return "" }}
 	v.settings.Store(&voicemailSettings{})
-	v.useGreeting(nil)
+	v.readyMade = withBeep(readyMadeGreeting())
+	v.greetings.Store(&map[string][]float32{})
 	return v
 }
 
@@ -116,18 +136,36 @@ func (v *voicemailBox) after() time.Duration {
 	return time.Duration(v.settings.Load().AfterSeconds()) * time.Second
 }
 
-// useGreeting sets the greeting from 16 kHz mono samples; none means the
-// ready-made one. The tone follows it.
-func (v *voicemailBox) useGreeting(own []float32) {
-	v.own.Store(len(own) > 0)
+// useGreeting sets an account's greeting from 16 kHz mono samples; none
+// removes it. The account "" stands for every account without its own.
+func (v *voicemailBox) useGreeting(account string, own []float32) {
+	next := maps.Clone(*v.greetings.Load())
 	if len(own) == 0 {
-		own = readyMadeGreeting()
+		delete(next, account)
+	} else {
+		next[account] = withBeep(own)
 	}
-	full := make([]float32, 0, len(own)+meowcaller.SampleRate)
-	full = append(full, own...)
+	v.greetings.Store(&next)
+}
+
+// greeting is what callers of an account hear, with the tone. It never waits.
+func (v *voicemailBox) greeting(account string) []float32 {
+	own := *v.greetings.Load()
+	if greeting, ok := own[account]; ok {
+		return greeting
+	}
+	if greeting, ok := own[""]; ok {
+		return greeting
+	}
+	return v.readyMade
+}
+
+// withBeep adds the tone after a greeting.
+func withBeep(greeting []float32) []float32 {
+	full := make([]float32, 0, len(greeting)+meowcaller.SampleRate)
+	full = append(full, greeting...)
 	full = append(full, make([]float32, meowcaller.SampleRate/5)...)
-	full = append(full, voicemailBeep()...)
-	v.greeting.Store(&full)
+	return append(full, voicemailBeep()...)
 }
 
 // The ready-made greeting: "Hi! Sorry, we can't come to the phone right
@@ -263,11 +301,11 @@ type voicemailCall interface {
 	Answer() error
 }
 
-// take answers the call, plays the greeting and records until the caller
+// take answers the call, plays the account's greeting and records until the caller
 // hangs up (ctx ends), stops talking or reaches the limit. It returns the
 // message (8 kHz 16-bit mono), or nil when none was left. answered reports
 // whether WhatsApp accepted the answer.
-func (v *voicemailBox) take(ctx context.Context, call voicemailCall) (pcm []byte, answered bool) {
+func (v *voicemailBox) take(ctx context.Context, call voicemailCall, account string) (pcm []byte, answered bool) {
 	ready := make(chan struct{})
 	var once sync.Once
 	call.OnReady(func() { once.Do(func() { close(ready) }) })
@@ -290,7 +328,7 @@ func (v *voicemailBox) take(ctx context.Context, call voicemailCall) (pcm []byte
 	if !wait(ready, v.times.ready) {
 		return nil, true
 	}
-	greeting := *v.greeting.Load()
+	greeting := v.greeting(account)
 	source := &memorySource{samples: greeting, done: make(chan struct{})}
 	call.Play(source)
 	length := time.Duration(len(greeting)) * time.Second / meowcaller.SampleRate
@@ -516,6 +554,9 @@ func (v *voicemailBox) sendMails(ctx context.Context, alerts func() alertSetting
 		if !v.settings.Load().Mail {
 			continue
 		}
+		if own := v.settings.Load().MailTo[m.Account]; own != "" {
+			settings.To = own
+		}
 		if err := send(ctx, settings, subject, text, mailFile{Name: voicemailFileName(m, time.Local), Type: "audio/wav", Data: wav}); err != nil {
 			if ctx.Err() != nil {
 				return
@@ -595,31 +636,41 @@ func parseGreeting(wav []byte) ([]float32, error) {
 	return nil, errGreetingFormat
 }
 
-const greetingTable = `CREATE TABLE IF NOT EXISTS ringmeow_voicemail_greeting (id INTEGER PRIMARY KEY CHECK(id=1), value BLOB NOT NULL)`
+const greetingTable = `CREATE TABLE IF NOT EXISTS ringmeow_voicemail_greetings (account TEXT PRIMARY KEY, value BLOB NOT NULL)`
 
-// loadGreeting reads your own greeting from the settings database, where
-// backups include it. nil means the ready-made one.
-func loadGreeting(ctx context.Context, db *sql.DB) ([]byte, error) {
+// loadGreetings reads your own greetings from the settings database, where
+// backups include them: by account, and "" for all others.
+func loadGreetings(ctx context.Context, db *sql.DB) (map[string][]byte, error) {
 	if _, err := db.ExecContext(ctx, greetingTable); err != nil {
 		return nil, err
 	}
-	var wav []byte
-	err := db.QueryRowContext(ctx, `SELECT value FROM ringmeow_voicemail_greeting WHERE id = 1`).Scan(&wav)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
+	rows, err := db.QueryContext(ctx, `SELECT account, value FROM ringmeow_voicemail_greetings`)
+	if err != nil {
+		return nil, err
 	}
-	return wav, err
+	defer rows.Close()
+	greetings := make(map[string][]byte)
+	for rows.Next() {
+		var account string
+		var wav []byte
+		if err := rows.Scan(&account, &wav); err != nil {
+			return nil, err
+		}
+		greetings[account] = wav
+	}
+	return greetings, rows.Err()
 }
 
-func saveGreeting(ctx context.Context, db *sql.DB, wav []byte) error {
+// saveGreeting keeps an account's greeting, or removes it when wav is nil.
+func saveGreeting(ctx context.Context, db *sql.DB, account string, wav []byte) error {
 	if _, err := db.ExecContext(ctx, greetingTable); err != nil {
 		return err
 	}
 	if wav == nil {
-		_, err := db.ExecContext(ctx, `DELETE FROM ringmeow_voicemail_greeting`)
+		_, err := db.ExecContext(ctx, `DELETE FROM ringmeow_voicemail_greetings WHERE account = ?`, account)
 		return err
 	}
-	_, err := db.ExecContext(ctx, `INSERT INTO ringmeow_voicemail_greeting (id, value) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET value = excluded.value`, wav)
+	_, err := db.ExecContext(ctx, `INSERT INTO ringmeow_voicemail_greetings (account, value) VALUES (?, ?) ON CONFLICT(account) DO UPDATE SET value = excluded.value`, account, wav)
 	return err
 }
 

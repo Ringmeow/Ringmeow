@@ -91,9 +91,9 @@ func TestVoicemailRecordsAfterTheGreeting(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 		call.say(10, 0.2) // 0.6 s of speech, then silence
 	}()
-	pcm, answered := box.take(t.Context(), call)
-	if !answered || call.heard < len(*box.greeting.Load()) {
-		t.Fatalf("answered %v, greeting played %d of %d samples", answered, call.heard, len(*box.greeting.Load()))
+	pcm, answered := box.take(t.Context(), call, "")
+	if !answered || call.heard < len(box.greeting("")) {
+		t.Fatalf("answered %v, greeting played %d of %d samples", answered, call.heard, len(box.greeting("")))
 	}
 	if want := 6 * voicemailRate * 2 / 10; len(pcm) != want {
 		t.Fatalf("message is %d bytes, want %d", len(pcm), want)
@@ -110,19 +110,19 @@ func TestVoicemailKeepsNothingWhenNothingWasSaid(t *testing.T) {
 	call := &fakeVoicemailCall{greeted: make(chan struct{})}
 	inner := call.greeted
 	go func() { <-inner; time.Sleep(20 * time.Millisecond); call.say(5, 0.001); call.say(1, 0.2) }()
-	if pcm, answered := box.take(t.Context(), call); !answered || pcm != nil {
+	if pcm, answered := box.take(t.Context(), call, ""); !answered || pcm != nil {
 		t.Fatalf("kept %d bytes of silence and a click", len(pcm))
 	}
 
 	refused := &fakeVoicemailCall{greeted: make(chan struct{}), refuse: true}
-	if pcm, answered := box.take(t.Context(), refused); answered || pcm != nil {
+	if pcm, answered := box.take(t.Context(), refused, ""); answered || pcm != nil {
 		t.Fatal("a call WhatsApp did not let voicemail answer counted as answered")
 	}
 
 	hungUp, cancel := context.WithCancel(t.Context())
 	early := &fakeVoicemailCall{greeted: make(chan struct{})}
 	cancel()
-	if pcm, _ := box.take(hungUp, early); pcm != nil {
+	if pcm, _ := box.take(hungUp, early, ""); pcm != nil {
 		t.Fatal("a caller who hung up during the greeting left a message")
 	}
 }
@@ -132,7 +132,7 @@ func TestVoicemailStopsAtTheLongestMessageAndWhenTheCallerHangsUp(t *testing.T) 
 	box.times.silence = 10 * time.Second
 	call := &fakeVoicemailCall{greeted: make(chan struct{})}
 	go func() { <-call.greeted; time.Sleep(20 * time.Millisecond); call.say(100, 0.2) }() // 6 s in one go
-	pcm, _ := box.take(t.Context(), call)
+	pcm, _ := box.take(t.Context(), call, "")
 	if len(pcm) == 0 || len(pcm) > 2*voicemailRate*2 {
 		t.Fatalf("message of %d bytes, want at most 2 seconds", len(pcm))
 	}
@@ -140,7 +140,7 @@ func TestVoicemailStopsAtTheLongestMessageAndWhenTheCallerHangsUp(t *testing.T) 
 	ctx, hangUp := context.WithCancel(t.Context())
 	call = &fakeVoicemailCall{greeted: make(chan struct{})}
 	go func() { <-call.greeted; time.Sleep(20 * time.Millisecond); call.say(10, 0.2); hangUp() }()
-	if pcm, _ := box.take(ctx, call); len(pcm) != 6*voicemailRate*2/10 {
+	if pcm, _ := box.take(ctx, call, ""); len(pcm) != 6*voicemailRate*2/10 {
 		t.Fatalf("message of %d bytes after the caller hung up", len(pcm))
 	}
 }
@@ -383,8 +383,40 @@ func TestGreetingFormat(t *testing.T) {
 	}
 }
 
+// Each account's messages go to its own address, or to the one under Alerts.
+func TestVoicemailMailsGoToEachAccountsAddress(t *testing.T) {
+	box := voicemailTestBox(t)
+	wanted, err := voicemailSettings{On: true, Mail: true, MailTo: map[string]string{"441": " shop@example.com ", "442": ""}}.validate()
+	if err != nil || len(wanted.MailTo) != 1 {
+		t.Fatal(wanted, err)
+	}
+	if _, err := (voicemailSettings{MailTo: map[string]string{"441": "not an address"}}).validate(); err == nil {
+		t.Fatal("something that is not an address was accepted")
+	}
+	box.settings.Store(&wanted)
+	for i, account := range []string{"441", "442"} {
+		if err := box.store(t.Context(), voicemailMessage{ID: account, Account: account, At: time.Unix(int64(i), 0)}, make([]byte, 1600), true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var to []string
+	alerts := alertSettings{To: "me@example.com", From: "b@example.com", Host: "smtp.example.com", Port: 465, Security: "tls"}
+	box.sendMails(t.Context(), func() alertSettings { return alerts }, func(_ context.Context, s alertSettings, _, _ string, _ mailFile) error {
+		to = append(to, s.To)
+		return nil
+	}, time.Unix(1, 0))
+	if len(to) != 2 || to[0] != "shop@example.com" || to[1] != "me@example.com" {
+		t.Fatal(to)
+	}
+}
+
+func hasOwn(box *voicemailBox) bool { return (*box.greetings.Load())[""] != nil }
+
 func TestVoicemailPage(t *testing.T) {
 	ctx := t.Context()
+	linked := func() []voicemailAccount {
+		return []voicemailAccount{{ID: "p1", Name: "Home", identity: "441"}, {ID: "p2", Name: "Shop", identity: "442"}}
+	}
 	db, err := openSessionDB(filepath.Join(t.TempDir(), "state.db"), strings.Repeat("a1", 32))
 	if err != nil {
 		t.Fatal(err)
@@ -400,7 +432,7 @@ func TestVoicemailPage(t *testing.T) {
 	mux := http.NewServeMux()
 	var status int
 	var message string
-	voicemailRoutes(mux, box, passwords, func(_ http.ResponseWriter, _ *http.Request, code int, text string, _ bool, _ ...string) {
+	voicemailRoutes(mux, box, passwords, linked, func(_ http.ResponseWriter, _ *http.Request, code int, text string, _ bool, _ ...string) {
 		status, message = code, text
 	})
 	post := func(path string, form url.Values) {
@@ -422,7 +454,7 @@ func TestVoicemailPage(t *testing.T) {
 	}
 
 	// Your own greeting, kept over a restart, then the ready-made one.
-	ready := len(*box.greeting.Load())
+	ready := len(box.greeting(""))
 	upload := func(wav []byte) {
 		var body bytes.Buffer
 		form := multipart.NewWriter(&body)
@@ -437,30 +469,58 @@ func TestVoicemailPage(t *testing.T) {
 		mux.ServeHTTP(httptest.NewRecorder(), r)
 	}
 	upload([]byte("not a sound"))
-	if status != http.StatusBadRequest || box.own.Load() {
+	if status != http.StatusBadRequest || hasOwn(box) {
 		t.Fatal("a file that is not sound became the greeting")
 	}
 	upload(voicemailWAV(make([]byte, 64000), 16000))
-	if status != http.StatusOK || !box.own.Load() || len(*box.greeting.Load()) == ready {
+	if status != http.StatusOK || !hasOwn(box) || len(box.greeting("")) == ready {
 		t.Fatal("the greeting was not saved:", message)
 	}
-	own := len(*box.greeting.Load())
+	own := len(box.greeting(""))
+
+	// One account with its own; the other keeps the one for all accounts.
+	uploadFor := func(account string, wav []byte) {
+		var body bytes.Buffer
+		form := multipart.NewWriter(&body)
+		_ = form.WriteField("account", account)
+		part, _ := form.CreateFormFile("greeting", "greeting.wav")
+		_, _ = part.Write(wav)
+		form.Close()
+		r := httptest.NewRequest("POST", "/voicemail/greeting", &body)
+		r.Header.Set("Content-Type", form.FormDataContentType())
+		if err := r.ParseMultipartForm(maxGreetingUpload); err != nil {
+			t.Fatal(err)
+		}
+		mux.ServeHTTP(httptest.NewRecorder(), r)
+	}
+	uploadFor("p2", voicemailWAV(make([]byte, 96000), 16000))
+	if status != http.StatusOK || !strings.Contains(message, "Shop") || len(box.greeting("442")) != own+16000 || len(box.greeting("441")) != own {
+		t.Fatal("the account's own greeting:", message, len(box.greeting("442")), len(box.greeting("441")), own)
+	}
+	uploadFor("gone", voicemailWAV(make([]byte, 96000), 16000))
+	if status != http.StatusBadRequest || len(box.greeting("")) != own {
+		t.Fatal("a greeting was saved for an account that is not linked")
+	}
 	box.close()
 	box = startVoicemail(ctx, passwords, path, strings.Repeat("a1", 32))
-	if !box.on() || !box.own.Load() || len(*box.greeting.Load()) != own {
+	if !box.on() || !hasOwn(box) || len(box.greeting("")) != own || len(box.greeting("442")) != own+16000 {
 		t.Fatal("the settings or the greeting were lost in a restart")
 	}
 	// Backups hold the greeting, not the messages.
 	var greetings int
-	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM ringmeow_voicemail_greeting").Scan(&greetings); err != nil || greetings != 1 {
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM ringmeow_voicemail_greetings").Scan(&greetings); err != nil || greetings != 2 {
 		t.Fatal(greetings, err)
 	}
 	mux = http.NewServeMux()
-	voicemailRoutes(mux, box, passwords, func(_ http.ResponseWriter, _ *http.Request, code int, text string, _ bool, _ ...string) {
+	voicemailRoutes(mux, box, passwords, linked, func(_ http.ResponseWriter, _ *http.Request, code int, text string, _ bool, _ ...string) {
 		status, message = code, text
 	})
-	post("/voicemail/greeting", url.Values{"action": {"reset"}})
-	if status != http.StatusOK || box.own.Load() || len(*box.greeting.Load()) != ready {
+	post("/voicemail/greeting", url.Values{"action": {"reset"}, "account": {"p2"}})
+	if status != http.StatusOK || len(box.greeting("442")) != own {
+		t.Fatal("the account did not go back to the greeting for all accounts:", message)
+	}
+	post("/voicemail/greeting", url.Values{"action": {"reset"}, "account": {"all"}})
+	if status != http.StatusOK || hasOwn(box) || len(box.greeting("")) != ready {
 		t.Fatal("the ready-made greeting did not come back:", message)
 	}
 
@@ -480,7 +540,7 @@ func TestVoicemailPage(t *testing.T) {
 		t.Fatal(reply.Code)
 	}
 	var page bytes.Buffer
-	view := dashboardView{Version: "test", DNDOverview: "Off", Voicemail: box.view(ctx, passwords.snapshot(), time.UTC)}
+	view := dashboardView{Version: "test", DNDOverview: "Off", Voicemail: box.view(ctx, passwords.snapshot(), linked(), time.UTC)}
 	if err := dashboardTemplate.Execute(&page, view); err != nil {
 		t.Fatal(err)
 	}
@@ -490,11 +550,11 @@ func TestVoicemailPage(t *testing.T) {
 		}
 	}
 	post("/voicemail/message", url.Values{"action": {"heard"}, "id": {"abc"}})
-	if box.view(ctx, passwords.snapshot(), time.UTC).New != 0 {
+	if box.view(ctx, passwords.snapshot(), linked(), time.UTC).New != 0 {
 		t.Fatal("playing the message did not mark it as heard")
 	}
 	post("/voicemail/message", url.Values{"action": {"delete"}, "id": {"abc"}})
-	if len(box.view(ctx, passwords.snapshot(), time.UTC).Messages) != 0 {
+	if len(box.view(ctx, passwords.snapshot(), linked(), time.UTC).Messages) != 0 {
 		t.Fatal("the message was not deleted")
 	}
 	box.close()
@@ -503,7 +563,7 @@ func TestVoicemailPage(t *testing.T) {
 	}
 	// Without its file, voicemail is off and calls are as before.
 	var none *voicemailBox
-	if none.on() || newVoicemailBox(nil).on() || none.view(ctx, passwords.snapshot(), time.UTC).Available {
+	if none.on() || newVoicemailBox(nil).on() || none.view(ctx, passwords.snapshot(), linked(), time.UTC).Available {
 		t.Fatal("voicemail without its messages must be off")
 	}
 }

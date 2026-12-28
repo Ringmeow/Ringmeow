@@ -37,6 +37,7 @@ type passwordValues struct {
 	HTTPDisabled          bool              `json:",omitempty"`
 	SIPTransport          string            `json:",omitempty"`
 	OutgoingCalls         bool              `json:",omitempty"`
+	MailReset             bool              `json:",omitempty"` // a forgotten admin password can be reset by e-mail
 	OutgoingRegion        string            `json:",omitempty"`
 	AllowAllCalls         bool              `json:",omitempty"`
 	Alerts                alertSettings     `json:",omitempty"`
@@ -113,6 +114,38 @@ type adminPasswords struct {
 	// webhookNow is a copy of webhookState, replaced whenever the webhook
 	// settings change, so a call can read them without waiting for mu.
 	webhookNow atomic.Pointer[webhookSettings]
+	// callNow is what a call needs to know, replaced whenever anything
+	// changes, so a call can read it without waiting for mu.
+	callNow atomic.Pointer[callState]
+}
+
+// callState is a copy of the settings and lines for a call. A call must
+// never wait for mu, which a save can hold for seconds; while a save is in
+// progress it sees the settings from before it.
+type callState struct {
+	values passwordValues
+	routes map[string]*registrar
+}
+
+// publishCallState replaces the copy calls read. The caller holds mu.
+func (p *adminPasswords) publishCallState() {
+	p.callNow.Store(&callState{values: p.values, routes: maps.Clone(p.routes)})
+}
+
+// unlock publishes what changed and releases mu after a change.
+func (p *adminPasswords) unlock() {
+	p.publishCallState()
+	p.mu.Unlock()
+}
+
+// forCall is the settings and lines for a call, without waiting.
+func (p *adminPasswords) forCall() callState {
+	if now := p.callNow.Load(); now != nil {
+		return *now
+	}
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return callState{values: p.values, routes: maps.Clone(p.routes)}
 }
 
 func (p *adminPasswords) snapshot() passwordValues {
@@ -179,6 +212,17 @@ func (p *adminPasswords) change(current, replacement, confirmation, sipUser stri
 }
 
 func (p *adminPasswords) changePassword(current, replacement, confirmation, sipUser string, sip *registrar, setup bool) error {
+	return p.replacePassword(current, replacement, confirmation, sipUser, sip, setup, func(v passwordValues) bool {
+		if setup {
+			return v.AdminSetupPending || p.setupCodePath != "" && v.Admin == p.setupCredential
+		}
+		return v.matchesAdmin(current)
+	})
+}
+
+// replacePassword changes a password if allowed says the saved settings let
+// it, which it is asked with p.mu held.
+func (p *adminPasswords) replacePassword(current, replacement, confirmation, sipUser string, sip *registrar, setup bool, allowed func(passwordValues) bool) error {
 	if replacement != confirmation {
 		return errors.New("The new passwords do not match.")
 	}
@@ -186,8 +230,8 @@ func (p *adminPasswords) changePassword(current, replacement, confirmation, sipU
 		return errors.New("Use 24 to 128 characters without leading or trailing spaces.")
 	}
 	p.mu.Lock()
-	defer p.mu.Unlock()
-	if (setup && !(p.values.AdminSetupPending || p.setupCodePath != "" && p.values.Admin == p.setupCredential)) || (!setup && !p.values.matchesAdmin(current)) {
+	defer p.unlock()
+	if !allowed(p.values) {
 		return errors.New("The current admin password is incorrect.")
 	}
 	next := p.values
@@ -380,6 +424,7 @@ func loadAdminPasswordsForSetup(ctx context.Context, db *sql.DB, legacyPath, use
 	}
 	p := &adminPasswords{db: db, values: values}
 	p.publishWebhookState()
+	p.publishCallState()
 	if migrate {
 		if err = p.persist(ctx, values); err != nil {
 			return nil, err
@@ -390,7 +435,7 @@ func loadAdminPasswordsForSetup(ctx context.Context, db *sql.DB, legacyPath, use
 
 func (p *adminPasswords) setAllowAll(ctx context.Context, enabled bool) error {
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	defer p.unlock()
 	next := p.values
 	next.AllowAllCalls = enabled
 	if err := p.persist(ctx, next); err != nil {
@@ -402,7 +447,7 @@ func (p *adminPasswords) setAllowAll(ctx context.Context, enabled bool) error {
 
 func (p *adminPasswords) saveOutgoingCalls(ctx context.Context, enabled bool, region, admin string) error {
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	defer p.unlock()
 	if !p.values.matchesAdmin(admin) {
 		return errors.New("The current admin password is incorrect.")
 	}
@@ -421,7 +466,7 @@ func (p *adminPasswords) saveOutgoingCalls(ctx context.Context, enabled bool, re
 
 func (p *adminPasswords) finishGuide(ctx context.Context) error {
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	defer p.unlock()
 	if !p.values.GuidePending {
 		return nil
 	}

@@ -184,6 +184,9 @@ type dashboardView struct {
 	WhatsNew              string
 	UpdatePending         bool
 	Voicemail             voicemailView
+	Reset                 *resetView // the forgotten password page
+	MailReset             bool
+	ResetMailReady        bool // the e-mail settings it needs are saved
 }
 
 // dashboardSection keeps form results on the page where the user submitted them.
@@ -206,7 +209,7 @@ func dashboardSection(path, dndID string) string {
 		return "webhook"
 	case "/sip-devices", "/shared-line", "/sip-device-name", "/sip-devices/test-ring", "/sip-devices/add-phone":
 		return "sip-setup"
-	case "/password":
+	case "/password", "/password-reset":
 		return "passwords"
 	case "/ports":
 		return "connection"
@@ -400,6 +403,20 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		}
 		return accounts.find(id)
 	}
+	// voicemailAccounts lists the linked accounts, by the names shown.
+	voicemailAccounts := func() []voicemailAccount {
+		if accounts == nil {
+			return nil
+		}
+		settings := passwords.snapshot()
+		var linked []voicemailAccount
+		for _, pair := range accounts.list() {
+			if identity := pair.sipIdentity(); identity != "" {
+				linked = append(linked, voicemailAccount{ID: pair.id, Name: callLineTitle(accounts, settings, identity), identity: identity})
+			}
+		}
+		return linked
+	}
 	renderDashboard := func(w http.ResponseWriter, r *http.Request, status int, message string, passwordChanged bool, updateTag string, nextAddress ...string) {
 		rows, overview := listStatus()
 		view := dashboardView{Version: appVersion, Accounts: rows, CanAddAccount: accounts != nil, FormToken: formToken, CanRestart: p.restart != nil, AllowListWarning: callers.invalidFile(), CallerFileIgnored: callers.fileIgnored() || callers.blocked.fileIgnored(), Status: overview, Callers: callers.list(), Message: message, Failed: status >= 400, PasswordChanged: passwordChanged, ShowPasswords: r.URL.Path == "/password"}
@@ -483,10 +500,11 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		view.AllowAll = settings.AllowAllCalls
 		view.SharedLineEnabled = !settings.SharedSIPDisabled
 		view.OutgoingCalls = settings.OutgoingCalls
+		view.MailReset, view.ResetMailReady = settings.MailReset, settings.Alerts.mailReady()
 		view.OutgoingRegion = settings.OutgoingRegion
 		view.DiallingRegions = diallingRegions()
 		view.ShowOutgoing = r.URL.Path == "/outgoing"
-		view.Voicemail = connection.voicemail.view(r.Context(), settings, time.Local)
+		view.Voicemail = connection.voicemail.view(r.Context(), settings, voicemailAccounts(), time.Local)
 		view.Alerts = settings.Alerts
 		if typed, ok := r.Context().Value(typedAlertsKey{}).(alertSettings); ok {
 			view.Alerts = typed
@@ -636,6 +654,8 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			message = "Sign in to see how the update went."
 		} else if r.URL.Query().Get("signedout") == "expired" {
 			message = "You were signed out to keep your Dashboard safe. Sign in to carry on where you were."
+		} else if r.URL.Query().Get("reset") == "1" {
+			message = "Password changed. Sign in with your new password."
 		} else if r.URL.Query().Get("mfa") == "disabled" {
 			message = "Two-step verification is disabled. Sign in again."
 		}
@@ -668,6 +688,33 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		log.Printf("Ringmeow Dashboard authentication rate limited from %s", ip) // #nosec G706 -- a parsed IP address, which cannot contain line breaks
 		return false
 	}
+	registerPasswordReset(mux, newPasswordReset(passwords, connection, loginNow), connection.localAdmin, loginSlots, allowLogin,
+		func(w http.ResponseWriter, _ *http.Request, status int, message string, reset resetView) {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.WriteHeader(status)
+			_ = signInTemplate.Execute(w, dashboardView{Version: appVersion, FormToken: formToken, Message: message, Failed: status >= 400, Reset: &reset, MFAEnabled: len(passwords.snapshot().MFA.Secret) != 0})
+		})
+	mux.HandleFunc("POST /password-reset", func(w http.ResponseWriter, r *http.Request) {
+		on := r.PostForm.Get("mail-reset") == "yes"
+		values := passwords.snapshot()
+		if !values.matchesAdmin(r.PostForm.Get("password")) {
+			render(w, r, http.StatusForbidden, "The current admin password is incorrect.", false)
+			return
+		}
+		if on && !values.Alerts.mailReady() {
+			render(w, r, http.StatusBadRequest, "Save your e-mail settings under Alerts first.", false)
+			return
+		}
+		if err := passwords.update(r.Context(), func(v *passwordValues) { v.MailReset = on }); err != nil {
+			render(w, r, http.StatusInternalServerError, "The setting could not be saved.", false)
+			return
+		}
+		message := "A forgotten password can now be reset by e-mail."
+		if !on {
+			message = "A forgotten password can now only be reset on the server."
+		}
+		render(w, r, http.StatusOK, message, false)
+	})
 	mux.HandleFunc("POST /login", func(w http.ResponseWriter, r *http.Request) {
 		select {
 		case loginSlots <- struct{}{}:
@@ -1013,7 +1060,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		render(w, r, status, message, false)
 	}
 	mux.HandleFunc("POST /test-ring", phoneTest)
-	voicemailRoutes(mux, connection.voicemail, passwords, render)
+	voicemailRoutes(mux, connection.voicemail, passwords, voicemailAccounts, render)
 	mux.HandleFunc("POST /calls/clear", func(w http.ResponseWriter, r *http.Request) {
 		if err := passwords.clearCalls(r.Context()); err != nil {
 			render(w, r, 500, "Could not clear the call list. Try again.", false)
@@ -1085,24 +1132,19 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		requested = useMailProvider(requested, r.PostForm.Get("alert-provider"))
 		backupPassword := r.PostForm.Get("backup-mail-password")
 		err := checkBackupMailPassword(requested.BackupMail, passwords.snapshot().BackupMail.ready(), backupPassword, r.PostForm.Get("backup-mail-confirm"))
+		var backupKey *backupMail
+		if err == nil && requested.BackupMail && backupPassword != "" && passwords.snapshot().matchesAdmin(r.PostForm.Get("password")) {
+			var made backupMail
+			made, err = newBackupMailKey(backupPassword)
+			backupKey = &made
+		}
 		if err == nil {
-			err = passwords.saveAlerts(r.Context(), requested, r.PostForm.Get("password"))
+			err = passwords.saveAlertsAndBackupKey(r.Context(), requested, r.PostForm.Get("password"), backupKey)
 		}
 		if err != nil {
 			// The page keeps what was typed, except the passwords.
 			render(w, r.WithContext(context.WithValue(r.Context(), typedAlertsKey{}, requested)), http.StatusBadRequest, err.Error(), false)
 			return
-		}
-		if requested.BackupMail && backupPassword != "" {
-			made, err := newBackupMailKey(backupPassword)
-			if err == nil {
-				// A new password: the next backup goes out in the morning.
-				err = passwords.update(r.Context(), func(v *passwordValues) { v.BackupMail = made })
-			}
-			if err != nil {
-				render(w, r, http.StatusInternalServerError, "The alert settings were saved, but not the backup password. Enter it again.", false)
-				return
-			}
 		}
 		saved := passwords.snapshot().Alerts
 		message := "Alert settings saved."
@@ -1671,7 +1713,8 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			http.Error(w, "Client certificate required", http.StatusUnauthorized)
 			return
 		}
-		public := (r.URL.Path == "/login" && (r.Method == http.MethodGet || r.Method == http.MethodPost)) ||
+		public := ((r.URL.Path == "/login" || r.URL.Path == "/forgot") && (r.Method == http.MethodGet || r.Method == http.MethodPost)) ||
+			(r.URL.Path == "/reset" && r.Method == http.MethodPost) ||
 			((r.URL.Path == "/dashboard.css" || r.URL.Path == "/setup.js" || r.URL.Path == "/theme.js" || r.URL.Path == "/ringmeow-logo-dark.svg" || r.URL.Path == "/login-cartoon.webp" || r.URL.Path == "/login-christmas.webp" || r.URL.Path == "/ringmeow-logo.svg" || r.URL.Path == "/ringmeow-icon.svg" || r.URL.Path == "/favicon.svg") && r.Method == http.MethodGet)
 		setupRestore := r.Method == http.MethodPost && r.URL.Path == "/restore" && r.URL.Query().Get("setup") == "restore" &&
 			connection.backup != nil && setupAllowed(r) && passwords.setupPending()
@@ -1722,7 +1765,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 				switch r.URL.Path {
 				case "/dnd":
 					limit = 24 << 10
-				case "/alerts":
+				case "/alerts", "/voicemail":
 					limit = 8 << 10
 				}
 				r.Body = http.MaxBytesReader(w, r.Body, limit)

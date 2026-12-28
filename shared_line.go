@@ -12,9 +12,7 @@ func (p *adminPasswords) setSharedLineEnabled(ctx context.Context, shared *regis
 		return errors.New("Shared SIP line is unavailable.")
 	}
 	p.mu.Lock()
-	defer p.mu.Unlock()
-	shared.mu.Lock()
-	defer shared.mu.Unlock()
+	defer p.unlock()
 	next := p.values
 	if next.SharedSIPDisabled == !enabled {
 		return nil
@@ -24,6 +22,10 @@ func (p *adminPasswords) setSharedLineEnabled(ctx context.Context, shared *regis
 		return errors.New("Could not save the shared SIP line setting.")
 	}
 	p.values = next
+	// Only now: a ringing call reads the line's phone under this lock, and
+	// must not wait for the save.
+	shared.mu.Lock()
+	defer shared.mu.Unlock()
 	shared.disabled = !enabled
 	shared.address = netip.AddrPort{}
 	shared.bindingExpiry = time.Time{}

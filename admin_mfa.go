@@ -76,7 +76,7 @@ func (p *adminPasswords) authenticate(ctx context.Context, password, code string
 		return passwordValues{}, errInvalidAdminPassword
 	}
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	defer p.unlock()
 	current := p.values
 	if current.sessionCredential() != values.sessionCredential() {
 		return passwordValues{}, errors.New("Sign-in settings changed. Try again.")
@@ -98,7 +98,7 @@ func (p *adminPasswords) authenticate(ctx context.Context, password, code string
 
 func (p *adminPasswords) configureMFA(ctx context.Context, expected [32]byte, password, code string, secret []byte) ([]string, error) {
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	defer p.unlock()
 	next := p.values
 	if next.sessionCredential() != expected || !next.matchesAdmin(password) {
 		return nil, errors.New("The current admin password is incorrect or the sign-in settings changed.")

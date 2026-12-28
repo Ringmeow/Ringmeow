@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -77,7 +78,7 @@ func TestBackupMailSendsABackupThatOpens(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := saveGreeting(ctx, db, voicemailWAV(make([]byte, 64000), 16000)); err != nil {
+	if err := saveGreeting(ctx, db, "", voicemailWAV(make([]byte, 64000), 16000)); err != nil {
 		t.Fatal(err)
 	}
 	password := "four random words here"
@@ -142,8 +143,8 @@ func TestBackupMailSendsABackupThatOpens(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer copied.Close()
-	if greeting, err := loadGreeting(ctx, copied); err != nil || len(greeting) != 64044 {
-		t.Fatal("the backup has no greeting:", len(greeting), err)
+	if greetings, err := loadGreetings(ctx, copied); err != nil || len(greetings[""]) != 64044 {
+		t.Fatal("the backup has no greeting:", len(greetings), err)
 	}
 
 	// Calls and other things that change by themselves do not count; a
@@ -167,6 +168,32 @@ func TestBackupMailSendsABackupThatOpens(t *testing.T) {
 		t.Fatal("a changed setting was not sent the morning after")
 	}
 
+	// A new password saved while a backup is being sent has had no backup.
+	other, err := newBackupMailKey("another four random words")
+	if err != nil {
+		t.Fatal(err)
+	}
+	during := mailer.send
+	mailer.send = func(ctx context.Context, s alertSettings, subject, text string, file mailFile) error {
+		if err := passwords.saveAlertsAndBackupKey(ctx, alerts, admin, &other); err != nil {
+			t.Error(err)
+		}
+		return during(ctx, s, subject, text, file)
+	}
+	if err := mailer.mail(ctx, morning.AddDate(0, 0, 4)); err != nil {
+		t.Fatal(err)
+	}
+	mailer.send = during
+	if saved := passwords.snapshot().BackupMail; !saved.Sent.IsZero() || saved.Checked != "" || !bytes.Equal(saved.Key, other.Key) {
+		t.Fatal("a backup with the old password counted for the new one")
+	}
+	if mailer.check(ctx, morning.AddDate(0, 0, 4)); len(sent) != 4 {
+		t.Fatalf("%d backups, want one with the new password straight away", len(sent))
+	}
+	if _, err := unsealBackup(sent[3].Data, "another four random words"); err != nil {
+		t.Fatal(err)
+	}
+
 	// While a call is in progress it waits, and goes as soon as it has ended.
 	busy.Store(true)
 	runCtx, stop := context.WithCancel(ctx)
@@ -176,7 +203,7 @@ func TestBackupMailSendsABackupThatOpens(t *testing.T) {
 	go func() { mailer.run(runCtx, func() time.Time { return now }, ticks); close(done) }()
 	ticks <- now
 	ticks <- now
-	if count.Load() != 2 {
+	if count.Load() != 4 {
 		t.Fatal("a backup was made during a call")
 	}
 	busy.Store(false)
@@ -184,7 +211,99 @@ func TestBackupMailSendsABackupThatOpens(t *testing.T) {
 	ticks <- now
 	stop()
 	<-done
-	if len(sent) != 3 {
-		t.Fatalf("%d backups after the call, want 3", len(sent))
+	if len(sent) != 5 {
+		t.Fatalf("%d backups after the call, want 5", len(sent))
+	}
+}
+
+// The new address, settings and backup password are saved together or not
+// at all.
+func TestAlertsAndBackupKeyAreSavedTogether(t *testing.T) {
+	db, err := openSessionDB(filepath.Join(t.TempDir(), "state.db"), strings.Repeat("a1", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin := "admin password for saving together"
+	p, err := loadAdminPasswords(t.Context(), db, "", "6001", admin, "shared SIP password for together")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := alertSettings{To: "old@example.com", From: "b@example.com", Host: "smtp.example.com", Port: 465, Security: "tls", Minutes: 10, BackupMail: true}
+	key := backupMail{Salt: make([]byte, 16), Key: bytes.Repeat([]byte{1}, 32)}
+	if err := p.saveAlertsAndBackupKey(t.Context(), before, admin, &key); err != nil {
+		t.Fatal(err)
+	}
+	db.Close() // from here on nothing can be saved
+	after := before
+	after.To = "new@example.com"
+	if err := p.saveAlertsAndBackupKey(t.Context(), after, admin, &backupMail{Salt: make([]byte, 16), Key: bytes.Repeat([]byte{2}, 32)}); err == nil {
+		t.Fatal("a save that failed was reported as done")
+	}
+	if now := p.snapshot(); now.Alerts.To != "old@example.com" || now.BackupMail.Key[0] != 1 {
+		t.Fatal("half of a failed save is in use")
+	}
+}
+
+// Copying the settings for a backup holds up neither reading nor writing
+// them, so a call that comes in during the copy does not wait.
+func TestACallNeverWaitsForABackup(t *testing.T) {
+	ctx := t.Context()
+	path, key := filepath.Join(t.TempDir(), "state.db"), strings.Repeat("a1", 32)
+	db, err := openSessionDB(path, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	if _, err := db.ExecContext(ctx, "CREATE TABLE filler (value BLOB); CREATE TABLE calls (n INTEGER)"); err != nil {
+		t.Fatal(err)
+	}
+	for range 8 {
+		if _, err := db.ExecContext(ctx, "INSERT INTO filler VALUES (randomblob(262144))"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	manager := &backupManager{db: db, state: path, key: key}
+	copied := filepath.Join(t.TempDir(), "copy.db")
+	steps, slowest := 0, time.Duration(0)
+	err = manager.copyLive(ctx, copied, func() {
+		steps++
+		if steps > 3 { // later writes would start the copy again each time
+			return
+		}
+		begin := time.Now()
+		if _, err := db.ExecContext(ctx, "INSERT INTO calls VALUES (?)", steps); err != nil {
+			t.Error("a call could not save during the copy:", err)
+		}
+		var n int
+		if err := db.QueryRowContext(ctx, "SELECT count(*) FROM calls").Scan(&n); err != nil || n != steps {
+			t.Error("a call could not read during the copy:", n, err)
+		}
+		slowest = max(slowest, time.Since(begin))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if steps < 5 || slowest > time.Second {
+		t.Fatalf("%d steps, a call waited %v", steps, slowest)
+	}
+	check, err := openSessionDB(copied, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer check.Close()
+	var calls, filler int
+	var state string
+	if err := check.QueryRowContext(ctx, "SELECT (SELECT count(*) FROM calls), (SELECT count(*) FROM filler)").Scan(&calls, &filler); err != nil || calls != 3 || filler != 8 {
+		t.Fatal("the copy is not whole:", calls, filler, err)
+	}
+	if err := check.QueryRowContext(ctx, "PRAGMA integrity_check").Scan(&state); err != nil || state != "ok" {
+		t.Fatal(state, err)
+	}
+	if other, err := openSessionDB(copied, strings.Repeat("b2", 32)); err == nil {
+		if err := other.QueryRowContext(ctx, "SELECT count(*) FROM calls").Scan(&calls); err == nil {
+			t.Fatal("the copy is not encrypted with the same key")
+		}
+		other.Close()
 	}
 }

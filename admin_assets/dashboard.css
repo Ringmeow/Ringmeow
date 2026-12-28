@@ -569,6 +569,7 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--rm-teal-dark);
 .status-grid .status-card:nth-child(3) { background: var(--rm-sun-tint); }
 #dashboard-overview .status-card h2 span { color: var(--rm-teal-dark); }
 #dashboard-overview .status-link { border-top-color: rgba(11, 47, 84, .18); }
+#dashboard-overview .status-link { color: #026770; }
 .overview-avatar, .quick-icon { background: var(--rm-teal-tint); color: var(--rm-navy); }
 .overview-avatar.sip-avatar { background: var(--rm-sky-tint); }
 .overview-quick-grid > a { border-color: #aebdcc; }
@@ -702,7 +703,9 @@ html.christmas .dashboard-sidebar { border-right: 2px solid var(--rm-navy); }
 .voicemail-actions form, .option-card .voicemail-actions form > button { margin: 0; }
 #clear-voicemail + .detail { margin-top: 14px; }
 .option-card audio { width: 100%; max-width: 420px; height: 40px; }
-.option-card > audio { display: block; margin-top: 12px; }
+.greeting-list { list-style: none; margin: 6px 0 14px; padding: 0; }
+.greeting-list li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 420px); align-items: center; gap: 8px 16px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+@media (max-width: 760px) { .greeting-list li { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 760px) { .voicemail-message { grid-template-columns: minmax(0, 1fr); } }
 .option-card .test-button { margin-top: 10px; padding: 6px 14px; font-size: 0.9rem; min-height: 0; }
 .option-card textarea { width: 100%; min-height: 96px; margin: 6px 0 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .92rem; }
@@ -800,6 +803,7 @@ html[data-dark] .status-grid .status-card:nth-child(2) { background: var(--rm-sk
 html[data-dark] .status-grid .status-card:nth-child(3) { background: var(--rm-sun-tint); }
 html[data-dark] .dashboard-sidebar a:hover, html[data-dark] .dashboard-sidebar a[aria-current] { background: var(--rm-teal-tint); color: #fff; }
 [data-dark] #dashboard-overview .status-link { border-top-color: rgba(200, 225, 245, .2); }
+[data-dark] #dashboard-overview .status-link { color: var(--rm-teal-dark); }
 [data-dark] button, [data-dark] .button, html.christmas[data-dark] button:not(.logout):not(.danger):not(:disabled), html.christmas[data-dark] .button:not(.danger):not(.logout) { background: #027a82; color: #fff; border-color: #5fb9bd; box-shadow: 3px 3px 0 var(--dark-shadow); }
 [data-dark] button:hover, [data-dark] .button:hover, html.christmas[data-dark] button:not(.logout):not(.danger):not(:disabled):hover, html.christmas[data-dark] .button:not(.danger):not(.logout):hover { background: #05666d; }
 [data-dark] button:active, [data-dark] .button:active { box-shadow: 1px 1px 0 var(--dark-shadow); }
@@ -835,3 +839,9 @@ html.christmas[data-dark] .nav-label { color: #ffa7a0; }
 [data-dark] .state[data-state="Connected"]:before, [data-dark] .state[data-state="Registered"]:before { background: #46c98a; }
 html[data-dark] .login-layout { background: var(--dark-page); }
 html[data-dark] .login-layout .sign-in { background: transparent; box-shadow: none; }
+
+/* The links under the sign-in form, and the command on the reset page. */
+.login-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 24px; margin: 18px 0 0; font-size: .9rem; }
+.login-links a { padding: 6px 0; }
+.reset-command code { display: block; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); overflow-wrap: anywhere; font-size: .85rem; }
+.password-grid + form { margin-top: 24px; }

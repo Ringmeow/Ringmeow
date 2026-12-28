@@ -94,7 +94,7 @@ func (p servicePorts) chooseLocalSIPPort(bind netip.Addr, protocol string) (serv
 
 func (p *adminPasswords) saveInitialPorts(ctx context.Context, ports servicePorts) error {
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	defer p.unlock()
 	next := p.values
 	next.Ports = ports
 	if err := p.persist(ctx, next); err != nil {
@@ -106,7 +106,7 @@ func (p *adminPasswords) saveInitialPorts(ctx context.Context, ports servicePort
 
 func (p *adminPasswords) savePorts(ctx context.Context, connection dashboardConnection, requested servicePorts, protocol, password string, httpDisabled ...bool) error {
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	defer p.unlock()
 	next := p.values
 	if !next.matchesAdmin(password) {
 		return errors.New("The current admin password is incorrect.")

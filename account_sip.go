@@ -78,15 +78,21 @@ func (p *adminPasswords) initializeRoutes(shared *registrar) {
 			p.routes[account] = saved.registrar(shared)
 		}
 	}
+	p.publishCallState()
 }
 
 func (p *adminPasswords) accountRoute(account string, shared *registrar) (*registrar, string) {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	if route := p.routes[account]; route != nil {
-		return route, p.values.AccountSIP[account].User
+	return callState{values: p.values, routes: p.routes}.accountRoute(account, shared)
+}
+
+// accountRoute is the line whose phones ring for an account, and its login.
+func (c callState) accountRoute(account string, shared *registrar) (*registrar, string) {
+	if route := c.routes[account]; route != nil {
+		return route, c.values.AccountSIP[account].User
 	}
-	if saved, ok := p.values.AccountSIP[account]; ok {
+	if saved, ok := c.values.AccountSIP[account]; ok {
 		// The number has its own login, switched off for now (waiting to
 		// pair, or turning it back on failed). Its calls must not ring the
 		// shared line's phones: a switched-off registrar has no phone.
@@ -116,7 +122,7 @@ func (p *adminPasswords) register(shared *registrar, req *sip.Request, tx sip.Se
 
 func (p *adminPasswords) changeAccountSIP(ctx context.Context, shared *registrar, account, admin, username, password, confirmation, peerIP string, useShared bool) error {
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	defer p.unlock()
 	if !p.values.matchesAdmin(admin) {
 		return errors.New("The current admin password is incorrect.")
 	}
@@ -235,7 +241,7 @@ func (p *adminPasswords) forgetAccountSIPAs(ctx context.Context, account, unlink
 	if account != "" {
 		p.mu.Lock()
 		p.markUnlinked(account)
-		p.mu.Unlock()
+		p.unlock()
 	}
 	return p.pruneAccountSIP(ctx, func(identity string) bool {
 		if identity == "" {
@@ -282,7 +288,7 @@ func (p *adminPasswords) revokeAccountSIP(ctx context.Context, account, device s
 		return nil
 	}
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	defer p.unlock()
 	if _, ended := p.linkEnded[device]; ended && device != "" {
 		return nil
 	}
@@ -367,11 +373,11 @@ func (p *adminPasswords) pruneOrphanSIP(ctx context.Context, linked map[string]b
 			held = append(held, identity)
 		}
 	}
-	p.mu.Unlock()
+	p.unlock()
 	for _, identity := range held {
 		p.mu.Lock()
 		err := p.revokeLocked(ctx, identity)
-		p.mu.Unlock()
+		p.unlock()
 		if err != nil {
 			log.Printf("Could not switch off a SIP login kept for more than 30 days (%v). It stays switched off; Ringmeow tries again at the next start.", err)
 		}
@@ -396,7 +402,7 @@ func (p *adminPasswords) parkAccountSIP(ctx context.Context, account, device str
 		return time.Time{}, nil
 	}
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	defer p.unlock()
 	p.endLinkLocked(device, now)
 	paired, pairedHere := p.pairedAt[account]
 	if pairedHere && paired.After(now) {
@@ -471,7 +477,7 @@ func (p *adminPasswords) parkAccountSIP(ctx context.Context, account, device str
 // device still being handled must not turn the login on.
 func (p *adminPasswords) endLink(device string, at time.Time) {
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	defer p.unlock()
 	p.endLinkLocked(device, at)
 }
 
@@ -532,7 +538,7 @@ func (p *adminPasswords) claimedLocked(identity string) bool {
 // to number); see savedLinks.
 func (p *adminPasswords) rememberSavedLinks(devices map[string]string) {
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	defer p.unlock()
 	p.savedLinks = devices
 }
 
@@ -574,7 +580,7 @@ func (p *adminPasswords) markUnlinked(account string) {
 
 func (p *adminPasswords) pruneAccountSIP(ctx context.Context, remove func(string) bool) error {
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	defer p.unlock()
 	next := p.values
 	next.AccountSIP = maps.Clone(next.AccountSIP)
 	changed := false
@@ -618,7 +624,7 @@ func (p *adminPasswords) disableRoute(identity string) {
 // on linked device device.
 func (p *adminPasswords) activatePairedSIP(ctx context.Context, identity, device string, shared *registrar, now time.Time) error {
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	defer p.unlock()
 	if _, ended := p.linkEnded[device]; ended {
 		// This device's link already ended (WhatsApp reports the logout on
 		// its own goroutine, so it can be handled first): leave the login
@@ -653,18 +659,18 @@ func (p *adminPasswords) keepActivating(ctx context.Context, identity, device st
 	}
 	p.mu.Lock()
 	if p.activating[key] || ctx.Err() != nil {
-		p.mu.Unlock()
+		p.unlock()
 		return
 	}
 	if p.activating == nil {
 		p.activating = make(map[string]bool)
 	}
 	p.activating[key] = true
-	p.mu.Unlock()
+	p.unlock()
 	defer func() {
 		p.mu.Lock()
 		delete(p.activating, key)
-		p.mu.Unlock()
+		p.unlock()
 	}()
 	ticker := time.NewTicker(every)
 	defer ticker.Stop()
@@ -687,7 +693,7 @@ func (p *adminPasswords) keepActivating(ctx context.Context, identity, device st
 // parking takes, so the two cannot interleave.
 func (p *adminPasswords) resumeLinkedSIP(ctx context.Context, identity, device string, shared *registrar, now time.Time) error {
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	defer p.unlock()
 	if p.unlinked[identity] && !p.liveClaimLocked(identity, device) {
 		// The number's link ended. A device whose own link is still live and
 		// that claims the login (its turning it on is waiting for a save)

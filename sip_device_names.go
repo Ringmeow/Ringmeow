@@ -32,7 +32,7 @@ func (p *adminPasswords) setSIPDeviceName(ctx context.Context, configured []sipD
 		return errors.New("Enter a device name of up to 60 characters.")
 	}
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	defer p.unlock()
 	next := p.values
 	next.SIPDeviceNames = maps.Clone(next.SIPDeviceNames)
 	if name == "" {

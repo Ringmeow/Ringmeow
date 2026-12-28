@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -81,17 +82,17 @@ type backupMailer struct {
 }
 
 // fingerprint is a checksum of the settings a backup holds, without what
-// changes by itself, such as Call history.
-func (m *backupMailer) fingerprint(ctx context.Context) (string, error) {
-	values := m.passwords.snapshot()
+// changes by itself, such as Call history. copied is a copy of the database,
+// so reading it holds up nothing.
+func (m *backupMailer) fingerprint(ctx context.Context, copied *sql.DB, values passwordValues) (string, error) {
 	values.RecentCalls, values.DNDHistory, values.CallListsSent = nil, nil, callListsSent{}
 	values.LastBackup, values.SeenVersion, values.UpdateMailVersion = time.Time{}, "", ""
 	values.MFA.LastStep, values.GuidePending, values.BackupMail = 0, false, backupMail{}
-	greeting, err := loadGreeting(ctx, m.backup.db)
+	greetings, err := loadGreetings(ctx, copied)
 	if err != nil {
 		return "", err
 	}
-	devices, err := sqlstore.NewWithDB(m.backup.db, "sqlite3", nil).GetAllDevices(ctx)
+	devices, err := sqlstore.NewWithDB(copied, "sqlite3", nil).GetAllDevices(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -101,7 +102,7 @@ func (m *backupMailer) fingerprint(ctx context.Context) (string, error) {
 			linked = append(linked, device.ID.String())
 		}
 	}
-	data, err := json.Marshal([]any{values, m.callers.list(), m.callers.blocked.list(), sha256.Sum256(greeting), linked})
+	data, err := json.Marshal([]any{values, m.callers.list(), m.callers.blocked.list(), greetings, linked})
 	if err != nil {
 		return "", err
 	}
@@ -130,14 +131,7 @@ func (m *backupMailer) check(ctx context.Context, now time.Time) (retry bool) {
 	if !values.Alerts.BackupMail || !values.Alerts.mailReady() || !values.BackupMail.ready() || values.BackupMail.Checked == today || now.Hour() < backupMailHour {
 		return false
 	}
-	fingerprint, err := m.fingerprint(ctx)
-	if err == nil && !backupMailDue(values.Alerts, values.BackupMail, fingerprint, now) {
-		err = m.passwords.update(ctx, func(v *passwordValues) { v.BackupMail.Checked = today })
-		return err != nil
-	}
-	if err == nil {
-		err = m.mail(ctx, now)
-	}
+	err := m.make(ctx, now, false)
 	if err != nil && ctx.Err() == nil {
 		log.Print("The backup could not be e-mailed; trying again in 30 minutes. ", err)
 	}
@@ -145,7 +139,11 @@ func (m *backupMailer) check(ctx context.Context, now time.Time) (retry bool) {
 }
 
 // mail makes a backup and e-mails it now.
-func (m *backupMailer) mail(ctx context.Context, now time.Time) error {
+func (m *backupMailer) mail(ctx context.Context, now time.Time) error { return m.make(ctx, now, true) }
+
+// make copies the settings, and e-mails them as a backup if one is due or
+// wanted now.
+func (m *backupMailer) make(ctx context.Context, now time.Time, wanted bool) error {
 	if !m.backup.mu.TryLock() {
 		return errors.New("A backup or restore is already in progress.")
 	}
@@ -157,11 +155,20 @@ func (m *backupMailer) mail(ctx context.Context, now time.Time) error {
 	if m.callers.invalidFile() || m.callers.blocked.invalidFile() {
 		return errors.New("A caller list cannot be read. Correct it under Call forwarding.")
 	}
-	fingerprint, err := m.fingerprint(ctx)
+	copied, dir, close, err := m.backup.liveCopy(ctx)
+	if err != nil {
+		return errors.New("The settings could not be copied. Check the free storage under System.")
+	}
+	defer close()
+	fingerprint, err := m.fingerprint(ctx, copied, values)
 	if err != nil {
 		return errors.New("The settings could not be read.")
 	}
-	payload, err := m.backup.payload(ctx, backupLists{Allow: m.callers.list(), Block: m.callers.blocked.list()}, m.ports)
+	today := now.Format(time.DateOnly)
+	if !wanted && !backupMailDue(values.Alerts, values.BackupMail, fingerprint, now) {
+		return m.passwords.update(ctx, func(v *passwordValues) { v.BackupMail.Checked = today })
+	}
+	payload, err := m.backup.payloadFrom(ctx, copied, dir, backupLists{Allow: m.callers.list(), Block: m.callers.blocked.list()}, m.ports)
 	if err != nil {
 		return errors.New("The backup could not be made. Check the free storage under System.")
 	}
@@ -184,7 +191,11 @@ func (m *backupMailer) mail(ctx context.Context, now time.Time) error {
 		return err
 	}
 	if err := m.passwords.update(ctx, func(v *passwordValues) {
-		v.BackupMail.Sent, v.BackupMail.Checked, v.BackupMail.Settings = now.UTC(), now.Format(time.DateOnly), fingerprint
+		// Sending can take minutes. A new password or address saved
+		// meanwhile has not had a backup yet, so the next check sends one.
+		if bytes.Equal(v.BackupMail.Key, values.BackupMail.Key) && v.Alerts.To == latest.Alerts.To {
+			v.BackupMail.Sent, v.BackupMail.Checked, v.BackupMail.Settings = now.UTC(), today, fingerprint
+		}
 	}); err != nil {
 		log.Print("The backup was e-mailed, but that could not be noted.")
 	}

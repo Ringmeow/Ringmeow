@@ -23,6 +23,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mattn/go-sqlite3"
 	"github.com/polymorfa/hypermeow/store/sqlstore"
 	"golang.org/x/crypto/argon2"
 )
@@ -180,21 +181,111 @@ func (b *backupManager) download(ctx context.Context, lists backupLists, ports s
 	return sealBackup(data, passphrase)
 }
 
+const (
+	// copyPages is how much of the database is copied at a time (4 KB each).
+	copyPages = 64
+	copyPause = 5 * time.Millisecond
+)
+
+// copyLive copies the database to path, encrypted with the same key, while
+// Ringmeow goes on using it. It has a connection of its own and copies a
+// little at a time, letting go of the file in between, so a call that comes
+// in never waits for the copy. SQLite starts the copy again by itself if the
+// database changes meanwhile. between, for tests, runs after each step.
+func (b *backupManager) copyLive(ctx context.Context, path string, between func()) error {
+	var sequence int
+	var name, live string
+	if err := b.db.QueryRowContext(ctx, "PRAGMA database_list").Scan(&sequence, &name, &live); err != nil {
+		return err
+	}
+	open := func(path string) (*sql.DB, *sql.Conn, error) {
+		db, err := openSessionDB(path, b.key)
+		if err != nil {
+			return nil, nil, err
+		}
+		conn, err := db.Conn(ctx)
+		if err != nil {
+			db.Close()
+			return nil, nil, err
+		}
+		return db, conn, nil
+	}
+	sourceDB, source, err := open(live)
+	if err != nil {
+		return err
+	}
+	defer sourceDB.Close()
+	defer source.Close()
+	targetDB, target, err := open(path)
+	if err != nil {
+		return err
+	}
+	defer targetDB.Close()
+	defer target.Close()
+	return target.Raw(func(to any) error {
+		return source.Raw(func(from any) error {
+			copying, err := to.(*sqlite3.SQLiteConn).Backup("main", from.(*sqlite3.SQLiteConn), "main")
+			if err != nil {
+				return err
+			}
+			for done := false; !done; {
+				if done, err = copying.Step(copyPages); err != nil {
+					_ = copying.Finish()
+					return err
+				}
+				if between != nil {
+					between()
+				}
+				select {
+				case <-ctx.Done():
+					_ = copying.Finish()
+					return ctx.Err()
+				case <-time.After(copyPause):
+				}
+			}
+			return copying.Finish()
+		})
+	})
+}
+
+// liveCopy makes a private copy of the database and opens it. close deletes it.
+func (b *backupManager) liveCopy(ctx context.Context) (copied *sql.DB, dir string, close func(), err error) {
+	if dir, err = os.MkdirTemp(filepath.Dir(b.state), ".backup-"); err != nil {
+		return nil, "", nil, err
+	}
+	path := filepath.Join(dir, "copy.db")
+	limited, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	if err = b.copyLive(limited, path, nil); err == nil {
+		copied, err = openSessionDB(path, b.key)
+	}
+	if err != nil {
+		_ = os.RemoveAll(dir)
+		return nil, "", nil, err
+	}
+	return copied, dir, func() { copied.Close(); _ = os.RemoveAll(dir) }, nil
+}
+
 // payload copies everything a backup holds.
 func (b *backupManager) payload(ctx context.Context, lists backupLists, ports servicePorts) (backupPayload, error) {
-	var none backupPayload
-	dir, err := os.MkdirTemp(filepath.Dir(b.state), ".backup-")
+	copied, dir, close, err := b.liveCopy(ctx)
 	if err != nil {
-		return none, err
+		return backupPayload{}, err
 	}
-	defer os.RemoveAll(dir)
+	defer close()
+	return b.payloadFrom(ctx, copied, dir, lists, ports)
+}
+
+// payloadFrom makes a backup from a copy of the database.
+func (b *backupManager) payloadFrom(ctx context.Context, copied *sql.DB, dir string, lists backupLists, ports servicePorts) (backupPayload, error) {
+	var none backupPayload
 	var raw [32]byte
 	if _, err := rand.Read(raw[:]); err != nil {
 		return none, err
 	}
 	key := hex.EncodeToString(raw[:])
 	path := filepath.Join(dir, "snapshot.db")
-	if err := exportSessionDB(ctx, b.db, path, key); err != nil {
+	if err := exportSessionDB(ctx, copied, path, key); err != nil {
 		return none, err
 	}
 	snapshot, err := openSessionDB(path, key)

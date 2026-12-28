@@ -18,27 +18,46 @@ type voicemailRow struct {
 
 // voicemailView is the Voicemail page.
 type voicemailView struct {
-	Available   bool
-	Settings    voicemailSettings
-	Afters      []int
-	Keeps       []int
-	Messages    []voicemailRow
-	New         int
-	OwnGreeting bool
-	MailReady   bool // the Alerts e-mail settings are filled in
-	Failed      bool // the messages could not be read
-	Max         int
+	Available bool
+	Settings  voicemailSettings
+	Afters    []int
+	Keeps     []int
+	Messages  []voicemailRow
+	New       int
+	Greetings []greetingRow // what each account's callers hear
+	MailReady bool          // the Alerts e-mail settings are filled in
+	Failed    bool          // the messages could not be read
+	Max       int
 }
+
+// greetingRow is a greeting on the Voicemail page: for all accounts (ID
+// "all"), or for one account.
+type greetingRow struct {
+	ID, Name string
+	Own      bool // has its own recording
+	MailTo   string
+}
+
+// voicemailAccount is a linked account that can have its own greeting. ID
+// names it in forms; identity is its number.
+type voicemailAccount struct{ ID, Name, identity string }
 
 // maxGreetingUpload fits the longest greeting and the form around it.
 const maxGreetingUpload = 60*32000 + 64<<10
 
-func (v *voicemailBox) view(ctx context.Context, settings passwordValues, zone *time.Location) voicemailView {
+func (v *voicemailBox) view(ctx context.Context, settings passwordValues, accounts []voicemailAccount, zone *time.Location) voicemailView {
 	view := voicemailView{Settings: settings.Voicemail, Afters: voicemailAfters, Keeps: voicemailKeeps, MailReady: settings.Alerts.mailReady(), Max: maxVoicemails}
 	if v == nil || v.db == nil {
 		return view
 	}
-	view.Available, view.OwnGreeting = true, v.own.Load()
+	view.Available = true
+	own := *v.greetings.Load()
+	all := greetingRow{ID: "all", Name: "All accounts", Own: own[""] != nil}
+	var rows []greetingRow
+	for _, account := range accounts {
+		rows = append(rows, greetingRow{ID: account.ID, Name: account.Name, Own: own[account.identity] != nil, MailTo: settings.Voicemail.MailTo[account.identity]})
+	}
+	view.Greetings = append([]greetingRow{all}, rows...)
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	messages, err := v.list(ctx)
@@ -58,7 +77,7 @@ func (v *voicemailBox) view(ctx context.Context, settings passwordValues, zone *
 
 // voicemailRoutes adds the Voicemail page's addresses. The Dashboard has
 // already checked the sign-in, and the form token of every POST.
-func voicemailRoutes(mux *http.ServeMux, box *voicemailBox, passwords *adminPasswords, render func(http.ResponseWriter, *http.Request, int, string, bool, ...string)) {
+func voicemailRoutes(mux *http.ServeMux, box *voicemailBox, passwords *adminPasswords, accounts func() []voicemailAccount, render func(http.ResponseWriter, *http.Request, int, string, bool, ...string)) {
 	ready := func(next http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			if box == nil || box.db == nil {
@@ -68,10 +87,26 @@ func voicemailRoutes(mux *http.ServeMux, box *voicemailBox, passwords *adminPass
 			next(w, r)
 		}
 	}
+	// find is the account a form names: "" for all accounts.
+	find := func(id string) (account voicemailAccount, ok bool) {
+		if id == "" || id == "all" {
+			return voicemailAccount{}, true
+		}
+		for _, account := range accounts() {
+			if account.ID == id {
+				return account, true
+			}
+		}
+		return voicemailAccount{}, false
+	}
 	mux.HandleFunc("POST /voicemail", ready(func(w http.ResponseWriter, r *http.Request) {
 		after, _ := strconv.Atoi(r.PostForm.Get("voicemail-after"))
 		keep, _ := strconv.Atoi(r.PostForm.Get("voicemail-keep"))
-		wanted, err := voicemailSettings{On: r.PostForm.Get("voicemail") == "yes", Mail: r.PostForm.Get("voicemail-mail") == "yes", After: after, Keep: keep}.validate()
+		to := make(map[string]string)
+		for _, account := range accounts() {
+			to[account.identity] = r.PostForm.Get("voicemail-to-" + account.ID)
+		}
+		wanted, err := voicemailSettings{On: r.PostForm.Get("voicemail") == "yes", Mail: r.PostForm.Get("voicemail-mail") == "yes", MailTo: to, After: after, Keep: keep}.validate()
 		if err != nil {
 			render(w, r, http.StatusBadRequest, err.Error(), false)
 			return
@@ -117,7 +152,15 @@ func voicemailRoutes(mux *http.ServeMux, box *voicemailBox, passwords *adminPass
 	mux.HandleFunc("POST /voicemail/greeting", ready(func(w http.ResponseWriter, r *http.Request) {
 		var wav []byte
 		var samples []float32
+		account, ok := find(r.PostForm.Get("account"))
+		if !ok {
+			render(w, r, http.StatusBadRequest, "That account is no longer linked. Reload the page.", false)
+			return
+		}
 		message := "Callers hear the ready-made greeting again."
+		if account.identity != "" {
+			message = account.Name + " uses the greeting for all accounts again."
+		}
 		if r.PostForm.Get("action") != "reset" {
 			file, _, err := r.FormFile("greeting")
 			if err != nil {
@@ -133,12 +176,15 @@ func voicemailRoutes(mux *http.ServeMux, box *voicemailBox, passwords *adminPass
 				return
 			}
 			message = "Your greeting is saved. Callers hear it from the next call."
+			if account.identity != "" {
+				message = "The greeting for " + account.Name + " is saved. Its callers hear it from the next call."
+			}
 		}
-		if err := saveGreeting(r.Context(), passwords.db, wav); err != nil {
+		if err := saveGreeting(r.Context(), passwords.db, account.identity, wav); err != nil {
 			render(w, r, http.StatusInternalServerError, "Could not save the greeting. Try again.", false)
 			return
 		}
-		box.useGreeting(samples)
+		box.useGreeting(account.identity, samples)
 		render(w, r, http.StatusOK, message, false)
 	}))
 	mux.HandleFunc("GET /voicemail/audio", ready(func(w http.ResponseWriter, r *http.Request) {
@@ -150,7 +196,12 @@ func voicemailRoutes(mux *http.ServeMux, box *voicemailBox, passwords *adminPass
 		serveSound(w, r, at, wav)
 	}))
 	mux.HandleFunc("GET /voicemail/greeting", ready(func(w http.ResponseWriter, r *http.Request) {
-		serveSound(w, r, time.Time{}, voicemailWAV(pcmFromSamples(*box.greeting.Load()), 16000))
+		account, ok := find(r.URL.Query().Get("account"))
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		serveSound(w, r, time.Time{}, voicemailWAV(pcmFromSamples(box.greeting(account.identity)), 16000))
 	}))
 }
 
@@ -175,15 +226,17 @@ func startVoicemail(ctx context.Context, passwords *adminPasswords, path, key st
 		saved = checked
 	}
 	box.settings.Store(&saved)
-	wav, err := loadGreeting(ctx, passwords.db)
-	if err == nil && wav != nil {
-		var samples []float32
-		if samples, err = parseGreeting(wav); err == nil {
-			box.useGreeting(samples)
+	greetings, err := loadGreetings(ctx, passwords.db)
+	for account, wav := range greetings {
+		samples, problem := parseGreeting(wav)
+		if problem != nil {
+			err = problem
+			continue
 		}
+		box.useGreeting(account, samples)
 	}
 	if err != nil {
-		log.Print("Your voicemail greeting could not be read; callers hear the ready-made one.")
+		log.Print("A voicemail greeting of yours could not be read; callers hear the ready-made one.")
 	}
 	return box
 }

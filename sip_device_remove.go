@@ -79,7 +79,7 @@ func devicesWithout(shared *registrar, bind netip.Addr, addr netip.Addr) (sipDev
 // clearSIPDeviceName deletes the Dashboard name of a removed phone.
 func (p *adminPasswords) clearSIPDeviceName(ctx context.Context, device string) {
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	defer p.unlock()
 	if _, ok := p.values.SIPDeviceNames[device]; !ok {
 		return
 	}

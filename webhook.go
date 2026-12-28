@@ -537,7 +537,7 @@ func (p *adminPasswords) saveWebhookSettings(ctx context.Context, text string, c
 		return err
 	}
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	defer p.unlock()
 	if !p.values.matchesAdmin(admin) {
 		return errors.New("The current admin password is incorrect.")
 	}

@@ -199,7 +199,7 @@ func (p *adminPasswords) keepLearnedPhone(ctx context.Context, connection dashbo
 		return nil, errors.New("no address")
 	}
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	defer p.unlock()
 	if p.values.SIPDevices != p.runningDevices(connection) {
 		// A saved change waits for a restart. The phone works until then.
 		return nil, errors.New("a network settings change is waiting for restart")

@@ -967,6 +967,12 @@ if (greetingForm) {
   const note = document.getElementById("greeting-status");
   const record = document.getElementById("greeting-record");
   const rate = 16000, longest = 60;
+  // Removing is offered only for a greeting that has its own recording.
+  const account = greetingForm.querySelector('[name="account"]');
+  const reset = greetingForm.querySelector('button[value="reset"]');
+  const offerReset = () => { reset.hidden = !account.selectedOptions[0]?.hasAttribute("data-own"); };
+  account.addEventListener("change", offerReset);
+  offerReset();
   const toWAV = async data => {
     const context = new (window.AudioContext || window.webkitAudioContext)();
     let sound;

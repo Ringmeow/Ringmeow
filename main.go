@@ -558,23 +558,26 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 			}
 		})
 		pair.calls = (&bridge{phone: phone, dialogs: dialogPeers, route: func() *registrar {
-			target, _ := passwords.accountRoute(pair.sipIdentity(), registry)
+			target, _ := passwords.forCall().accountRoute(pair.sipIdentity(), registry)
 			return target
 		}, allow: callers, silence: func(_ caller) bool {
 			account, at := pair.sipIdentity(), time.Now()
-			reason := passwords.snapshot().silenceReason(account, at)
+			reason := passwords.forCall().values.silenceReason(account, at)
 			if reason == "" {
 				return false
 			}
 			log.Print("SIP forwarding silenced: ", reason)
-			historyCtx, cancel := context.WithTimeout(accountCtx, time.Second)
-			defer cancel()
-			if err := passwords.noteDND(historyCtx, account, at, reason); err != nil {
-				log.Print("Could not save Do Not Disturb call history")
-			}
+			// The call does not wait for this to be saved.
+			go func() {
+				historyCtx, cancel := context.WithTimeout(accountCtx, 5*time.Second)
+				defer cancel()
+				if err := passwords.noteDND(historyCtx, account, at, reason); err != nil {
+					log.Print("Could not save Do Not Disturb call history")
+				}
+			}()
 			return true
 		}, accountPolicy: func() (accountCallerPolicy, bool) {
-			settings := passwords.snapshot()
+			settings := passwords.forCall().values
 			return settings.AccountCallerPolicies[pair.sipIdentity()], settings.AllowAllCalls
 		}, wa: client, voicemail: voicemail, account: pair.sipIdentity, callEvent: webhooks.callStart(passwords.webhookStateNow, func() string {
 			return titles.now(pair)

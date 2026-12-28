@@ -195,6 +195,7 @@ Under **Software updates**, select **Check for updates**, then **Install update*
 | Symptom | Check |
 | --- | --- |
 | Dashboard cannot open | Confirm the server IP, Dashboard port, network route and firewall. |
+| Forgot the admin password | Select **Forgot your password?** on the sign-in page, then **Get a code**, and follow the page: it shows the command that reads the code on the server. The code works once, for 15 minutes. |
 | Dashboard stopped opening after wrong passwords | Fail2Ban login protection (if you turned it on in setup) blocks a device for 15 minutes after five wrong Dashboard passwords within ten minutes. Ringmeow keeps running and calls still ring your phones. Fail2Ban blocks the address the server sees, so only that device is blocked on a home network, but devices that reach the server through the same address (for example over a VPN or from outside your home) are blocked together. A block covers all TCP connections from that address, including SSH (a phone app there that uses SIP over TCP or TLS is blocked too; SIP over UDP is not). Wait 15 minutes, or use the server's own keyboard, or a device the server sees with a different address, and run `sudo fail2ban-client set ringmeow-dashboard unbanip <device IP>`. See blocked devices with `sudo fail2ban-client status ringmeow-dashboard`. |
 | Waiting for registration | Confirm the SIP credentials, server port, transport, and approved SIP device IP. |
 | VPN registration fails | Use the source IP Ringmeow receives through the VPN. |
@@ -225,7 +226,7 @@ A WhatsApp disconnection sends at most one ring and one e-mail, plus a second e-
 
 **Backup by e-mail:** under **Backup by e-mail**, tick **E-mail me an encrypted backup**, choose every week or every month and a backup password of at least 16 characters, and save. Keep that password somewhere safe, away from this computer: a backup cannot be opened without it.
 
-**Voicemail:** open **Voicemail**, tick **Take a message when nobody answers** and save. Callers hear a ready-made greeting; to use your own, choose a recording under **Greeting** and select **Save greeting**. Tick **E-mail me each message as a sound file** to get messages by e-mail, with the e-mail settings above. Then ask someone to call you on WhatsApp and let it ring. See [Voicemail](../README.md#voicemail) for details.
+**Voicemail:** open **Voicemail**, tick **Take a message when nobody answers** and save. Callers hear a ready-made greeting; to use your own, choose a recording under **Greeting** and select **Save greeting**. With more than one WhatsApp account, you can give each its own. Tick **E-mail me each message as a sound file** to get messages by e-mail, with the e-mail settings above. Then ask someone to call you on WhatsApp and let it ring. See [Voicemail](../README.md#voicemail) for details.
 
 ## 11. Webhook for calls (optional)
 

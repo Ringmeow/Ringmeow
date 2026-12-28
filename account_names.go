@@ -41,7 +41,7 @@ func (p *adminPasswords) saveAccountName(ctx context.Context, identity, name str
 		return errors.New("Enter an account name of up to 60 characters.")
 	}
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	defer p.unlock()
 	next := p.values
 	next.AccountNames = maps.Clone(next.AccountNames)
 	if name == "" {

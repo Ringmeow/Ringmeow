@@ -205,6 +205,7 @@ Ringmeow is licensed under [GNU GPL version 3](LICENSE). Its dependencies retain
 - Choose who can ring through with an allow list, a block list, and Do Not Disturb schedules.
 - Use shared SIP credentials or configure dedicated credentials for a linked account, and give SIP devices friendly names.
 - Manage WhatsApp accounts and SIP registration from the dashboard. Protect dashboard sign-in with an admin password and optional authenticator MFA. The Dashboard signs out after 30 minutes without use (a page left open refreshing itself does not count) and 8 hours after signing in; signing in again returns to the section you were on.
+- Forgot the admin password? Select **Forgot your password?** on the sign-in page, then **Get a code**. The code is kept on the server for 15 minutes in a file only an administrator can read (Debian: `sudo cat /var/lib/ringmeow/state/password-reset-code`; elsewhere `password-reset-code` in the folder with Ringmeow's database), and works once. To get it by e-mail as well, tick the box under **Passwords**; it goes to the address under **Alerts**. This is off until you tick it, because anyone who can read that mailbox could use the code. Resetting signs everyone out and leaves two-step verification on.
 - Back up and restore settings, credentials, and linked sessions with a passphrase-encrypted backup.
 - See your recent WhatsApp calls on the Dashboard and what happened to each one: answered, not answered, blocked, silenced by Do Not Disturb, or no phone online.
 - See a Dashboard warning when a linked WhatsApp account stays disconnected, and optionally ring your SIP phones or receive an encrypted e-mail alert.
@@ -277,9 +278,9 @@ A shared SIP line can place a call when exactly one linked WhatsApp account uses
 Under **Voicemail**, tick **Take a message when nobody answers** to have Ringmeow answer WhatsApp calls that nobody took. It is off by default.
 
 - **When it answers:** after 25 seconds, or 10, 15, 20, 30 or 40 if you prefer. Your home phones and your mobile ring first. It also answers when no home phone is online, and while Do Not Disturb keeps your home phones quiet. Blocked callers and group calls never reach it. WhatsApp shows a call that voicemail took as answered on another device.
-- **What callers hear:** a ready-made greeting, or your own of up to 60 seconds: choose a recording made on your phone or computer, or record one on the page (browsers allow the microphone only over HTTPS). After the beep they have up to 2 minutes; Ringmeow hangs up after 10 seconds of silence. If nothing is said, no message is kept.
-- **Messages** are on the Voicemail page, with a number in the menu for new ones. Play, download or delete them there. They are kept for 30 days (or 7, 14, 90 or 365), at most 100 of them, encrypted on this computer and left out of backups. Your own greeting is in backups.
-- **E-mail me each message as a sound file** sends each one with the e-mail settings under **Alerts**. An e-mail that cannot be sent is tried again every 5 minutes for a day, also after a restart. A message that is e-mailed has no separate missed-call e-mail.
+- **What callers hear:** a ready-made greeting, or your own of up to 60 seconds: choose a recording made on your phone or computer, or record one on the page (browsers allow the microphone only over HTTPS). Each WhatsApp account can have its own greeting; every other account uses the one for all accounts. After the beep they have up to 2 minutes; Ringmeow hangs up after 10 seconds of silence. If nothing is said, no message is kept.
+- **Messages** are on the Voicemail page, with a number in the menu for new ones. Play, download or delete them there. They are kept for 30 days (or 7, 14, 90 or 365), at most 100 of them, encrypted on this computer and left out of backups. Each one shows which line (WhatsApp account) was called, also when accounts share one SIP line. Your own greetings are in backups.
+- **E-mail me each message as a sound file** sends each one with the e-mail settings under **Alerts**, to the address there or to a different address for each WhatsApp account. An e-mail that cannot be sent is tried again every 5 minutes for a day, also after a restart. A message that is e-mailed has no separate missed-call e-mail.
 - While someone leaves a message, the line is busy for other calls. If your phone system has its own voicemail, make it wait longer than Ringmeow or turn one of them off.
 
 Check the rules where you live: some places require that callers know they are being recorded. The ready-made greeting asks them to leave a message after the beep.
@@ -316,7 +317,7 @@ Tick **E-mail me an encrypted backup** and choose a **backup password** of at le
 
 - To use one, open **Backup and restore**, choose the file under **Restore a backup** and enter the backup password. WhatsApp may need linking again.
 - **Keep the backup password somewhere safe, away from this computer.** Without it a backup cannot be opened, and nobody can recover it. Ringmeow does not keep the password itself, only the key made from it, in the encrypted settings database. A new password works for new backups only.
-- Backups are made from 05:00 by this computer's clock, never while a call is in progress. If one cannot be sent, Ringmeow tries again every 30 minutes.
+- Backups are made from 05:00 by this computer's clock, not while a call is in progress, and copying the settings never holds up a call that comes in. If one cannot be sent, Ringmeow tries again every 30 minutes.
 - A backup larger than 18 MB is not e-mailed, because most mail providers refuse it; the Log says so.
 
 ### WhatsApp disconnected

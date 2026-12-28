@@ -119,7 +119,7 @@ func (p *adminPasswords) saveSIPDevices(ctx context.Context, connection dashboar
 		return err
 	}
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	defer p.unlock()
 	if !p.values.matchesAdmin(password) {
 		return errors.New("The current admin password is incorrect.")
 	}

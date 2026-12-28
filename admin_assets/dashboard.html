@@ -194,20 +194,28 @@
         </div>
         <label class="inline-choice option-choice"><input type="checkbox" name="voicemail-mail" value="yes" {{if .Settings.Mail}}checked{{end}}> E-mail me each message as a sound file</label>
         <p class="detail">{{if .MailReady}}Sent with the e-mail settings under <a href="#alerts">Alerts</a>. If your phone system has its own voicemail, make it wait longer than Ringmeow, or turn one of them off.{{else}}Fill in the e-mail settings under <a href="#alerts">Alerts</a> first. If your phone system has its own voicemail, make it wait longer than Ringmeow, or turn one of them off.{{end}}</p>
+        {{if .Greetings}}<div class="option-sub" data-alert-reveal="voicemail-mail">
+          <p class="detail">Send an account's messages to someone else, or leave it blank for the address under Alerts.</p>
+          <div class="fields">{{range .Greetings}}{{if ne .ID "all"}}
+          <label>{{.Name}}<input type="email" name="voicemail-to-{{.ID}}" value="{{.MailTo}}" maxlength="254" placeholder="The address under Alerts" autocomplete="off"></label>{{end}}{{end}}</div>
+        </div>{{end}}
         <button>{{template "save-icon"}} Save voicemail settings</button>
       </form>
       <form action="/voicemail/greeting" method="post" enctype="multipart/form-data" class="option-card" id="greeting-form">
         <input type="hidden" name="token" value="{{$.FormToken}}">
         <h3 class="option-title">Greeting</h3>
-        <p class="detail">Callers hear {{if .OwnGreeting}}your own greeting{{else}}the ready-made greeting{{end}}, then a beep. Your own greeting is included in backups.</p>
-        <audio controls preload="none" src="/voicemail/greeting" aria-label="The greeting callers hear"></audio>
+        <p class="detail">What callers hear before the beep. An account can have its own greeting; every other account uses the one for all accounts. Your own greetings are included in backups.</p>
+        <ul class="greeting-list">{{range .Greetings}}
+          <li><div class="voicemail-who"><strong>{{.Name}}</strong><small>{{if .Own}}Your own greeting{{else if eq .ID "all"}}The ready-made greeting{{else}}Uses the greeting for all accounts{{end}}</small></div>
+          <audio controls preload="none" src="/voicemail/greeting?account={{.ID}}" aria-label="The greeting for {{.Name}}"></audio></li>{{end}}</ul>
         <div class="fields">
+          <label>Change the greeting for<select name="account">{{range .Greetings}}<option value="{{.ID}}"{{if .Own}} data-own{{end}}>{{.Name}}</option>{{end}}</select></label>
           <label>Use my own recording <small>up to 60 seconds</small><input type="file" name="greeting" accept="audio/*,.m4a,.mp3,.wav,.ogg"></label>
         </div>
         <p class="detail" id="greeting-status" role="status"></p>
         <div class="form-actions"><button name="action" value="save">{{template "save-icon"}} Save greeting</button>
         <button type="button" class="logout" id="greeting-record" hidden><span aria-hidden="true">●</span> Record a greeting</button>
-        {{if .OwnGreeting}}<button name="action" value="reset" class="logout" formnovalidate>Use the ready-made greeting</button>{{end}}</div>
+        <button name="action" value="reset" class="logout" formnovalidate>Remove my recording</button></div>
       </form>
       {{end}}{{end}}
     </section>
@@ -667,6 +675,18 @@
           <button>{{template "save-icon"}} Save SIP credentials</button>
         </form>
       </div>
+      <form class="add" action="/password-reset" method="post">
+        <input type="hidden" name="token" value="{{$.FormToken}}">
+        <div class="option-card">
+        <h3 class="option-title">Forgotten password</h3>
+        <label class="inline-choice"><input type="checkbox" name="mail-reset" value="yes" {{if .MailReset}}checked{{end}} {{if not (or .MailReset .ResetMailReady)}}disabled{{end}}> E-mail me a code if I forget the admin password</label>
+        <p class="detail">{{if .ResetMailReady}}<strong>Forgot your password?</strong> on the sign-in page then sends a one-time code to the address under Alerts. Anyone who can read that mailbox could use it, so turn on two-step verification as well.{{else}}Save your <a href="#alerts">e-mail settings under Alerts</a> to use this.{{end}} Without it, the code can only be read on the server.</p>
+        </div>
+        <div class="fields form-footer">
+          <label>Current admin password<input type="password" name="password" autocomplete="current-password" maxlength="128" required></label>
+        </div>
+        <div class="form-actions"><button>{{template "save-icon"}} Save</button></div>
+      </form>
     </details>
     <details class="panel settings-view" id="outgoing" data-dashboard-view="outgoing" data-title="Outgoing calls" data-description="Choose whether SIP devices can make WhatsApp calls." {{if .ShowOutgoing}}open{{end}}>
       <summary class="password-summary"><h2>Outgoing WhatsApp calls</h2></summary>

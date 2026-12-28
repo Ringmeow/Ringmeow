@@ -79,7 +79,7 @@ func callerLabel(c caller) string {
 // update applies change to a copy of the settings and saves it.
 func (p *adminPasswords) update(ctx context.Context, change func(*passwordValues)) error {
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	defer p.unlock()
 	next := p.values
 	change(&next)
 	if err := p.persist(ctx, next); err != nil {
@@ -161,7 +161,7 @@ const backupReminderAge = 90 * 24 * time.Hour
 // an entry get a plain "updated" note with a link to the release notes.
 func whatsNew(version string) string {
 	notes := map[string]string{
-		"1.0.36": "Voicemail: when nobody answers a WhatsApp call, Ringmeow can take a message. Turn it on under Voicemail, use the ready-made greeting or your own, listen in the Dashboard and get each message by e-mail if you like. Under Alerts, Ringmeow can now e-mail you an encrypted backup every week or month. Dark mode follows your phone or computer; choose Light or Dark at the bottom of the menu. Every settings page now has the same tidy boxes. If you change your mail server or username under Alerts, Ringmeow asks for the SMTP password again instead of dropping it without a word. Voicemail and backup e-mails are off until you turn them on.",
+		"1.0.36": "Voicemail: when nobody answers a WhatsApp call, Ringmeow can take a message. Turn it on under Voicemail, use the ready-made greeting or your own, listen in the Dashboard and get each message by e-mail if you like. Under Alerts, Ringmeow can now e-mail you an encrypted backup every week or month. Dark mode follows your phone or computer; choose Light or Dark at the bottom of the menu. Every settings page now has the same tidy boxes. The sign-in page has a link for a forgotten password. If you change your mail server or username under Alerts, Ringmeow asks for the SMTP password again instead of dropping it without a word. Voicemail and backup e-mails are off until you turn them on.",
 		"1.0.35": "New e-mails under Alerts: one for each missed call (optionally also calls silenced by Do Not Disturb), one when a blocked caller tries to call, a daily and a weekly call list at times you choose, one when a phone or phone system stops logging in and when it is back, and one after an update with what's new. The weekly list ends with a health check of your phones, WhatsApp accounts and storage. The Alerts page is tidier: e-mail settings have their own card with a list of providers that fills in the server details and explains app passwords, and every option has a Send a test button. Your saved alert settings are kept.",
 		"1.0.34": "Ringmeow now checks the call details a home phone or PBX sends: it ignores incomplete details while a phone rings and rejects an incomplete call offer or answer, so a phone sending one can no longer disrupt Ringmeow. Nothing else changes.",
 		"1.0.33": "Clearer messages: before any phone is set up, the Dashboard now says so instead of naming this server's own address, and the Software updates page explains in plain words when an update could not be installed. Ringmeow is now also tested on Debian 13, and the setup guide explains what happens when Fail2Ban blocks a device after wrong passwords. Nothing else changes.",

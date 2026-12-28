@@ -1074,10 +1074,11 @@ jobs:
           ### Voicemail, backups by e-mail and dark mode
 
           - **Voicemail:** when nobody answers a WhatsApp call, Ringmeow can answer after 25 seconds (you can change that), play a greeting and take a message. It also answers when no home phone is online and while Do Not Disturb keeps your home phones quiet. Blocked callers and group calls never reach it. Turn it on under **Voicemail**.
-          - **Your messages:** listen, download or delete them on the new Voicemail page, and tick a box to get each one by e-mail as a sound file. They are encrypted on your computer and deleted after 30 days, or as long as you choose.
-          - **Your greeting:** a ready-made one, or your own recording.
+          - **Your messages:** listen, download or delete them on the new Voicemail page, and tick a box to get each one by e-mail as a sound file, to a different address for each WhatsApp account if you like. They are encrypted on your computer and deleted after 30 days, or as long as you choose.
+          - **Your greeting:** a ready-made one, or your own recording, and a different one for each WhatsApp account if you like.
           - **Backup by e-mail:** under **Alerts**, get an encrypted backup every week or month, and the morning after you change a setting. It opens only with the backup password you choose, which Ringmeow does not keep.
           - **Dark mode:** the Dashboard follows your phone or computer. Choose Light or Dark at the bottom of the menu.
+          - **Forgotten password:** a link on the sign-in page gives you a one-time code to choose a new admin password. Read the code on the server, or tick a box under **Passwords** to get it by e-mail as well. Two-step verification stays on.
           - **Tidier settings:** every settings page now has the same boxes as Alerts.
           - **Alerts:** the button at the bottom is now **Save, e-mail and ring** and says when the e-mail or the ringing was left out. If you change your mail server or username, Ringmeow asks for the SMTP password again instead of dropping the saved one without a word.
           - Voicemail and backup e-mails are off until you turn them on. Voicemail never makes a call wait for the disk, your settings or the internet: a message is saved after the caller has hung up.

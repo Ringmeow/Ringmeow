@@ -51,7 +51,7 @@ func (p *adminPasswords) changeAccountPolicy(ctx context.Context, account string
 		return errors.New("Pair this WhatsApp account first.")
 	}
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	defer p.unlock()
 	next := p.values
 	next.AccountCallerPolicies = maps.Clone(next.AccountCallerPolicies)
 	if next.AccountCallerPolicies == nil {

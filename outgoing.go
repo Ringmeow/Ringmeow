@@ -97,7 +97,8 @@ func (o *outgoingCalls) invite(next func(), req *sip.Request, tx sip.ServerTrans
 	respond := func(code int, reason string) {
 		_ = tx.Respond(sip.NewResponseFromRequest(req, code, reason, nil))
 	}
-	settings := o.passwords.snapshot()
+	state := o.passwords.forCall()
+	settings := state.values
 	if !settings.OutgoingCalls || !strings.EqualFold(req.Transport(), o.shared.protocol) {
 		respond(403, "Forbidden")
 		return
@@ -136,7 +137,7 @@ func (o *outgoingCalls) invite(next func(), req *sip.Request, tx sip.ServerTrans
 		return
 	}
 
-	route := o.passwords.outgoingRegistrar(credentials.Username, o.shared)
+	route := state.outgoingRegistrar(credentials.Username, o.shared)
 	if route == nil || !route.authenticatedInvite(peer, algorithm, req.Recipient.String(), credentials) ||
 		!o.consumeChallenge(credentials.Nonce, peer, id.Value(), req.Recipient.String()) {
 		respond(403, "Forbidden")
@@ -148,7 +149,7 @@ func (o *outgoingCalls) invite(next func(), req *sip.Request, tx sip.ServerTrans
 		if identity == "" {
 			continue
 		}
-		assigned, _ := o.passwords.accountRoute(identity, o.shared)
+		assigned, _ := state.accountRoute(identity, o.shared)
 		if assigned != route {
 			continue
 		}
@@ -247,9 +248,14 @@ func (r *registrar) authenticatedInvite(peer netip.Addr, algorithm, uri string, 
 func (p *adminPasswords) outgoingRegistrar(username string, shared *registrar) *registrar {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	for account, saved := range p.values.AccountSIP {
+	return callState{values: p.values, routes: p.routes}.outgoingRegistrar(username, shared)
+}
+
+// outgoingRegistrar is the line a phone's login belongs to, or nil.
+func (c callState) outgoingRegistrar(username string, shared *registrar) *registrar {
+	for account, saved := range c.values.AccountSIP {
 		if saved.User == username {
-			return p.routes[account]
+			return c.routes[account]
 		}
 	}
 	shared.mu.Lock()
