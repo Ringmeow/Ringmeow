@@ -188,7 +188,7 @@ fieldset { border-radius: 9px; }
 .status-card, .panel { border-radius: 19px; box-shadow: 0 5px 16px #204a3309; min-width: 0; }
 .status-grid .status-card:nth-child(1) { background: #e2f5e8; }
 .status-grid .status-card:nth-child(2) { background: #e6f2fa; }
-.status-grid .status-card:nth-child(3) { background: #fff3dc; }
+.status-grid .status-card:last-child { background: #fff3dc; }
 .status-card { min-height: 135px; overflow-wrap: anywhere; }
 .status-card div, .status-card p:has(a) { font-size: .85rem; font-weight: 500; }
 .state:before { background: #bd7e13; }
@@ -290,7 +290,7 @@ html.christmas { background: #f5f7f2; --accent: #176044; --muted: #53685d; }
 .christmas .nav-label { color: #9b353b; }
 .christmas .status-grid .status-card:nth-child(1) { background: #e3f2df; }
 .christmas .status-grid .status-card:nth-child(2) { background: #e6f2fa; }
-.christmas .status-grid .status-card:nth-child(3) { background: #fff0d6; }
+.christmas .status-grid .status-card:last-child { background: #fff0d6; }
 .christmas button:not(.logout):not(.danger):not(:disabled), .christmas .button:not(.danger):not(.logout) { background: #176044; }
 .christmas button:not(.logout):not(.danger):not(:disabled):hover, .christmas .button:not(.danger):not(.logout):hover { background: #104531; }
 .christmas .login-side { background: #fffdfa; }
@@ -571,7 +571,7 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--rm-teal-dark);
 .status-card, .panel { border: 2px solid var(--rm-navy); box-shadow: 4px 4px 0 var(--rm-navy); }
 .status-grid .status-card:nth-child(1) { background: var(--rm-teal-tint); }
 .status-grid .status-card:nth-child(2) { background: var(--rm-sky-tint); }
-.status-grid .status-card:nth-child(3) { background: var(--rm-sun-tint); }
+.status-grid .status-card:last-child { background: var(--rm-sun-tint); }
 #dashboard-overview .status-card h2 span { color: var(--rm-teal-dark); }
 #dashboard-overview .status-link { border-top-color: rgba(11, 47, 84, .18); }
 #dashboard-overview .status-link { color: #026770; }
@@ -591,7 +591,7 @@ html.christmas { background-color: #fff8e6; --accent: #027a82; --muted: #4b5d70;
 .christmas .dashboard-sidebar a[aria-current], .christmas .dashboard-sidebar a:hover { background: var(--rm-teal-tint); color: var(--rm-navy); }
 .christmas .status-grid .status-card:nth-child(1) { background: var(--rm-teal-tint); }
 .christmas .status-grid .status-card:nth-child(2) { background: var(--rm-sky-tint); }
-.christmas .status-grid .status-card:nth-child(3) { background: var(--rm-sun-tint); }
+.christmas .status-grid .status-card:last-child { background: var(--rm-sun-tint); }
 .christmas button:not(.logout):not(.danger):not(:disabled), .christmas .button:not(.danger):not(.logout) { background: var(--rm-teal-dark); }
 .christmas button:not(.logout):not(.danger):not(:disabled):hover, .christmas .button:not(.danger):not(.logout):hover { background: var(--rm-navy); }
 .christmas .login-side { background: transparent; }
@@ -805,7 +805,7 @@ html.christmas[data-dark] { background-color: var(--dark-page); --accent: #4fd3c
 html.christmas[data-dark] .dashboard-page > .top { border-color: var(--dark-edge); box-shadow: 4px 4px 0 #7d2a30; }
 html[data-dark] .status-grid .status-card:nth-child(1) { background: var(--rm-teal-tint); }
 html[data-dark] .status-grid .status-card:nth-child(2) { background: var(--rm-sky-tint); }
-html[data-dark] .status-grid .status-card:nth-child(3) { background: var(--rm-sun-tint); }
+html[data-dark] .status-grid .status-card:last-child { background: var(--rm-sun-tint); }
 html[data-dark] .dashboard-sidebar a:hover, html[data-dark] .dashboard-sidebar a[aria-current] { background: var(--rm-teal-tint); color: #fff; }
 [data-dark] #dashboard-overview .status-link { border-top-color: rgba(200, 225, 245, .2); }
 [data-dark] #dashboard-overview .status-link { color: var(--rm-teal-dark); }

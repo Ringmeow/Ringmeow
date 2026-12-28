@@ -608,7 +608,7 @@ const guideKey = "Ringmeow.guide";
 const guideKindKey = "Ringmeow.guideKind"; // "phones" or "voicemail", once chosen
 const justVoicemail = sessionStorage.getItem(guideKindKey) === "voicemail";
 const steps = [
-  ["system", "What would you like?", "Choose how you will use Ringmeow. You can change your mind at any time: open this guide again under Help."],
+  ["kind", "What would you like?", "Choose how you will use Ringmeow. You can change your mind at any time: open this guide again under Help."],
   ["security", "Protect your sign-in", "Use an authenticator app for two-step verification (MFA). Save your recovery codes, then sign in again to continue."],
   ["connection", "Check your network", "Reserve the server IP address in your router. Review the ports below and save any changes before continuing. If the IP address changes, reopen the guide from the Dashboard."],
   ["outgoing", "Choose a dialling country", "Select your country and save below to dial national numbers, such as 07… for UK mobiles. If you skip this without selecting a country, use international numbers starting with + or 00. You can change this later in Outgoing calls."],
@@ -626,15 +626,15 @@ function renderGuide(page) {
   if (step < 0) return;
   const [key,title,help] = steps[step];
   const last = key === "finish";
-  const standalone = (last || key === "security" || key === "system") && page === pages.get("overview");
+  const standalone = (last || key === "security" || key === "kind") && page === pages.get("overview");
   pageRoot.querySelector(".intro").hidden = standalone;
   if (standalone) page.hidden = true;
   document.getElementById("guide-title").textContent = title;
   document.getElementById("guide-help").textContent = help;
   document.getElementById("guide-progress").textContent = "Setup · Step " + (step+1) + " of " + steps.length;
   document.getElementById("guide-security").hidden = key !== "security";
-  document.getElementById("guide-system").hidden = key !== "system";
-  document.getElementById("guide-next").hidden = key === "system";
+  document.getElementById("guide-system").hidden = key !== "kind";
+  document.getElementById("guide-next").hidden = key === "kind";
   document.getElementById("guide-back").hidden = step === 0;
   document.getElementById("guide-next").textContent = last ? "Finish" : "Next";
   document.getElementById("guide-skip").hidden = last;
@@ -702,7 +702,7 @@ if (guide) {
   const choose = (kind, next) => {
     sessionStorage.setItem(guideKindKey, kind);
     sessionStorage.setItem(guideKey, next);
-    location.assign("/");
+    location.assign(document.querySelector(".brand").href);
   };
   document.getElementById("guide-phones").onclick = () => choose("phones", "security");
   const chooseVoicemail = async next => {

@@ -10,7 +10,7 @@
     const guide = "Ringmeow.guide";
     if (params.has("signedout") || params.get("setup") === "restore") sessionStorage.removeItem(guide);
     if (params.get("setup") === "complete" && sessionStorage.getItem(guide) === "creating") {
-      sessionStorage.setItem(guide, "security");
+      sessionStorage.setItem(guide, "kind");
     }
     if (welcome && passwordView) {
       passwordView.querySelector("form").addEventListener("submit", () => sessionStorage.setItem(guide, "creating"));
