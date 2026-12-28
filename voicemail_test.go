@@ -613,6 +613,27 @@ func TestVoicemailPage(t *testing.T) {
 	if status != http.StatusOK || hasOwn(box) || len(box.greeting("")) != ready {
 		t.Fatal("the ready-made greeting did not come back:", message)
 	}
+	// John, 2026-12-28: deleting a recording left the other accounts' in use.
+	version := func(account string) string { return greetingVersion(box.greeting(account)) }
+	before := version("442")
+	for _, account := range []string{"all", "p1", "p2"} {
+		uploadFor(account, voicemailWAV(make([]byte, 64000), 16000))
+	}
+	if version("442") == before {
+		t.Fatal("a browser could play the greeting it kept")
+	}
+	post("/voicemail/greeting", url.Values{"action": {"reset-all"}})
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM ringmeow_voicemail_greetings").Scan(&greetings); err != nil || greetings != 0 {
+		t.Fatal("recordings left:", greetings, err)
+	}
+	for _, account := range []string{"", "441", "442"} {
+		if status != http.StatusOK || len(box.greeting(account)) != ready || version(account) != before {
+			t.Fatal("a recording is still in use for", account)
+		}
+	}
+	if view := box.view(ctx, passwords.snapshot(), linked(), time.UTC); view.OwnGreetings {
+		t.Fatal("still offers to delete recordings")
+	}
 
 	if err := box.store(ctx, voicemailMessage{ID: "abc", At: time.Now(), Caller: `<b>Mum</b>`, Number: "+447700900111", Seconds: 4}, make([]byte, 64000), false); err != nil {
 		t.Fatal(err)

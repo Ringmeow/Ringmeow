@@ -154,6 +154,9 @@ func (v *voicemailBox) useGreeting(account string, own []float32) {
 	v.greetings.Store(&next)
 }
 
+// noGreetings has every account use the ready-made greeting.
+func (v *voicemailBox) noGreetings() { v.greetings.Store(&map[string][]float32{}) }
+
 // greeting is what callers of an account hear, with the tone. It never waits.
 func (v *voicemailBox) greeting(account string) []float32 {
 	own := *v.greetings.Load()
@@ -686,6 +689,15 @@ func saveGreeting(ctx context.Context, db *sql.DB, account string, wav []byte) e
 		return err
 	}
 	_, err := db.ExecContext(ctx, `INSERT INTO ringmeow_voicemail_greetings (account, value) VALUES (?, ?) ON CONFLICT(account) DO UPDATE SET value = excluded.value`, account, wav)
+	return err
+}
+
+// clearGreetings removes every own greeting, an unlinked account's included.
+func clearGreetings(ctx context.Context, db *sql.DB) error {
+	if _, err := db.ExecContext(ctx, greetingTable); err != nil {
+		return err
+	}
+	_, err := db.ExecContext(ctx, `DELETE FROM ringmeow_voicemail_greetings`)
 	return err
 }
 

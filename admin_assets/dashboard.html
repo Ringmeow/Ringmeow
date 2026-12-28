@@ -232,8 +232,10 @@
         <p class="detail">What callers hear before the beep. An account can have its own greeting; every other account uses the one for all accounts. Your own greetings are included in backups.</p>
         <ul class="greeting-list">{{range .Greetings}}
           <li><div class="voicemail-who"><strong>{{.Name}}</strong><small>{{if .Own}}Your own greeting{{else if eq .ID "all"}}The ready-made greeting{{else}}Uses the greeting for all accounts{{end}}</small></div>
-          <audio controls preload="none" src="/voicemail/greeting?account={{.ID}}" data-seconds="{{.Seconds}}" aria-label="The greeting for {{.Name}}"></audio>
+          <audio controls preload="none" src="/voicemail/greeting?account={{.ID}}&amp;v={{.Version}}" data-seconds="{{.Seconds}}" aria-label="The greeting for {{.Name}}"></audio>
           {{if .Own}}<form action="/voicemail/greeting" method="post" enctype="multipart/form-data"><input type="hidden" name="token" value="{{$.FormToken}}"><input type="hidden" name="account" value="{{.ID}}"><button name="action" value="reset" class="logout">{{if eq .ID "all"}}Use the ready-made greeting{{else}}Use the greeting for all accounts{{end}}</button></form>{{end}}</li>{{end}}</ul>
+        {{if .OwnGreetings}}<form action="/voicemail/greeting" method="post" enctype="multipart/form-data"><input type="hidden" name="token" value="{{$.FormToken}}"><button name="action" value="reset-all" class="danger"><span aria-hidden="true">✕</span> Delete all my recordings</button>
+        <p class="detail">Every account then uses the ready-made greeting.</p></form>{{end}}
       <form action="/voicemail/greeting" method="post" enctype="multipart/form-data" id="greeting-form">
         <input type="hidden" name="token" value="{{$.FormToken}}">
         <div class="fields">

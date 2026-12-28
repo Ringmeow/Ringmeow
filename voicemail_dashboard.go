@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
+	"hash/fnv"
 	"io"
 	"log"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -23,17 +26,18 @@ type voicemailRow struct {
 
 // voicemailView is the Voicemail page.
 type voicemailView struct {
-	Available bool
-	Settings  voicemailSettings
-	Afters    []int
-	Keeps     []int
-	Messages  []voicemailRow
-	New       int
-	Greetings []greetingRow // what each account's callers hear
-	MailReady bool          // the Alerts e-mail settings are filled in
-	Failed    bool          // the messages could not be read
-	Max       int
-	Latest    string // the newest message, so the page can tell when another comes in
+	Available    bool
+	Settings     voicemailSettings
+	Afters       []int
+	Keeps        []int
+	Messages     []voicemailRow
+	New          int
+	Greetings    []greetingRow // what each account's callers hear
+	MailReady    bool          // the Alerts e-mail settings are filled in
+	Failed       bool          // the messages could not be read
+	Max          int
+	OwnGreetings bool   // some account has its own
+	Latest       string // the newest message, so the page can tell when another comes in
 	// What a new installation uses, marked in the lists.
 	UsualAfter, UsualKeep int
 }
@@ -42,8 +46,9 @@ type voicemailView struct {
 // "all"), or for one account.
 type greetingRow struct {
 	ID, Name string
-	Own      bool // has its own recording
-	Seconds  int  // how long it is, the beep included
+	Own      bool   // has its own recording
+	Seconds  int    // how long it is, the beep included
+	Version  string // changes with the greeting, so that a browser never plays one it kept
 	MailTo   string
 	On       bool // voicemail answers for it
 }
@@ -70,12 +75,13 @@ func (v *voicemailBox) view(ctx context.Context, settings passwordValues, accoun
 	}
 	view.Available = true
 	own := *v.greetings.Load()
-	all := greetingRow{ID: "all", Name: "All accounts", Own: own[""] != nil, Seconds: greetingSeconds(v.greeting(""))}
+	all := greetingRow{ID: "all", Name: "All accounts", Own: own[""] != nil, Seconds: greetingSeconds(v.greeting("")), Version: greetingVersion(v.greeting(""))}
 	var rows []greetingRow
 	for _, account := range accounts {
-		rows = append(rows, greetingRow{ID: account.ID, Name: account.Name, Own: own[account.identity] != nil, Seconds: greetingSeconds(v.greeting(account.identity)), MailTo: settings.Voicemail.MailTo[account.identity], On: !settings.Voicemail.Off[account.identity]})
+		rows = append(rows, greetingRow{ID: account.ID, Name: account.Name, Own: own[account.identity] != nil, Seconds: greetingSeconds(v.greeting(account.identity)), Version: greetingVersion(v.greeting(account.identity)), MailTo: settings.Voicemail.MailTo[account.identity], On: !settings.Voicemail.Off[account.identity]})
 	}
 	view.Greetings = append([]greetingRow{all}, rows...)
+	view.OwnGreetings = len(own) != 0
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	messages, err := v.list(ctx)
@@ -241,6 +247,17 @@ func voicemailRoutes(mux *http.ServeMux, box *voicemailBox, passwords *adminPass
 		if account.identity != "" {
 			message = account.Name + " uses the greeting for all accounts again."
 		}
+		if r.PostForm.Get("action") == "reset-all" {
+			saving.Lock()
+			defer saving.Unlock()
+			if err := clearGreetings(r.Context(), passwords.db); err != nil {
+				render(w, r, http.StatusInternalServerError, "Could not remove your greetings. Try again.", false)
+				return
+			}
+			box.noGreetings()
+			render(w, r, http.StatusOK, "Your own greetings are deleted. Callers to every account hear the ready-made greeting again.", false)
+			return
+		}
 		if r.PostForm.Get("action") != "reset" {
 			file, _, err := r.FormFile("greeting")
 			if err != nil {
@@ -260,6 +277,9 @@ func voicemailRoutes(mux *http.ServeMux, box *voicemailBox, passwords *adminPass
 				message = "The greeting for " + account.Name + " is saved. Its callers hear it from the next call."
 			}
 		}
+		// Saved and in use must stay the same with two saves at once.
+		saving.Lock()
+		defer saving.Unlock()
 		if err := saveGreeting(r.Context(), passwords.db, account.identity, wav); err != nil {
 			render(w, r, http.StatusInternalServerError, "Could not save the greeting. Try again.", false)
 			return
@@ -291,6 +311,17 @@ func serveSound(w http.ResponseWriter, r *http.Request, at time.Time, wav []byte
 }
 
 func greetingSeconds(samples []float32) int { return (len(samples) + voicemailRate/2) / voicemailRate }
+
+// greetingVersion tells one greeting from another.
+func greetingVersion(samples []float32) string {
+	sum := fnv.New64a()
+	var raw [4]byte
+	for _, sample := range samples {
+		binary.LittleEndian.PutUint32(raw[:], math.Float32bits(sample))
+		_, _ = sum.Write(raw[:])
+	}
+	return strconv.FormatUint(sum.Sum64(), 36)
+}
 
 // startVoicemail opens the messages and loads the settings and greeting. If
 // the messages cannot be opened, calls work as without voicemail.
