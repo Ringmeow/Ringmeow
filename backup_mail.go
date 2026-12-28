@@ -132,7 +132,7 @@ func backupMailDue(s alertSettings, saved backupMail, fingerprint string, now ti
 		next = next.AddDate(0, 0, 7)
 	}
 	day := func(t time.Time) string { return t.Format(time.DateOnly) }
-	return saved.Sent.IsZero() || day(now) >= day(next) || saved.Settings != fingerprint
+	return saved.Sent.IsZero() || day(now) >= day(next) || !hmac.Equal([]byte(saved.Settings), []byte(fingerprint))
 }
 
 // check runs the morning check once a day from backupMailHour, also later in
