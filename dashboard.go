@@ -113,6 +113,7 @@ type dashboardView struct {
 	MailProvider           string
 	AppPasswordNote        string
 	ShowAlerts             bool
+	AlertsNotSaved         bool // the form has what was typed, not what is in use
 	WebhookURLs            string
 	WebhookRinging         bool
 	WebhookAnswered        bool
@@ -518,7 +519,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		view.Voicemail = connection.voicemail.view(r.Context(), settings, voicemailAccounts(), time.Local)
 		view.Alerts = settings.Alerts
 		if typed, ok := r.Context().Value(typedAlertsKey{}).(alertSettings); ok {
-			view.Alerts = typed
+			view.Alerts, view.AlertsNotSaved = typed, true
 		}
 		view.AlertPasswordSaved = settings.Alerts.Password != ""
 		view.Alerts.Password = ""
@@ -1155,10 +1156,14 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		backupPassword := r.PostForm.Get("backup-mail-password")
 		err := checkBackupMailPassword(requested.BackupMail, passwords.snapshot().BackupMail.ready(), backupPassword, r.PostForm.Get("backup-mail-confirm"))
 		var backupKey *backupMail
-		if err == nil && requested.BackupMail && backupPassword != "" && passwords.snapshot().matchesAdmin(r.PostForm.Get("password")) {
-			var made backupMail
-			made, err = newBackupMailKey(backupPassword)
-			backupKey = &made
+		if admin := r.PostForm.Get("password"); err == nil && requested.BackupMail && backupPassword != "" {
+			if passwords.snapshot().matchesAdmin(admin) {
+				var made backupMail
+				made, err = newBackupMailKey(backupPassword)
+				backupKey = &made
+			} else {
+				err = errAlertAdmin(admin)
+			}
 		}
 		if err == nil {
 			err = passwords.saveAlertsAndBackupKey(r.Context(), requested, r.PostForm.Get("password"), backupKey)

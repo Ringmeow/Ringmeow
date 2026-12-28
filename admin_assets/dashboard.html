@@ -206,7 +206,7 @@
         </div>
         <label class="inline-choice option-choice"><input type="checkbox" name="voicemail-mail" value="yes" {{if .Settings.Mail}}checked{{end}}> E-mail me each message as a sound file</label>
         <p class="detail">{{if .MailReady}}Sent with the e-mail settings under <a href="#alerts">Alerts</a>. If your phone system has its own voicemail, make it wait longer than Ringmeow, or turn one of them off.{{else}}Fill in the e-mail settings under <a href="#alerts">Alerts</a> first. If your phone system has its own voicemail, make it wait longer than Ringmeow, or turn one of them off.{{end}}</p>
-        {{if gt (len .Greetings) 1}}<h3 class="option-title">WhatsApp accounts</h3>
+        {{if gt (len .Greetings) 1}}<h3 class="option-title voicemail-accounts-title">WhatsApp accounts</h3>
         <p class="detail">Untick an account that should not take messages. Its calls ring as they do now. With e-mail on, an account's messages can go to someone else: leave it blank for the address under Alerts.</p>
         <ul class="voicemail-accounts">{{range .Greetings}}{{if ne .ID "all"}}
           <li><input type="hidden" name="voicemail-account" value="{{.ID}}"><label class="inline-choice option-choice"><input type="checkbox" name="voicemail-for-{{.ID}}" value="yes" {{if .On}}checked{{end}}> {{.Name}}</label>
@@ -886,11 +886,13 @@
           </label>
         </div>
         </div>
-        <div class="fields form-footer">
-          <label>Current admin password<input type="password" name="password" autocomplete="current-password" maxlength="128" required></label>
+        <div class="save-bar">
+          <div class="fields" id="alerts-password"{{if .AlertsNotSaved}} data-needed{{end}}>
+          <label>Current admin password<input type="password" name="password" autocomplete="current-password" maxlength="128"><small>To change the e-mail settings or backup password.</small></label>
+          </div>
+          <div class="form-actions"><button name="action" value="save">{{template "save-icon"}} Save alerts</button>
+          <button name="action" value="test" class="logout"><span aria-hidden="true">✉</span> Save and test</button></div>
         </div>
-        <div class="form-actions"><button name="action" value="save">{{template "save-icon"}} Save alerts</button>
-        <button name="action" value="test" class="logout"><span aria-hidden="true">✉</span> Save, e-mail and ring</button></div>
       </form>
     </details>
     <details class="panel settings-view" id="webhook" data-dashboard-view="webhook" data-title="Webhook for calls" data-description="Send calls to your home automation as they happen." {{if .ShowWebhook}}open{{end}}>

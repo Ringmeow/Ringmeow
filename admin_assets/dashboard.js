@@ -850,6 +850,22 @@ if (provider) {
   };
   provider.addEventListener("change", () => update(true));
   update(false);
+
+  // The admin password is asked for only when the e-mail settings or the
+  // backup password change. The server decides the same way.
+  const admin = document.getElementById("alerts-password");
+  const guarded = ["alert-to", "alert-from", "alert-username", "alert-password", "alert-host", "alert-port", "alert-security", "alert-provider", "backup-mail-password"].map(field).filter(Boolean);
+  const same = input => input.options ? (input.selectedOptions[0]?.defaultSelected || (input.selectedIndex === 0 && !input.querySelector("[selected]"))) : input.value === input.defaultValue;
+  const ask = () => {
+    const needed = "needed" in admin.dataset || !guarded.every(same);
+    admin.hidden = !needed;
+    admin.querySelector("input").required = needed;
+  };
+  form.addEventListener("input", ask);
+  form.addEventListener("change", ask);
+  // A password manager can fill in a field without a word: look once more.
+  form.addEventListener("click", ask, true);
+  ask();
 }
 
 // Overview headline: what stops calls from reaching the phones. Keep the
@@ -1025,8 +1041,8 @@ for (const sound of document.querySelectorAll("#voicemail audio")) {
     const at = Math.min(sound.currentTime, length());
     bar.max = length() || 1;
     bar.value = at;
-    bar.setAttribute("aria-valuetext", clock(at) + " of " + clock(length()));
-    time.textContent = clock(at) + " / " + clock(length());
+    bar.setAttribute("aria-valuetext", clock(at) + " of " + clock(Math.round(length())));
+    time.textContent = clock(at) + " / " + clock(Math.round(length()));
     toggle.innerHTML = sound.paused ? playIcon : pauseIcon;
     toggle.setAttribute("aria-label", (sound.paused ? "Play: " : "Pause: ") + name);
   };

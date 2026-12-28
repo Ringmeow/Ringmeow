@@ -191,6 +191,22 @@ var errAlertPasswordNeeded = errors.New("Not saved yet. The mail server or SMTP 
 // but only for the same server and username, so a saved password is never
 // sent to a different server. When either changed it asks for the password
 // instead of saving without one.
+// mailAccount is the part of the settings that needs the admin password. A
+// form that was never filled in still sends the usual port.
+func (s alertSettings) mailAccount() [6]string {
+	if s.To == "" && s.From == "" && s.Host == "" && s.Username == "" {
+		return [6]string{}
+	}
+	return [6]string{s.To, s.From, strings.ToLower(s.Host), strconv.Itoa(s.Port), s.Security, s.Username}
+}
+
+func errAlertAdmin(typed string) error {
+	if typed == "" {
+		return errors.New("Enter your admin password as well: it is needed to change the e-mail details or the backup password.")
+	}
+	return errors.New("The current admin password is incorrect.")
+}
+
 func (p *adminPasswords) saveAlerts(ctx context.Context, requested alertSettings, admin string) error {
 	return p.saveAlertsAndBackupKey(ctx, requested, admin, nil)
 }
@@ -200,10 +216,10 @@ func (p *adminPasswords) saveAlerts(ctx context.Context, requested alertSettings
 func (p *adminPasswords) saveAlertsAndBackupKey(ctx context.Context, requested alertSettings, admin string, key *backupMail) error {
 	p.mu.Lock()
 	defer p.unlock()
-	if !p.values.matchesAdmin(admin) {
-		return errors.New("The current admin password is incorrect.")
-	}
 	saved := p.values.Alerts
+	// Ticking a box or sending a test needs no more than being signed in.
+	// Where the e-mails go, and what they are sent with, does.
+	protected := requested.Password != "" || key != nil
 	if requested.Password == "" {
 		if strings.EqualFold(strings.TrimSpace(requested.Host), saved.Host) && strings.TrimSpace(requested.Username) == saved.Username {
 			requested.Password = saved.Password
@@ -214,6 +230,9 @@ func (p *adminPasswords) saveAlertsAndBackupKey(ctx context.Context, requested a
 	checked, err := requested.validate()
 	if err != nil {
 		return err
+	}
+	if (protected || checked.mailAccount() != saved.mailAccount()) && !p.values.matchesAdmin(admin) {
+		return errAlertAdmin(admin)
 	}
 	next := p.values
 	next.Alerts = checked

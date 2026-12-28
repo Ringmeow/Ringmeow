@@ -882,6 +882,17 @@ html[data-dark] .dashboard-page > .dashboard-sidebar.open { box-shadow: 4px 4px 
 .voicemail-accounts li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); align-items: center; gap: 4px 16px; min-height: 48px; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .voicemail-accounts [hidden] { display: none; }
 .greeting-list li > form { grid-column: 1 / -1; margin: 0; }
+.option-card .voicemail-accounts-title { margin-top: 18px; }
 @media (max-width: 760px) { .voicemail-accounts li { grid-template-columns: minmax(0, 1fr); } }
 .inline-more { margin: 0 0 10px 24px; }
 .inline-more .detail { margin: 0; }
+/* Save stays in view on a long page, wherever you are in it. */
+.save-bar { position: sticky; bottom: var(--page-bottom, 0px); z-index: 3; margin-top: 16px; padding: 12px 16px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--raised); box-shadow: 0 -6px 18px rgb(0 0 0 / 12%); }
+.save-bar .form-actions { margin-top: 0; }
+.save-bar .fields { margin: 0 0 10px; }
+@media (min-width: 761px) {
+  .save-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 24px; }
+  .save-bar .fields { flex: 0 1 330px; display: block; margin: 0; }
+}
+.save-bar .fields[hidden] { display: none; }
+@media (max-width: 760px) { .save-bar .form-actions button { flex: 1 1 auto; padding-inline: 10px; } }

@@ -478,3 +478,62 @@ func TestStartTestRingSkipsAccountsThatCannotRing(t *testing.T) {
 	default:
 	}
 }
+
+// Ticking boxes needs no password; where e-mails go and how they are sent do.
+func TestAlertsAskForThePasswordOnlyWhenItMatters(t *testing.T) {
+	const admin = "admin password for the alerts"
+	db, err := openSessionDB(filepath.Join(t.TempDir(), "state.db"), strings.Repeat("a1", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	passwords, err := loadAdminPasswords(t.Context(), db, "", "6001", admin, "shared SIP password for the alerts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Nothing filled in yet, as a new form is sent.
+	if err := passwords.saveAlerts(t.Context(), alertSettings{Ring: true, Port: 587, Security: "starttls", Minutes: 10}, ""); err != nil {
+		t.Fatal("a first tick:", err)
+	}
+	account := alertSettings{To: "me@example.com", From: "me@example.com", Host: "smtp.example.com", Port: 587, Security: "starttls", Username: "me", Password: "mail password", Minutes: 10}
+	if passwords.saveAlerts(t.Context(), account, "") == nil {
+		t.Fatal("the first e-mail account was saved without the admin password")
+	}
+	if err := passwords.saveAlerts(t.Context(), account, admin); err != nil {
+		t.Fatal(err)
+	}
+	account.Password = "" // the form never has it
+	ticked := account
+	ticked.Missed, ticked.Weekly, ticked.Host = true, true, "SMTP.example.com "
+	if err := passwords.saveAlerts(t.Context(), ticked, ""); err != nil {
+		t.Fatal("ticking a box:", err)
+	}
+	if saved := passwords.snapshot().Alerts; !saved.Missed || saved.Password != "mail password" {
+		t.Fatal("not saved, or the mail password went:", saved.Missed)
+	}
+	for name, change := range map[string]func(*alertSettings){
+		"to":       func(s *alertSettings) { s.To = "other@example.com" },
+		"from":     func(s *alertSettings) { s.From = "other@example.com" },
+		"server":   func(s *alertSettings) { s.Host, s.Password = "smtp.example.net", "x" },
+		"port":     func(s *alertSettings) { s.Port = 2525 },
+		"security": func(s *alertSettings) { s.Security = "tls" },
+		"username": func(s *alertSettings) { s.Username, s.Password = "other", "x" },
+		"password": func(s *alertSettings) { s.Password = "mail password" },
+		"no mail":  func(s *alertSettings) { *s = alertSettings{Minutes: 10} },
+	} {
+		changed := ticked
+		changed.Daily = true
+		change(&changed)
+		for _, typed := range []string{"", "wrong"} {
+			if passwords.saveAlerts(t.Context(), changed, typed) == nil {
+				t.Errorf("%s changed with the password %q", name, typed)
+			}
+		}
+	}
+	if passwords.saveAlertsAndBackupKey(t.Context(), ticked, "", &backupMail{}) == nil {
+		t.Error("the backup password changed without the admin password")
+	}
+	if passwords.snapshot().Alerts.Daily {
+		t.Error("a refused change was saved")
+	}
+}
