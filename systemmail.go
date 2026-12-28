@@ -78,6 +78,15 @@ type phoneState struct {
 	offlineUsers []string  // the logins that were offline when the "offline" e-mail went
 }
 
+// restartOutage starts a new time offline at now when the phone came back
+// and went again before its "back online" e-mail could be sent. The logins
+// it watches stay the same.
+func (st *phoneState) restartOutage(now time.Time) {
+	if !st.backSince.IsZero() {
+		*st = phoneState{seenOnline: true, emailed: true, offlineSince: now, offlineUsers: st.offlineUsers}
+	}
+}
+
 // loggedIn reports whether every login in users is registered on device.
 func loggedIn(device sipDeviceStatus, users []string) bool {
 	for _, user := range users {
@@ -131,7 +140,8 @@ func (w *phoneWatch) check(ctx context.Context, settings alertSettings, devices 
 		case "Registered":
 			if st.emailed && !loggedIn(device, st.offlineUsers) {
 				// Another phone at this address logged in; the one the
-				// e-mail was about is still offline.
+				// e-mail was about is offline (again, if it had come back).
+				st.restartOutage(now)
 				continue
 			}
 			if st.emailed && mail {
@@ -156,11 +166,7 @@ func (w *phoneWatch) check(ctx context.Context, settings alertSettings, devices 
 			if !st.seenOnline {
 				continue
 			}
-			if !st.backSince.IsZero() {
-				// It came back and went again before the "back online"
-				// e-mail could be sent: a new time offline starts now.
-				*st = phoneState{seenOnline: true, emailed: true, offlineSince: now, offlineUsers: st.offlineUsers}
-			}
+			st.restartOutage(now)
 			if st.offlineSince.IsZero() {
 				st.offlineSince = now
 			}

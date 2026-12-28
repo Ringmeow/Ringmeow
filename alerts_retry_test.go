@@ -339,4 +339,15 @@ func TestPhoneBackMailIsAboutThePhoneThatWentOffline(t *testing.T) {
 	if len(sent) != 4 || !strings.Contains(sent[3], "again at 20:32") {
 		t.Fatalf("retry: %q", sent)
 	}
+	// The same while another phone keeps the address logged in.
+	w.check(ctx, s, row("Waiting for registration", sipExtensionStatus{"6001", "Waiting for registration"}), at(40))
+	w.check(ctx, s, row("Waiting for registration", sipExtensionStatus{"6001", "Waiting for registration"}), at(51))
+	fail = true
+	w.check(ctx, s, row("Registered", sipExtensionStatus{"6001", "Registered"}), at(52))
+	fail = false
+	w.check(ctx, s, row("Registered", sipExtensionStatus{"6001", "Waiting for registration"}, sipExtensionStatus{"6002", "Registered"}), at(53))
+	w.check(ctx, s, row("Registered", sipExtensionStatus{"6001", "Registered"}, sipExtensionStatus{"6002", "Registered"}), at(54))
+	if len(sent) != 6 || !strings.Contains(sent[5], "again at 20:54") || !strings.Contains(sent[5], "offline since 20:53") {
+		t.Fatalf("mixed address: %q", sent)
+	}
 }
