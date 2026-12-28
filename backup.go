@@ -582,8 +582,19 @@ func activateRestore(state, config string) error {
 	if err := os.Link(state, previous); err != nil {
 		return err
 	}
+	// On the disk before the restored settings can be in use.
+	if err := saveAdminFile(state+restoredMarker, time.Now().UTC()); err != nil {
+		return err
+	}
+	if err := syncFolder(filepath.Dir(state)); err != nil {
+		return err
+	}
 	return os.Rename(pending, state)
 }
+
+// restoredMarker says that voicemail messages may still be waiting for an
+// address from before a restore. startVoicemail removes it.
+const restoredMarker = ".restored"
 
 func restoreCallerFiles(ctx context.Context, db *sql.DB, config string) error {
 	var exists int

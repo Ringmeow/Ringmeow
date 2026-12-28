@@ -106,6 +106,31 @@ func (p *adminPasswords) update(ctx context.Context, change func(*passwordValues
 	return nil
 }
 
+// updateBefore is update for someone who cannot wait for ever, and whose
+// change can turn out not to be allowed: once ctx has ended, nothing changes.
+func (p *adminPasswords) updateBefore(ctx context.Context, change func(*passwordValues) error) error {
+	for !p.mu.TryLock() {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	defer p.unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	next := p.values
+	if err := change(&next); err != nil {
+		return err
+	}
+	if err := p.persist(ctx, next); err != nil {
+		return err
+	}
+	p.values = next
+	return nil
+}
+
 func (p *adminPasswords) noteCall(ctx context.Context, entry callLogEntry) error {
 	entry.At = entry.At.UTC()
 	var saved webhookSettings

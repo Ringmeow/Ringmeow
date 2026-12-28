@@ -1486,9 +1486,6 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			if restoredAddress.IsLoopback() && connection.canConfigureSIP() {
 				message += " SIP is local to this PC. Add a network SIP device in the Dashboard to create inbound firewall rules."
 			}
-			// They were meant for the address in use now, not for the one in
-			// the backup. They stay on the Voicemail page.
-			connection.voicemail.stopMails(r.Context())
 			show(202, message, address.String())
 			time.AfterFunc(400*time.Millisecond, p.restart)
 		}

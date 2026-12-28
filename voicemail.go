@@ -8,9 +8,12 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"io/fs"
 	"log"
 	"maps"
 	"math"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -130,16 +133,16 @@ type voicemailBox struct {
 	times     voicemailTimes
 	db        *sql.DB
 	pins      pinGuard
-	// changing keeps what is saved and what is in use the same, with changes
-	// from the Dashboard and from phones at once. Calls never take it.
-	changing sync.Mutex
+	// changing is held, by one value in it, while a change is saved and put
+	// into use: see change.
+	changing chan struct{}
 	// changed wakes the message lights on the phones.
 	changed chan struct{}
 	// saving counts messages being saved, so stopping Ringmeow waits for them.
 	saving sync.WaitGroup
 	// mailNow wakes the e-mail worker.
 	mailNow     chan struct{}
-	mailStopped atomic.Bool
+	mailStopped bool // see startVoicemail
 	// notMailed is told about a message whose e-mail was given up.
 	notMailed func(voicemailMessage)
 	// line gives an account's name without waiting.
@@ -147,11 +150,46 @@ type voicemailBox struct {
 }
 
 func newVoicemailBox(db *sql.DB) *voicemailBox {
-	v := &voicemailBox{db: db, times: defaultVoicemailTimes, mailNow: make(chan struct{}, 1), changed: make(chan struct{}, 1), line: func(string) string { return "" }}
+	v := &voicemailBox{db: db, times: defaultVoicemailTimes, mailNow: make(chan struct{}, 1), changing: make(chan struct{}, 1), changed: make(chan struct{}, 1), line: func(string) string { return "" }}
 	v.settings.Store(&voicemailSettings{})
 	v.readyMade = withBeep(readyMadeGreeting())
 	v.greetings.Store(&map[string][]float32{})
 	return v
+}
+
+// change saves a change and puts it into use, one after another: what is
+// saved and what is in use must stay the same, with changes from the Dashboard
+// and from phones at once. Whoever waits for it gives up when ctx ends, and
+// then nothing changes. WhatsApp calls never take part.
+func (v *voicemailBox) change(ctx context.Context, do func(context.Context) error) error {
+	select {
+	case v.changing <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	defer func() { <-v.changing }()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return do(ctx)
+}
+
+// changeSettings is change for what is kept with the other settings. It
+// returns the voicemail settings now in use.
+func (v *voicemailBox) changeSettings(ctx context.Context, passwords *adminPasswords, edit func(*passwordValues) error) (wanted voicemailSettings, err error) {
+	err = v.change(ctx, func(ctx context.Context) error {
+		if err := passwords.updateBefore(ctx, func(p *passwordValues) error {
+			err := edit(p)
+			wanted = p.Voicemail
+			return err
+		}); err != nil {
+			return err
+		}
+		used := wanted
+		v.settings.Store(&used)
+		return nil
+	})
+	return wanted, err
 }
 
 // on reports whether voicemail answers calls. It never waits.
@@ -436,7 +474,7 @@ type keptMessage struct {
 // save keeps a message after its call has ended, without holding up
 // anything else.
 func (v *voicemailBox) save(message voicemailMessage, pcm []byte) *keptMessage {
-	mail := v.settings.Load().Mail && !v.mailStopped.Load()
+	mail := v.settings.Load().Mail && !v.mailStopped
 	kept := &keptMessage{seconds: message.Seconds, done: make(chan struct{})}
 	v.saving.Go(func() {
 		defer close(kept.done)
@@ -463,16 +501,18 @@ func (v *voicemailBox) save(message voicemailMessage, pcm []byte) *keptMessage {
 	return kept
 }
 
-// stopMails keeps messages that are waiting to be e-mailed, and any that
-// still come in, from being sent once Ringmeow has restarted.
-func (v *voicemailBox) stopMails(ctx context.Context) {
-	if v == nil || v.db == nil {
-		return
-	}
-	v.mailStopped.Store(true)
+// dropMails takes the messages that wait to be e-mailed off the list. They
+// were meant for the address before the restore, and stay on the Voicemail
+// page. marker goes once that is done, so a power cut only makes the next
+// start do it again.
+func (v *voicemailBox) dropMails(ctx context.Context, marker string) error {
 	if _, err := v.db.ExecContext(ctx, `UPDATE voicemail SET mail = 0 WHERE mail != 0`); err != nil {
-		log.Print("Voicemail messages waiting to be e-mailed could not be taken off the list.")
+		return err
 	}
+	if err := os.Remove(marker); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return syncFolder(filepath.Dir(marker))
 }
 
 func (v *voicemailBox) store(ctx context.Context, m voicemailMessage, pcm []byte, mail bool) error {
@@ -613,6 +653,9 @@ const voicemailMailAge = 24 * time.Hour
 // kept with the message, so a restart loses none. Unticking the box stops
 // those already waiting.
 func (v *voicemailBox) sendMails(ctx context.Context, alerts func() alertSettings, send func(context.Context, alertSettings, string, string, mailFile) error, now time.Time) {
+	if v.mailStopped {
+		return
+	}
 	failed := make(map[string]bool) // addresses that did not work in this round
 	for last := int64(0); ; {
 		// Read again before each message: a new address, or a box unticked

@@ -399,7 +399,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 	}
 	accounts := &whatsappAccounts{}
 	titles := &lineTitles{accounts: accounts, settings: passwords.snapshot}
-	voicemail := startVoicemail(ctx, passwords, filepath.Join(filepath.Dir(state), "voicemail.db"), key)
+	voicemail := startVoicemail(ctx, passwords, filepath.Join(filepath.Dir(state), "voicemail.db"), key, state+restoredMarker)
 	defer func() {
 		cancel() // ends a message still being recorded, which is then saved
 		voicemail.close()

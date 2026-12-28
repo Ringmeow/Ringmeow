@@ -423,6 +423,34 @@ func TestPhoneSettingsAreSaved(t *testing.T) {
 	if len(box.greeting(home)) != len(box.readyMade) {
 		t.Error("the greeting was not removed")
 	}
+
+	// Codex, 2026-12-28: a caller does not wait for ever for another change,
+	// and what was given up does not happen later.
+	for what, block := range map[string]func() func(){
+		"another change": func() func() { box.changing <- struct{}{}; return func() { <-box.changing } },
+		"the settings":   func() func() { passwords.mu.Lock(); return passwords.mu.Unlock },
+	} {
+		free := block()
+		short, cancel := context.WithTimeout(ctx, 60*time.Millisecond)
+		began := time.Now()
+		if err := phone.setPIN(short, home, phonePIN{}, &pin); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("%s: PIN: %v", what, err)
+		}
+		if what == "another change" {
+			if err := phone.setGreeting(short, home, phonePIN{}, greetingWAV(tone)); !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("%s: greeting: %v", what, err)
+			}
+		}
+		if waited := time.Since(began); waited > 5*time.Second {
+			t.Errorf("%s: waited %v", what, waited)
+		}
+		cancel()
+		free()
+		time.Sleep(50 * time.Millisecond)
+		if len(box.settings.Load().PINs[home].Hash)+len(passwords.snapshot().Voicemail.PINs[home].Hash) != 0 || len(box.greeting(home)) != len(box.readyMade) {
+			t.Errorf("%s: changed after it was given up", what)
+		}
+	}
 }
 
 // John, 2026-12-28: his Yealink's # was not heard. Some phones start a press

@@ -6,11 +6,14 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"hash/fnv"
 	"io"
+	"io/fs"
 	"log"
 	"math"
 	"net/http"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -131,17 +134,14 @@ func voicemailRoutes(mux *http.ServeMux, box *voicemailBox, passwords *adminPass
 	}
 	mux.HandleFunc("POST /voicemail", ready(func(w http.ResponseWriter, r *http.Request) {
 		if r.PostForm.Get("usual") == "yes" { // only the two times go back
-			box.changing.Lock()
-			defer box.changing.Unlock()
-			var wanted voicemailSettings
-			if err := passwords.update(r.Context(), func(p *passwordValues) {
+			wanted, err := box.changeSettings(r.Context(), passwords, func(p *passwordValues) error {
 				p.Voicemail.After, p.Voicemail.Keep = 0, 0
-				wanted = p.Voicemail
-			}); err != nil {
+				return nil
+			})
+			if err != nil {
 				render(w, r, http.StatusInternalServerError, "Could not save the voicemail settings. Try again.", false)
 				return
 			}
-			box.settings.Store(&wanted)
 			render(w, r, http.StatusOK, "Back to the usual times: voicemail answers after "+strconv.Itoa(wanted.AfterSeconds())+" seconds and keeps messages for "+strconv.Itoa(wanted.KeepDays())+" days.", false)
 			return
 		}
@@ -175,11 +175,7 @@ func voicemailRoutes(mux *http.ServeMux, box *voicemailBox, passwords *adminPass
 			render(w, r, http.StatusBadRequest, "Fill in the e-mail settings under Alerts first: Ringmeow sends voicemail e-mails with them.", false)
 			return
 		}
-		// Two saves at once must not leave one in use and the other saved.
-		// Calls never take this lock.
-		box.changing.Lock()
-		defer box.changing.Unlock()
-		if err := passwords.update(r.Context(), func(p *passwordValues) {
+		if _, err := box.changeSettings(r.Context(), passwords, func(p *passwordValues) error {
 			// What is not on the form stays as it was: an unlinked account
 			// can have messages waiting, which must not go to another mailbox.
 			for account, address := range p.Voicemail.MailTo {
@@ -199,11 +195,11 @@ func voicemailRoutes(mux *http.ServeMux, box *voicemailBox, passwords *adminPass
 			}
 			wanted.PINs = pins
 			p.Voicemail = wanted
+			return nil
 		}); err != nil {
 			render(w, r, http.StatusInternalServerError, "Could not save the voicemail settings. Try again.", false)
 			return
 		}
-		box.settings.Store(&wanted)
 		box.wakeLights()
 		message := "Voicemail is on. It answers a WhatsApp call nobody took after " + strconv.Itoa(wanted.AfterSeconds()) + " seconds."
 		if !wanted.On {
@@ -215,20 +211,16 @@ func voicemailRoutes(mux *http.ServeMux, box *voicemailBox, passwords *adminPass
 	}))
 	// "Just voicemail" in the setup guide: the other settings stay.
 	mux.HandleFunc("POST /voicemail/on", ready(func(w http.ResponseWriter, r *http.Request) {
-		box.changing.Lock()
-		defer box.changing.Unlock()
-		var wanted voicemailSettings
-		if err := passwords.update(r.Context(), func(p *passwordValues) {
+		if _, err := box.changeSettings(r.Context(), passwords, func(p *passwordValues) error {
 			p.Voicemail.On = true
 			// Without a home phone, a new installation's empty allow list
 			// would leave nobody who can leave a message.
 			p.UnlistedVoicemail = true
-			wanted = p.Voicemail
+			return nil
 		}); err != nil {
 			http.Error(w, "Could not save the voicemail settings.", http.StatusInternalServerError)
 			return
 		}
-		box.settings.Store(&wanted)
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	mux.HandleFunc("POST /voicemail/message", ready(func(w http.ResponseWriter, r *http.Request) {
@@ -267,13 +259,16 @@ func voicemailRoutes(mux *http.ServeMux, box *voicemailBox, passwords *adminPass
 			message = account.Name + " uses the greeting for all accounts again."
 		}
 		if r.PostForm.Get("action") == "reset-all" {
-			box.changing.Lock()
-			defer box.changing.Unlock()
-			if err := clearGreetings(r.Context(), passwords.db); err != nil {
+			if err := box.change(r.Context(), func(ctx context.Context) error {
+				err := clearGreetings(ctx, passwords.db)
+				if err == nil {
+					box.noGreetings()
+				}
+				return err
+			}); err != nil {
 				render(w, r, http.StatusInternalServerError, "Could not remove your greetings. Try again.", false)
 				return
 			}
-			box.noGreetings()
 			render(w, r, http.StatusOK, "Your own greetings are deleted. Callers to every account hear the ready-made greeting again.", false)
 			return
 		}
@@ -296,14 +291,16 @@ func voicemailRoutes(mux *http.ServeMux, box *voicemailBox, passwords *adminPass
 				message = "The greeting for " + account.Name + " is saved. Its callers hear it from the next call."
 			}
 		}
-		// Saved and in use must stay the same with two saves at once.
-		box.changing.Lock()
-		defer box.changing.Unlock()
-		if err := saveGreeting(r.Context(), passwords.db, account.identity, wav); err != nil {
+		if err := box.change(r.Context(), func(ctx context.Context) error {
+			err := saveGreeting(ctx, passwords.db, account.identity, wav)
+			if err == nil {
+				box.useGreeting(account.identity, samples)
+			}
+			return err
+		}); err != nil {
 			render(w, r, http.StatusInternalServerError, "Could not save the greeting. Try again.", false)
 			return
 		}
-		box.useGreeting(account.identity, samples)
 		render(w, r, http.StatusOK, message, false)
 	}))
 	mux.HandleFunc("GET /voicemail/audio", ready(func(w http.ResponseWriter, r *http.Request) {
@@ -343,14 +340,21 @@ func greetingVersion(samples []float32) string {
 }
 
 // startVoicemail opens the messages and loads the settings and greeting. If
-// the messages cannot be opened, calls work as without voicemail.
-func startVoicemail(ctx context.Context, passwords *adminPasswords, path, key string) *voicemailBox {
+// the messages cannot be opened, calls work as without voicemail. restored is
+// there when a backup was restored since the messages were last opened.
+func startVoicemail(ctx context.Context, passwords *adminPasswords, path, key, restored string) *voicemailBox {
 	db, err := openVoicemail(ctx, path, key)
 	if err != nil {
 		log.Print("The voicemail messages could not be opened, so voicemail is off until Ringmeow restarts.")
 		return newVoicemailBox(nil)
 	}
 	box := newVoicemailBox(db)
+	if _, err := os.Lstat(restored); !errors.Is(err, fs.ErrNotExist) {
+		if err := box.dropMails(ctx, restored); err != nil {
+			box.mailStopped = true
+			log.Print("Voicemail e-mails are off until Ringmeow restarts: the messages from before the restore could not be taken off the list.")
+		}
+	}
 	saved := passwords.snapshot().Voicemail
 	if checked, err := saved.validate(); err != nil {
 		saved.After, saved.Keep = 0, 0

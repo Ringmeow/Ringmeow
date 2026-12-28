@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"net/mail"
 	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -380,18 +381,86 @@ func TestOneBadVoicemailAddress(t *testing.T) {
 	if round(now.Add(voicemailMailAge + time.Hour)); len(tried) != 0 {
 		t.Fatal("tried for ever")
 	}
-	// A restored backup may name another address: nothing that waits, or
-	// comes in before the restart, goes there.
-	store("d", "442", now)
-	box.stopMails(ctx)
-	<-box.save(voicemailMessage{ID: "e", Account: "442", At: now}, make([]byte, 1600)).done
-	if round(now); len(tried) != 0 {
-		t.Fatal("sent after a restore:", tried)
+}
+
+// CodeRabbit and Codex, PR #32: a restored backup may name another address.
+// Nothing recorded before the restore goes there, however late it was saved.
+func TestWaitingVoicemailMailsEndWithARestore(t *testing.T) {
+	ctx, now, folder := t.Context(), time.Now(), t.TempDir()
+	passwords, _ := testPasswords(t)
+	state, path, key := filepath.Join(folder, "session.db"), filepath.Join(folder, "voicemail.db"), strings.Repeat("a1", 32)
+	alerts := alertSettings{To: "restored@example.com", From: "b@example.com", Host: "smtp.example.com", Port: 465, Security: "tls"}
+	if err := passwords.update(ctx, func(p *passwordValues) { p.Voicemail = voicemailSettings{On: true, Mail: true} }); err != nil {
+		t.Fatal(err)
 	}
-	if messages, err := box.list(ctx); err != nil || len(messages) != 5 {
+	sent := 0
+	start := func() *voicemailBox {
+		t.Helper()
+		sent = 0
+		box := startVoicemail(ctx, passwords, path, key, state+restoredMarker)
+		box.sendMails(ctx, func() alertSettings { return alerts }, func(context.Context, alertSettings, string, string, mailFile) error { sent++; return nil }, now)
+		return box
+	}
+	leave := func(box *voicemailBox, id string) {
+		t.Helper()
+		if message := box.save(voicemailMessage{ID: id, At: now}, make([]byte, 1600)); true {
+			<-message.done
+			if !message.kept {
+				t.Fatal("not saved")
+			}
+		}
+	}
+	box := start()
+	leave(box, "before")
+	for name, data := range map[string]string{state: "old", state + ".restore": "from the backup"} {
+		if err := os.WriteFile(name, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	leave(box, "after the restore was prepared")
+	box.close()
+	if err := activateRestore(state, folder); err != nil {
+		t.Fatal(err)
+	}
+	if now, err := os.ReadFile(state); err != nil || string(now) != "from the backup" {
+		t.Fatal("not restored:", err)
+	}
+	// They cannot be taken off the list: no e-mails at all, also at the next
+	// start.
+	break_ := func(sql string) {
+		t.Helper()
+		db, err := openVoicemail(ctx, path, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		if _, err := db.ExecContext(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	break_(`CREATE TRIGGER stuck BEFORE UPDATE ON voicemail BEGIN SELECT RAISE(ABORT, 'disk'); END`)
+	for range 2 {
+		if box = start(); sent != 0 {
+			t.Fatal("sent to the restored address")
+		}
+		box.close()
+	}
+	break_(`DROP TRIGGER stuck`)
+	box = start()
+	if sent != 0 {
+		t.Fatal("sent to the restored address once it worked again")
+	}
+	if messages, err := box.list(ctx); err != nil || len(messages) != 2 {
 		t.Fatal("the messages must stay in the Dashboard:", len(messages), err)
 	}
-	(*voicemailBox)(nil).stopMails(ctx)
+	// From now on as usual, also after another start.
+	leave(box, "later")
+	box.close()
+	box = start()
+	if sent != 1 {
+		t.Fatal("new messages are not e-mailed after a restore:", sent)
+	}
+	box.close()
 }
 
 // CodeRabbit, PR #32: Call history must not name a message that is not
@@ -651,7 +720,7 @@ func TestVoicemailPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "voicemail.db")
-	box := startVoicemail(ctx, passwords, path, strings.Repeat("a1", 32))
+	box := startVoicemail(ctx, passwords, path, strings.Repeat("a1", 32), path+restoredMarker)
 	mux := http.NewServeMux()
 	var status int
 	var message string
@@ -725,7 +794,7 @@ func TestVoicemailPage(t *testing.T) {
 		t.Fatal("a greeting was saved for an account that is not linked")
 	}
 	box.close()
-	box = startVoicemail(ctx, passwords, path, strings.Repeat("a1", 32))
+	box = startVoicemail(ctx, passwords, path, strings.Repeat("a1", 32), path+restoredMarker)
 	if !box.on() || !hasOwn(box) || len(box.greeting("")) != own || len(box.greeting("442")) != own+16000 {
 		t.Fatal("the settings or the greeting were lost in a restart")
 	}

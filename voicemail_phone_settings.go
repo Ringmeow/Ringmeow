@@ -30,6 +30,15 @@ type phoneSettings struct {
 	box       *voicemailBox
 }
 
+// opened reports whether the account's PIN is still the one the call began
+// with. The caller holds box.changing.
+func (s phoneSettings) opened(account string, pin phonePIN) error {
+	if !bytes.Equal(s.box.settings.Load().PINs[account].Hash, pin.Hash) {
+		return errPINChanged
+	}
+	return nil
+}
+
 func (s phoneSettings) setGreeting(ctx context.Context, account string, opened phonePIN, wav []byte) error {
 	var samples []float32
 	if wav != nil {
@@ -38,26 +47,23 @@ func (s phoneSettings) setGreeting(ctx context.Context, account string, opened p
 			return err
 		}
 	}
-	s.box.changing.Lock()
-	defer s.box.changing.Unlock()
-	if !bytes.Equal(s.box.settings.Load().PINs[account].Hash, opened.Hash) {
-		return errPINChanged
-	}
-	if err := saveGreeting(ctx, s.passwords.db, account, wav); err != nil {
-		return err
-	}
-	s.box.useGreeting(account, samples)
-	return nil
+	return s.box.change(ctx, func(ctx context.Context) error {
+		if err := s.opened(account, opened); err != nil {
+			return err
+		}
+		if err := saveGreeting(ctx, s.passwords.db, account, wav); err != nil {
+			return err
+		}
+		s.box.useGreeting(account, samples)
+		return nil
+	})
 }
 
 func (s phoneSettings) setPIN(ctx context.Context, account string, opened phonePIN, pin *phonePIN) error {
-	s.box.changing.Lock()
-	defer s.box.changing.Unlock()
-	if !bytes.Equal(s.box.settings.Load().PINs[account].Hash, opened.Hash) {
-		return errPINChanged
-	}
-	var wanted voicemailSettings
-	if err := s.passwords.update(ctx, func(p *passwordValues) {
+	_, err := s.box.changeSettings(ctx, s.passwords, func(p *passwordValues) error {
+		if err := s.opened(account, opened); err != nil {
+			return err
+		}
 		pins := maps.Clone(p.Voicemail.PINs)
 		if pins == nil {
 			pins = make(map[string]phonePIN)
@@ -68,12 +74,9 @@ func (s phoneSettings) setPIN(ctx context.Context, account string, opened phoneP
 			pins[account] = *pin
 		}
 		p.Voicemail.PINs = pins
-		wanted = p.Voicemail
-	}); err != nil {
-		return err
-	}
-	s.box.settings.Store(&wanted)
-	return nil
+		return nil
+	})
+	return err
 }
 
 // ask says something and waits for a key.
