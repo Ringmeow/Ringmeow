@@ -35,7 +35,7 @@ func readyPhones(lines []*registrar) (phones []readyPhone) {
 type phoneRinger struct {
 	phone   *diago.Diago
 	dialogs *sipDialogPeers
-	atOnce  int // the most phones that ring for one call
+	atOnce  int       // the most phones that ring for one call
 	gate    *callGate // keeps updates waiting; nil in tests
 	note    func(string)
 }

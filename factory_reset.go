@@ -40,9 +40,9 @@ func activateReset(secrets, config, state string) error {
 	} else if err != nil {
 		return err
 	}
-	// Without the key it is not known whose reset this is: the marker stays, and
+	// Without a good key it is not known whose reset this is: the marker stays, and
 	// the next start tries again.
-	key, err := secret(secrets, "session-key")
+	key, err := sessionKey(secrets)
 	if err != nil {
 		return err
 	}

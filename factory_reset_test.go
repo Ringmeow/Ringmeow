@@ -42,7 +42,7 @@ func TestAResetIsStartedOrNotThere(t *testing.T) {
 // nothing.
 func TestAnOldResetMarkerDeletesNothing(t *testing.T) {
 	log.SetOutput(io.Discard)
-	for name, marker := range map[string]any{"of the data before": resetMark("the key before"), "of 2.0.0": time.Now(), "empty": ""} {
+	for name, marker := range map[string]any{"of the data before": resetMark(strings.Repeat("a1", 32)), "of 2.0.0": time.Now(), "empty": ""} {
 		secrets, config, state := resetFolders(t)
 		if err := saveAdminFile(state+resetMarker, marker); err != nil {
 			t.Fatal(err)
@@ -57,30 +57,41 @@ func TestAnOldResetMarkerDeletesNothing(t *testing.T) {
 	}
 }
 
-// Codex, 2026-12-29: a key that cannot be read says nothing about the marker.
+// Codex, 2026-12-29: a key that is missing or damaged says nothing about the
+// marker. With the key back, the reset is finished.
 func TestAResetWaitsForTheKey(t *testing.T) {
 	log.SetOutput(io.Discard)
-	secrets, config, state := resetFolders(t)
-	if err := saveAdminFile(state+resetMarker, resetMark("old")); err != nil {
-		t.Fatal(err)
-	}
-	key := filepath.Join(secrets, "session-key")
-	if err := os.Rename(key, key+".away"); err != nil {
-		t.Fatal(err)
-	}
-	if err := activateReset(secrets, config, state); err == nil || !strings.Contains(filesIn(t, filepath.Dir(state)), "voicemail.db") {
-		t.Fatal("went on without the key:", err)
-	}
-	if _, err := os.Lstat(state + resetMarker); err != nil {
-		t.Fatal("the reset was forgotten:", err)
-	}
-	if err := os.Rename(key+".away", key); err != nil {
-		t.Fatal(err)
-	}
-	if err := activateReset(secrets, config, state); err != nil || filesIn(t, filepath.Dir(state)) != "" {
-		t.Fatal("not finished with the key:", err)
+	for name, damaged := range map[string]string{"missing": "-", "empty": "", "cut short": oldKey[:40], "not hex": strings.Repeat("zz", 32)} {
+		secrets, config, state := resetFolders(t)
+		if err := saveAdminFile(state+resetMarker, resetMark(oldKey)); err != nil {
+			t.Fatal(err)
+		}
+		key := filepath.Join(secrets, "session-key")
+		if err := os.Remove(key); err != nil {
+			t.Fatal(err)
+		}
+		if name != "missing" {
+			if err := os.WriteFile(key, []byte(damaged), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := activateReset(secrets, config, state); err == nil || !strings.Contains(filesIn(t, filepath.Dir(state)), "voicemail.db") {
+			t.Fatal(name, "went on without the key:", err)
+		}
+		if _, err := os.Lstat(state + resetMarker); err != nil {
+			t.Fatal(name, "the reset was forgotten:", err)
+		}
+		if err := os.WriteFile(key, []byte(oldKey), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := activateReset(secrets, config, state); err != nil || filesIn(t, filepath.Dir(state)) != "" {
+			t.Fatal(name, "not finished with the key:", err)
+		}
 	}
 }
+
+// oldKey is the key of the data before a reset.
+var oldKey = strings.Repeat("0f", 32)
 
 // resetFolders makes an installation with every kind of file it can hold.
 func resetFolders(t *testing.T) (secrets, config, state string) {
@@ -99,7 +110,11 @@ func resetFolders(t *testing.T) (secrets, config, state string) {
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(path, []byte("old"), 0o600); err != nil {
+		content := "old"
+		if name == "secrets/session-key" {
+			content = oldKey
+		}
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -127,7 +142,7 @@ func TestFactoryResetLeavesNothingBehind(t *testing.T) {
 		if err := activateReset(secrets, config, state); err != nil || !strings.Contains(filesIn(t, filepath.Dir(state)), "voicemail.db") {
 			t.Fatal("files went without a reset being asked for:", err)
 		}
-		if err := saveAdminFile(state+resetMarker, resetMark("old")); err != nil {
+		if err := saveAdminFile(state+resetMarker, resetMark(oldKey)); err != nil {
 			t.Fatal(err)
 		}
 		for _, step := range resetSteps(secrets, config, state)[:done] {

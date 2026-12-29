@@ -46,6 +46,16 @@ func secret(dir, name string) (string, error) {
 	return strings.TrimSpace(string(data)), nil
 }
 
+// sessionKey is the key of the encrypted data.
+func sessionKey(secrets string) (string, error) {
+	key, err := secret(secrets, "session-key")
+	raw, decodeErr := hex.DecodeString(key)
+	if err != nil || decodeErr != nil || len(raw) != 32 {
+		return "", errors.New("session key must be 32 bytes in hex")
+	}
+	return key, nil
+}
+
 func localIP(raw string) (netip.Addr, error) {
 	addr, err := netip.ParseAddr(raw)
 	if err != nil || !addr.Is4() || !(addr.IsPrivate() || addr.IsLoopback()) {
@@ -149,10 +159,9 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 			return fmt.Errorf("could not finish the factory reset: %w", err)
 		}
 	}
-	key, err := secret(secrets, "session-key")
-	rawKey, decodeErr := hex.DecodeString(key)
-	if err != nil || decodeErr != nil || len(rawKey) != 32 {
-		return errors.New("session key must be 32 bytes in hex")
+	key, err := sessionKey(secrets)
+	if err != nil {
+		return err
 	}
 
 	restrictNewFiles()
