@@ -387,6 +387,9 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 	if saved := passwords.snapshot(); saved.SIPUser != "" {
 		registry.applyPassword(saved)
 	}
+	if err := passwords.startExtensions(ctx); err != nil {
+		log.Print("Could not give the phones their extensions yet; their usernames can be dialled.")
+	}
 	passwords.initializeRoutes(registry)
 	server.OnRegister(func(req *sip.Request, tx sip.ServerTransaction) {
 		passwords.register(registry, req, tx)

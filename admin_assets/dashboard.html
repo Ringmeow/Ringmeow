@@ -638,11 +638,19 @@
         <form action="/shared-line" method="post"><input type="hidden" name="token" value="{{.FormToken}}"><button id="shared-line-toggle" name="enabled" value="{{if .SharedLineEnabled}}no{{else}}yes{{end}}" class="{{if .SharedLineEnabled}}danger{{end}}">{{if .SharedLineEnabled}}Disable shared line{{else}}Enable shared line{{end}}</button></form>
       </div>{{end}}
       <h2 id="extensions">Extensions</h2>
-      <p class="detail">Every phone has a number of its own. Dial it on another phone to talk within your home, without WhatsApp. A phone rings for a WhatsApp account once you tick it under <a href="#pairing">WhatsApp accounts</a>.</p>
+      <p class="detail">Every phone has a short number of its own. Dial it on another phone to talk within your home, without WhatsApp. The phones need no change. A phone rings for a WhatsApp account once you tick it under <a href="#pairing">WhatsApp accounts</a>.</p>
       {{if .Phones.Lines}}<div class="sip-device-list extension-list" aria-label="Extensions">
         {{range .Phones.Lines}}<div class="overview-row extension-row" data-extension="{{.Key}}">
           <span class="overview-avatar extension-number" aria-hidden="true">{{.Extension}}</span>
-          <div class="overview-row-details"><strong>{{if .Label}}{{.Label}}{{else}}Phone {{.Extension}}{{end}}</strong><p class="detail">Extension {{.Extension}}{{if not .Phone}} · {{if eq .Key "shared"}}Shared line{{else}}An account's own line{{end}}{{end}}{{if not .Diallable}} · Other phones cannot dial this number. Give the phone another one to change that.{{end}}</p>
+          <div class="overview-row-details"><strong>{{if .Label}}{{.Label}}{{else}}Phone {{.Extension}}{{end}}</strong><p class="detail">Signs in as {{.Login}}{{if not .Phone}} · {{if eq .Key "shared"}}Shared line{{else}}An account's own line{{end}}{{end}}{{if not .Diallable}} · Other phones cannot dial {{.Extension}}. Change the extension.{{end}}</p>
+            <details class="account-name-settings">
+              <summary class="rename-button"><span aria-hidden="true">#</span> Change extension</summary>
+              <form action="/phones/extension" method="post">
+                <input type="hidden" name="token" value="{{$.FormToken}}"><input type="hidden" name="line" value="{{.Key}}">
+                <label>Extension<input name="number" value="{{.Extension}}" inputmode="numeric" pattern="[0-9]{2,6}" maxlength="6" required></label>
+                <p class="detail">What you dial on another phone to ring this one. Nothing changes on the phone itself.</p><button>{{template "save-icon"}} Save extension</button>
+              </form>
+            </details>
             {{if .Phone}}<details class="account-name-settings">
               <summary class="rename-button"><span aria-hidden="true">✎</span> Rename</summary>
               <form action="/phones/rename" method="post">
@@ -686,13 +694,13 @@
         <p class="detail">Dial it on any phone and all the others ring. The first to answer gets the call. Leave it empty to turn this off.</p>
       </form>
       <h2>Your phones</h2>
-      <p class="detail">Each phone shows <strong>Online</strong> once it has connected (registered) with its number. Open <strong>Phone settings</strong> to see exactly what to enter on the phone.</p>
+      <p class="detail">Each phone shows <strong>Online</strong> once it has connected (registered) with its username. Open <strong>Phone settings</strong> to see exactly what to enter on the phone.</p>
       {{if .SIPDeviceStatuses}}
       <div class="sip-device-list" data-sip-device-list aria-label="Configured SIP devices">
         {{range .SIPDeviceStatuses}}<div class="overview-row sip-device-row" data-sip-device="{{.IP}}">
           <span class="overview-avatar sip-avatar" aria-hidden="true">☎</span>
           <div class="overview-row-details"><strong>{{if .Name}}{{.Name}}{{else}}{{.IP}}{{end}}</strong><p class="detail">{{if .Name}}{{.IP}} · {{end}}{{if .Primary}}Main phone{{else}}Additional phone{{end}}</p>
-            <ul class="sip-device-extensions" data-sip-extensions>{{range .Extensions}}<li><span>Number {{.User}}</span> · <span class="extension-state" data-state="{{.State}}">{{badgeText .State}}</span></li>{{else}}<li>No extension assigned. Assign one in WhatsApp accounts.</li>{{end}}</ul>
+            <ul class="sip-device-extensions" data-sip-extensions>{{range .Extensions}}<li><span>Username {{.User}}</span> · <span class="extension-state" data-state="{{.State}}">{{badgeText .State}}</span></li>{{else}}<li>No extension assigned. Assign one in WhatsApp accounts.</li>{{end}}</ul>
             <details class="device-settings">
               <summary class="rename-button"><span aria-hidden="true">⚙</span> Phone settings</summary>
               {{if $.MissingBind}}<p class="notice">SIP is paused. Save the phone settings below and restart first.</p>{{else}}

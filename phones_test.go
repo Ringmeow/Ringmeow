@@ -299,7 +299,7 @@ func TestCallsBetweenPhones(t *testing.T) {
 			h.eventually("both to ring", func() bool { return kitchen.rang.Load() > before[0] && bedroom.rang.Load() > before[2] })
 			bedroom.answer <- true
 		}()
-		mine, code := office.dial(h.ctx, "10")
+		mine, code := office.dial(h.ctx, "200")
 		if mine == nil {
 			t.Fatal("not connected:", code)
 		}
@@ -326,7 +326,7 @@ func TestCallsBetweenPhones(t *testing.T) {
 		for range 5 {
 			kitchen.answer <- true
 			bedroom.answer <- true
-			mine, code := office.dial(h.ctx, "10")
+			mine, code := office.dial(h.ctx, "200")
 			if mine == nil {
 				t.Fatal("not connected:", code)
 			}
@@ -444,7 +444,7 @@ func TestExtensions(t *testing.T) {
 	add := func(number string) error {
 		return p.addPhone(t.Context(), shared, admin, number, "Phone "+number, phoneTestPassword+number)
 	}
-	for _, number := range []string{"", "1", "1234567", "2a", "999", "112", "101", "911", "000", "15", "18000", "116123", "6001", "10", "1571"} {
+	for _, number := range []string{"", "1", "1234567", "2a", "999", "112", "101", "911", "000", "15", "18000", "116123", "6001", "200", "1571"} {
 		if err := add(number); err == nil {
 			t.Errorf("%q was accepted", number)
 		}
@@ -477,7 +477,7 @@ func TestExtensions(t *testing.T) {
 	if lines, all, ok := state.dialled("201", shared, shared); !ok || all || len(lines) != 1 || lines[0].login() != "201" {
 		t.Error("201:", lines, all, ok)
 	}
-	if lines, all, ok := state.dialled("10", state.routes["phone/20"], shared); !ok || !all || len(lines) != 4 {
+	if lines, all, ok := state.dialled("200", state.routes["phone/20"], shared); !ok || !all || len(lines) != 4 {
 		t.Error("all phones:", lines, all, ok)
 	}
 	if lines, _, ok := state.dialled("6001", shared, shared); !ok || len(lines) != 0 {
@@ -504,10 +504,10 @@ func TestOlderLoginNumbers(t *testing.T) {
 			t.Errorf("%s rings a phone", number)
 		}
 	}
-	// A login 10 is that phone; the number for all phones gives way.
-	state := logins("10", "20")
-	if lines, all, ok := state.dialled("10", shared, shared); !ok || all || len(lines) != 1 || lines[0].login() != "10" {
-		t.Error("10:", lines, all, ok)
+	// A login 200 is that phone; the number for all phones gives way.
+	state := logins("200", "20")
+	if lines, all, ok := state.dialled("200", shared, shared); !ok || all || len(lines) != 1 || lines[0].login() != "200" {
+		t.Error("200:", lines, all, ok)
 	}
 	if number := state.values.ringAllNumber(); number != "" {
 		t.Error("the number for all phones is", number)
@@ -663,6 +663,9 @@ func TestPhonesOnTheDashboard(t *testing.T) {
 	if view.RingAll != "20" || view.Next != "202" || len(view.Lines) != 3 || len(view.From) != 1 || view.From[0].Chosen != "b-1" || view.Lines[0].Label != "Office" {
 		t.Fatalf("%+v", view)
 	}
+	post("/phones/extension", 200, url.Values{"line": {"own-b-1"}, "number": {"205"}})
+	post("/phones/extension", 400, url.Values{"line": {"own-b-1"}, "number": {"201"}})
+	post("/phones/extension", 400, url.Values{"line": {"gone"}, "number": {"206"}})
 	ticked := func(account string) (keys string) {
 		for _, line := range p.ringChoices(shared, account, view.Lines) {
 			if line.Ticked {
@@ -848,7 +851,7 @@ func TestThePortsForSoundAreShared(t *testing.T) {
 				}
 			}
 		}()
-		mine, code := kitchen.dial(h.ctx, "10")
+		mine, code := kitchen.dial(h.ctx, "200")
 		if mine == nil {
 			t.Fatal("not connected:", code)
 		}
@@ -909,5 +912,76 @@ func TestAPhoneFollowsTheApprovedAddresses(t *testing.T) {
 	shared.approve(added)
 	if !phone.acceptsRegister(added) || account.acceptsRegister(added) {
 		t.Fatal("after: the phone, but not an account's own line")
+	}
+}
+
+// John, 2026-12-29: short extensions for the phones that are there already,
+// which keep signing in as they do.
+func TestEveryPhoneGetsAShortExtension(t *testing.T) {
+	p, admin := testPasswords(t)
+	p.values.SharedSIPDisabled = false
+	const john, sarah, ben = "447700900123@s.whatsapp.net", "447700900124@s.whatsapp.net", "447700900125@s.whatsapp.net"
+	shared := &registrar{user: "6001"}
+	p.initializeRoutes(shared)
+	line := func(account, user string) {
+		t.Helper()
+		password := phoneTestPassword + user
+		if err := p.changeAccountSIP(t.Context(), shared, account, admin, user, password, password, "", false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	line(john, "102") // people dial it for help somewhere: not an extension
+	line(sarah, "20") // short already
+	line(ben, "6003")
+	p.values.Extensions = nil // as before the update
+	if err := p.startExtensions(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	check := func(want map[string]string) {
+		t.Helper()
+		state := p.forCall()
+		for name, number := range want {
+			if got := state.extension(name); got != number {
+				t.Errorf("%s: %s, want %s", name, got, number)
+			}
+			if lines, all, ok := state.dialled(number, nil, shared); !ok || all || len(lines) != 1 || lines[0] != state.line(name, shared) {
+				t.Errorf("%s does not ring %s", number, name)
+			}
+		}
+	}
+	check(map[string]string{sharedLine: "201", john: "202", sarah: "20", ben: "203"})
+	state := p.forCall()
+	if lines, _, ok := state.dialled("6003", nil, shared); !ok || lines[0].login() != "6003" {
+		t.Error("the username cannot be dialled any more")
+	}
+	if _, _, ok := state.dialled("102", nil, shared); ok {
+		t.Error("102 rings a phone")
+	}
+	// The same after a restart, and a second start changes nothing.
+	if err := p.startExtensions(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	again, err := loadAdminPasswords(t.Context(), p.db, "", "", "", "")
+	if err != nil || again.forCall().extension(ben) != "203" {
+		t.Fatal("not saved:", err)
+	}
+	for number, name := range map[string]string{"202": sharedLine, "20": ben, "200": ben, "999": ben, "6001": ben, "1571": ben, "2": ben} {
+		if err := p.setExtension(t.Context(), name, number); err == nil {
+			t.Errorf("%s was accepted", number)
+		}
+	}
+	if err := p.setExtension(t.Context(), ben, "30"); err != nil {
+		t.Fatal(err)
+	}
+	check(map[string]string{ben: "30"})
+	if _, _, ok := p.forCall().dialled("203", nil, shared); ok {
+		t.Error("the number it had still rings")
+	}
+	// A line that goes leaves its number to others.
+	if err := p.changeAccountSIP(t.Context(), shared, ben, admin, "", "", "", "", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.setExtension(t.Context(), john, "30"); err != nil {
+		t.Error("a number that is free again:", err)
 	}
 }

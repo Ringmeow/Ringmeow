@@ -230,7 +230,7 @@ func dashboardSection(path, dndID string) string {
 		return "pairing"
 	case "/phones/calls-from":
 		return "outgoing"
-	case "/phones/add", "/phones/remove", "/phones/rename", "/phones/all", "/sip-devices", "/shared-line", "/sip-device-name", "/sip-devices/test-ring", "/sip-devices/add-phone":
+	case "/phones/add", "/phones/remove", "/phones/rename", "/phones/all", "/phones/extension", "/sip-devices", "/shared-line", "/sip-device-name", "/sip-devices/test-ring", "/sip-devices/add-phone":
 		return "sip-setup"
 	case "/menu":
 		return "menu"

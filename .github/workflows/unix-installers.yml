@@ -1073,7 +1073,7 @@ jobs:
           cat > release-notes.md <<'NOTES'
           ### Extensions: ring one phone from another
 
-          - **Every home phone has an extension.** Dial it on another phone to talk within your home, without WhatsApp. Dial **10** to ring all the others at once; the first to answer gets the call. Change or turn off that number under **Phones**.
+          - **Every home phone has an extension**, a short number such as 201, by itself and without any change on the phone. Dial it on another phone to talk within your home, without WhatsApp. Dial **200** to ring all the others at once; the first to answer gets the call. Change or turn off that number under **Phones**.
           - **Add another phone** under **Phones**: it gets its own extension, name and SIP password.
           - **Several phones for one WhatsApp account:** under **WhatsApp accounts**, tick the **Phones that ring**. They ring together. A phone can ring for more than one account.
           - **Outgoing calls:** if a phone rings for several accounts, choose which one it calls from under **Outgoing calls**. Before, such a phone could not call out.

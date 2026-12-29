@@ -58,7 +58,7 @@ func (p *adminPasswords) phonesView(shared *registrar, linked []voicemailAccount
 	}
 	for number := 201; number < 1000 && view.Next == ""; number++ {
 		p.mu.RLock()
-		if p.newExtension(strconv.Itoa(number), "") == nil {
+		if p.values.freeExtension(strconv.Itoa(number), "") == nil {
 			view.Next = strconv.Itoa(number)
 		}
 		p.mu.RUnlock()
@@ -133,6 +133,10 @@ func registerPhones(mux *http.ServeMux, passwords *adminPasswords, shared *regis
 	}))
 	mux.HandleFunc("POST /phones/rename", save(func(r *http.Request) (string, error) {
 		return "Phone name saved.", passwords.renamePhone(r.Context(), r.PostForm.Get("line"), r.PostForm.Get("name"))
+	}))
+	mux.HandleFunc("POST /phones/extension", save(func(r *http.Request) (string, error) {
+		number := strings.TrimSpace(r.PostForm.Get("number"))
+		return "Dial " + number + " on another phone to ring this one.", passwords.setExtension(r.Context(), lineFromKey(r.PostForm.Get("line"), linked()), number)
 	}))
 	mux.HandleFunc("POST /phones/all", save(func(r *http.Request) (string, error) {
 		number := strings.TrimSpace(r.PostForm.Get("number"))

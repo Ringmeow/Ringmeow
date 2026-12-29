@@ -142,7 +142,7 @@ func (o *outgoingCalls) invitePhones(next func(), req *sip.Request, respond func
 	if all {
 		name = strings.TrimSpace("All phones: " + name)
 	}
-	from := &sip.FromHeader{DisplayName: name, Address: sip.Uri{User: route.login(), Host: "ringmeow.local"}}
+	from := &sip.FromHeader{DisplayName: name, Address: sip.Uri{User: state.extension(state.lineName(route, o.shared)), Host: "ringmeow.local"}}
 	call.from = from
 	o.authorized.Store(id, outgoingTarget{peer: peer, phones: call})
 	defer o.authorized.Delete(id)

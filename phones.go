@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -22,7 +23,7 @@ const phoneLinePrefix = "phone/"
 const sharedLine = "shared"
 
 const (
-	usualRingAll = "10"
+	usualRingAll = "200" // next to 201, so that one FRITZ!Box dialling rule covers all
 	ringAllOff   = "off"
 	maxPhones    = 20
 )
@@ -70,6 +71,11 @@ func (v passwordValues) ringAllNumber() string {
 	if number == v.SIPUser || number == v.Voicemail.DialNumber() {
 		return ""
 	}
+	for _, extension := range v.Extensions {
+		if extension == number {
+			return ""
+		}
+	}
 	for _, saved := range v.AccountSIP {
 		if saved.User == number {
 			return ""
@@ -115,12 +121,88 @@ func (c callState) lineName(line, shared *registrar) string {
 	return ""
 }
 
-// extension is a line's number.
-func (c callState) extension(name string) string {
+// login is what a line's phone signs in as.
+func (v passwordValues) login(name string) string {
 	if name == sharedLine {
-		return c.values.SIPUser
+		return v.SIPUser
 	}
-	return c.values.AccountSIP[name].User
+	return v.AccountSIP[name].User
+}
+
+// extension is a line's number for the other phones: a short one of its own,
+// so that the phone's settings stay as they are, or else its login.
+func (c callState) extension(name string) string {
+	if number := c.values.Extensions[name]; number != "" {
+		return number
+	}
+	return c.values.login(name)
+}
+
+// lineNames are the lines that have a login and are not switched off, the
+// shared one first.
+func (v passwordValues) lineNames() []string {
+	names := slices.Sorted(maps.Keys(v.AccountSIP))
+	if !v.SharedSIPDisabled {
+		names = slices.Insert(names, 0, sharedLine)
+	}
+	return names
+}
+
+// giveExtensions gives every line without one the next free short number, from
+// 201 up. A login that is short enough already stays its number. It reports
+// whether anything changed.
+func (v *passwordValues) giveExtensions() bool {
+	changed := false
+	for _, name := range v.lineNames() {
+		login := v.login(name)
+		if v.Extensions[name] != "" || len(login) <= 3 && v.freeExtension(login, name) == nil {
+			continue
+		}
+		for number := 201; number < 1000; number++ {
+			if candidate := strconv.Itoa(number); v.freeExtension(candidate, name) == nil {
+				v.Extensions = maps.Clone(v.Extensions)
+				if v.Extensions == nil {
+					v.Extensions = make(map[string]string)
+				}
+				v.Extensions[name], changed = candidate, true
+				break
+			}
+		}
+	}
+	return changed
+}
+
+// startExtensions gives lines from before there were extensions theirs.
+func (p *adminPasswords) startExtensions(ctx context.Context) error {
+	p.mu.Lock()
+	defer p.unlock()
+	next := p.values
+	if !next.giveExtensions() {
+		return nil
+	}
+	return p.saveNow(ctx, next)
+}
+
+// setExtension changes the number other phones dial for a line.
+func (p *adminPasswords) setExtension(ctx context.Context, name, number string) error {
+	p.mu.Lock()
+	defer p.unlock()
+	if name != sharedLine && p.values.AccountSIP[name].User == "" {
+		return errPhoneGone
+	}
+	if err := p.values.freeExtension(number, name); err != nil {
+		return err
+	}
+	next := p.values
+	next.Extensions = maps.Clone(next.Extensions)
+	if next.Extensions == nil {
+		next.Extensions = make(map[string]string)
+	}
+	next.Extensions[name] = number
+	if err := p.saveNow(ctx, next); err != nil {
+		return errors.New("Could not save the extension.")
+	}
+	return nil
 }
 
 // dialled is which lines a number dialled on a phone rings, if it is an
@@ -129,12 +211,11 @@ func (c callState) dialled(number string, from, shared *registrar) (lines []*reg
 	if !c.values.diallable(number) {
 		return nil, false, false
 	}
-	if number == c.values.SIPUser && !c.values.SharedSIPDisabled {
-		return without(from, shared), false, true
-	}
-	for name, saved := range c.values.AccountSIP {
-		if saved.User == number {
-			return without(from, c.routes[name]), false, true
+	for _, called := range []func(string) string{c.extension, c.values.login} { // the login works too
+		for _, name := range c.values.lineNames() {
+			if called(name) == number {
+				return without(from, c.line(name, shared)), false, true
+			}
 		}
 	}
 	if number != c.values.ringAllNumber() {
@@ -188,6 +269,7 @@ type lineChoice struct {
 	Name      string // "shared", an account or "phone/102"
 	Key       string // the same for the browser, without the account
 	Extension string
+	Login     string // what the phone signs in as
 	Label     string // the phone's name, or what the line is for
 	Phone     bool   // a phone of its own, that can be removed
 	State     string // as in sipDeviceStatus
@@ -213,7 +295,7 @@ func (p *adminPasswords) lineChoices(shared *registrar, accountTitle func(string
 			continue
 		}
 		target, status := line.registrationStatus()
-		choice := lineChoice{Name: name, Extension: state.extension(name), Phone: isPhoneLine(name), State: status, Diallable: state.values.diallable(state.extension(name))}
+		choice := lineChoice{Name: name, Extension: state.extension(name), Login: state.values.login(name), Phone: isPhoneLine(name), State: status, Diallable: state.values.diallable(state.extension(name))}
 		device, _ := netip.ParseAddr(target.Host)
 		label := state.lineLabel(name, device)
 		if label == "" {
@@ -234,23 +316,27 @@ func (p *adminPasswords) lineChoices(shared *registrar, accountTitle func(string
 	return choices
 }
 
-// newExtension says what is wrong with an extension for a new phone, if
-// anything. The caller holds p.mu.
-func (p *adminPasswords) newExtension(number, except string) error {
+// freeExtension says what is wrong with an extension for a line, if anything.
+func (v passwordValues) freeExtension(number, except string) error {
 	switch {
 	case !extensionDigits.MatchString(number):
 		return errors.New("Choose an extension of 2 to 6 digits.")
 	case reservedNumber(number):
 		return errors.New("Choose another extension: " + number + " can be an emergency or service number.")
-	case number == p.values.SIPUser:
+	case number == v.SIPUser && except != sharedLine:
 		return errors.New("Extension " + number + " is already used by the shared line.")
-	case (voicemailSettings{On: true, Dial: p.values.Voicemail.Dial}).DialNumber() == number: // also while it is off
+	case (voicemailSettings{On: true, Dial: v.Voicemail.Dial}).DialNumber() == number: // also while it is off
 		return errors.New("Extension " + number + " is the number to dial for voicemail.")
-	case number == p.values.ringAllNumber():
+	case number == v.ringAllNumber():
 		return errors.New("Extension " + number + " is the number that rings all phones.")
 	}
-	for name, saved := range p.values.AccountSIP {
+	for name, saved := range v.AccountSIP {
 		if name != except && saved.User == number {
+			return errors.New("Extension " + number + " is already in use.")
+		}
+	}
+	for name, extension := range v.Extensions {
+		if name != except && extension == number {
 			return errors.New("Extension " + number + " is already in use.")
 		}
 	}
@@ -268,7 +354,7 @@ func (p *adminPasswords) addPhone(ctx context.Context, shared *registrar, admin,
 	if !validAccountName(label) {
 		return errors.New("Use a name of up to 60 characters.")
 	}
-	if err := p.newExtension(number, ""); err != nil {
+	if err := p.values.freeExtension(number, ""); err != nil {
 		return err
 	}
 	phones := 0
@@ -360,6 +446,10 @@ func (p *adminPasswords) removePhone(ctx context.Context, admin, name string) er
 // line of the same name starts without them. AccountSIP must be a copy.
 func (v *passwordValues) dropLogin(name string) {
 	delete(v.AccountSIP, name)
+	if v.Extensions[name] != "" {
+		v.Extensions = maps.Clone(v.Extensions)
+		delete(v.Extensions, name)
+	}
 	v.forgetLine(name)
 }
 
@@ -445,8 +535,7 @@ func (p *adminPasswords) setRingAll(ctx context.Context, number string) error {
 		next.RingAll = ringAllOff
 	} else {
 		next.RingAll = ringAllOff // the number of today may be chosen again
-		check := adminPasswords{values: next}
-		if err := check.newExtension(number, ""); err != nil {
+		if err := next.freeExtension(number, ""); err != nil {
 			return err
 		}
 		if next.RingAll = number; number == usualRingAll {
@@ -475,6 +564,11 @@ func (p *adminPasswords) saveNow(ctx context.Context, next passwordValues) error
 func (v passwordValues) validPhoneChoices() bool {
 	if v.RingAll != "" && v.RingAll != ringAllOff && (!extensionDigits.MatchString(v.RingAll) || reservedNumber(v.RingAll)) {
 		return false
+	}
+	for _, number := range v.Extensions {
+		if !extensionDigits.MatchString(number) || reservedNumber(number) {
+			return false
+		}
 	}
 	for account := range v.Rings {
 		if !validCallerPolicyIdentity(account) {

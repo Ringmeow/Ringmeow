@@ -208,6 +208,7 @@ func (p *adminPasswords) changeAccountSIP(ctx context.Context, shared *registrar
 		entry.PendingPair, entry.ParkedAt, entry.ParkedBy, entry.Revoked = false, time.Time{}, "", false
 		entry.PeerIP = peerIP
 		next.AccountSIP[account] = entry
+		next.giveExtensions()
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()

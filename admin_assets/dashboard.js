@@ -223,7 +223,7 @@ async function refreshStatus() {
         const list = row.querySelector("[data-sip-extensions]");
         const rows = (device.Extensions || []).map(extension => {
           const item = document.createElement("li");
-          item.textContent = "Number " + extension.User + " · " + (badgeText[extension.State] || extension.State);
+          item.textContent = "Username " + extension.User + " · " + (badgeText[extension.State] || extension.State);
           return item;
         });
         if (!rows.length) {

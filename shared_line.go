@@ -18,6 +18,7 @@ func (p *adminPasswords) setSharedLineEnabled(ctx context.Context, shared *regis
 		return nil
 	}
 	next.SharedSIPDisabled = !enabled
+	next.giveExtensions()
 	if err := p.persist(ctx, next); err != nil {
 		return errors.New("Could not save the shared SIP line setting.")
 	}

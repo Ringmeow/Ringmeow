@@ -190,7 +190,7 @@ Outgoing calling is enabled by default on new installations. Restores and upgrad
 
 A phone calls out from the WhatsApp account that rings on it. If several accounts ring on it, choose which one it calls from under **Outgoing calls**.
 
-To ring another phone in your home, dial its extension; dial **10** to ring them all. See [Extensions](../README.md#extensions-calls-between-your-phones).
+To ring another phone in your home, dial its extension; dial **200** to ring them all. On a phone behind a FRITZ!Box, first add a dialling rule there: **Telephony → Call Handling → Dialling Rules → New Dialling Rule**, for numbers that start with `20`, and choose the Ringmeow telephone number to call with. Then 200 to 209 go to Ringmeow, and all your other calls go out as before. Do not make a rule for `1`: numbers such as 101, 112 and 999 must stay with your telephone company. See [Extensions](../README.md#extensions-calls-between-your-phones).
 
 Test both audio directions. Use your normal telephone service for emergency calls.
 

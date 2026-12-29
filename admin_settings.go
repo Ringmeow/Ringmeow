@@ -60,7 +60,8 @@ type passwordValues struct {
 	AccountSIP            map[string]accountSIP          `json:",omitempty"` // by account, or "phone/" and its extension
 	Rings                 map[string][]string            `json:",omitempty"` // account -> lines that ring besides its own
 	CallsFrom             map[string]string              `json:",omitempty"` // line -> account its calls go out from
-	RingAll               string                         `json:",omitempty"` // dialled to ring all phones; "" is the usual 10
+	Extensions            map[string]string              `json:",omitempty"` // line -> what other phones dial, see phones.go
+	RingAll               string                         `json:",omitempty"` // dialled to ring all phones; "" is the usual 200
 	MFA                   adminMFA
 	MFAVersion            [16]byte
 	RecentCalls           []callLogEntry `json:",omitempty"`
