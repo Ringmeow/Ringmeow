@@ -106,6 +106,30 @@ if flock "$T/lock" sh "$T/check.sh"; then fail 'the check ran during a removal';
 sh "$T/check.sh" || :
 grep -qx checking "$T/said" || fail 'the check did not start with the lock free'
 
+# Checking again, when removing the notes took the helper or the whole folder
+# along (CodeRabbit, PR #35): it is written again first. One that cannot be
+# written again is used as it is.
+{
+  echo 'os_upgrade_state="$T/state"; os_upgrade_check_unit=check; run_as_root() { "$@"; }'
+  echo 'os_upgrade_helper_text() { echo "echo the helper"; }'
+  sed -n '/^os_upgrade_check_again() {/,/^}/p' "$script"
+  echo os_upgrade_check_again
+} > "$T/again.sh"
+printf '#!/bin/sh\necho "$*" >> "$T/log"; sh "$T/state/helper.sh" >> "$T/log"\n' > "$T/bin/systemd-run"; chmod +x "$T/bin/systemd-run"
+for left in nothing folder helper unwritable; do
+  rm -rf "$T/state" "$T/log"
+  case "$left" in nothing) ;; *) mkdir "$T/state" ;; esac
+  case "$left" in helper) echo 'echo an old one' > "$T/state/helper.sh" ;; unwritable) echo 'echo the helper' > "$T/state/helper.sh"; mkdir "$T/state/helper.sh.new" ;; esac
+  sh "$T/again.sh" > "$T/out" 2>&1 || fail "the check did not start again ($left)"
+  grep -qx -- "--unit=check --collect --quiet /bin/sh $T/state/helper.sh after-restart" "$T/log" && grep -qx 'the helper' "$T/log" || { cat "$T/log"; fail "the check ran without its helper ($left)"; }
+done
+rm -rf "$T/state" "$T/log"; mkdir -p "$T/state/helper.sh.new"
+if sh "$T/again.sh" > "$T/out" 2>&1; then fail 'no error without a helper'; fi
+[ ! -e "$T/log" ] && grep -q 'Could not start the check' "$T/out" || fail 'it does not say that the check did not start'
+[ "$(grep -c 'os_upgrade_check_again || return 1' "$script")" = 2 ] && [ "$(grep -c 'helper.sh" after-restart' "$script")" = 1 ] || fail 'the check is started without its helper somewhere'
+grep -qF '{ rm -f "$state/status" && rm -rf --one-file-system -- "$state"; }' "$script" || fail 'a stop while the notes are removed leaves a check that never ends'
+rm -rf "$T/state" "$T/log"
+
 # Watching an upgrade: while the C library is replaced, systemctl and sleep
 # can fail to start. That is not the end of it (seen in CI, 2026-12-28).
 {

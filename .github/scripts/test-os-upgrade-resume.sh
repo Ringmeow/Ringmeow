@@ -105,9 +105,16 @@ grep -qx 'apt-get -f install --reinstall base-files' "$T/log"
 grep -qx 'base-files ii' "$T/status"
 : > "$T/aptfail"
 printf 'ringmeow ii\nbase-files iUR\n' > "$T/status"
+rm "$T/needsname"
 run
 grep -q 'FAIL: could not finish installing' "$T/out"
-rm "$T/needsname" "$T/aptfail"; : > "$T/refuse"
+grep -qx 'apt-get -f install --reinstall base-files' "$T/log"
+grep -qx 'sources put back' "$T/log" || { echo 'FAIL: the reinstall failed with nothing changed, but the sources were not put back'; exit 1; }
+: > "$T/aptchange"
+run
+grep -q 'FAIL: could not finish installing' "$T/out"
+if grep -q 'sources put back' "$T/log"; then echo 'FAIL: the sources were put back after the failed reinstall changed a package'; exit 1; fi
+rm "$T/aptfail" "$T/aptchange"; : > "$T/refuse"
 
 # The repair fails (a lock, for example). Before any package changed, the
 # Debian 12 sources go back, also when an earlier run had already marked the

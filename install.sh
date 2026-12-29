@@ -3999,7 +3999,8 @@ cmd_after_restart() {
   remove_check_unit
   # Also when there is nothing: an earlier check's list no longer counts then.
   printf 'KEPT: %s\n' "$kept"
-  if [ -z "$problems" ] && ! rm -rf --one-file-system -- "$state"; then
+  # The status goes first: stopped part way, there is nothing left to check.
+  if [ -z "$problems" ] && ! { rm -f "$state/status" && rm -rf --one-file-system -- "$state"; }; then
     # Option 13 checks once more and removes them then.
     # Nothing is left to tidy up or to wait for.
     mkdir -p "$state" || :
@@ -4126,6 +4127,16 @@ os_upgrade_start() {
     chmod 0644 "$2"
     systemd-run --unit="$3" --collect --quiet --description="Ringmeow: upgrade Debian 12 to Debian 13" /bin/sh "$1/helper.sh" run
   ' sh "$os_upgrade_state" "$os_upgrade_log" "$os_upgrade_unit" "$os_upgrade_check_unit"
+}
+
+# Starts the check after the restart once more. The helper is written again
+# first: an attempt to remove the upgrade's notes may have taken it along.
+os_upgrade_check_again() {
+  os_upgrade_helper_text | run_as_root sh -c '
+    umask 022
+    mkdir -p "$1" && chmod 0755 "$1" && cat > "$1/helper.sh.new" && mv -f "$1/helper.sh.new" "$1/helper.sh" || [ -s "$1/helper.sh" ] || exit 1
+    systemd-run --unit="$2" --collect --quiet /bin/sh "$1/helper.sh" after-restart
+  ' sh "$os_upgrade_state" "$os_upgrade_check_unit" || { printf 'Could not start the check.\n' >&2; return 1; }
 }
 
 # Shows each step until the upgrade (or the check after the restart) stops.
@@ -4270,7 +4281,7 @@ os_upgrade_menu() {
         ask_yes_no no || return 0
         [ "$answer" = yes ] || return 0
       fi
-      run_as_root systemd-run --unit="$os_upgrade_check_unit" --collect --quiet /bin/sh "$os_upgrade_state/helper.sh" after-restart
+      os_upgrade_check_again || return 1
       sleep 2
       os_upgrade_watch
       os_upgrade_last_result "$confirmed"
@@ -4292,7 +4303,7 @@ os_upgrade_menu() {
         if run_as_root test -e "/etc/systemd/system/$os_upgrade_check_unit.service"; then
           run_as_root systemctl start --no-block "$os_upgrade_check_unit.service"
         else
-          run_as_root systemd-run --unit="$os_upgrade_check_unit" --collect --quiet /bin/sh "$os_upgrade_state/helper.sh" after-restart
+          os_upgrade_check_again || return 1
         fi
         sleep 2
         os_upgrade_watch
@@ -4863,7 +4874,7 @@ case "${1:-}" in
         fi
         if [ "$5" = yes ]; then apt-get -o DPkg::Lock::Timeout=600 "$4" -y -- ringmeow 9>&- || exit 1; fi
         # A check after the upgrade no longer expects Ringmeow to be running.
-        [ ! -e "$1/before" ] || /bin/sh "$1/helper.sh" ringmeow-removed 9>&- ||
+        [ ! -s "$1/before" ] || /bin/sh "$1/helper.sh" ringmeow-removed 9>&- ||
           echo "The check after the upgrade may still say that Ringmeow is not running." >&2
       ' sh "$os_upgrade_state" "$os_upgrade_unit" "$os_upgrade_check_unit" "$operation" "$there"
     fi
