@@ -1077,7 +1077,8 @@ jobs:
           - The Dashboard's three cards and the lists under **Call forwarding** no longer squeeze their text there either.
           - **Voicemail PIN:** a digit typed on a home phone while Ringmeow is still speaking is no longer lost.
           - **Call history** stays in order of time, also when a call's voicemail took a while to save.
-          - **Factory reset:** if the disk fails at that very moment, the page gives the exact command to cancel the reset, for any folder, and offers nothing that restarts Ringmeow until then.
+          - **Factory reset:** once it has started it always goes through, also if the disk fails at that very moment, and it can never run a second time by mistake.
+          - **Daily call list:** sent at midnight, it no longer misses a call that ended just before.
           - Nothing else changes. Calls, voicemail and your settings work as before.
 
           ### Earlier in 2.0.0: voicemail, backups by e-mail and dark mode
