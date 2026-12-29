@@ -45,7 +45,7 @@ trap 'exit 143' TERM
 
 # The setup script's own version: shown in the menu, saved when setup
 # installs or repairs, and reported by health diagnostics.
-setup_version=2026.12.28.1
+setup_version=2026.12.29.1
 setup_record=/var/lib/ringmeow-setup/version
 
 # Reads an answer into the variable named $1. Express setup answers by itself
@@ -3619,7 +3619,8 @@ half_installed() {
 }
 
 # Finishes packages after a stop with apt-get's arguments, after a dry run:
-# returns 1 if apt cannot work it out (its answer is in finish_plan). The
+# returns 1 if apt cannot work it out (its answer is in finish_plan), and 2 if
+# it tried and failed. The
 # same rule as the upgrade steps: Ringmeow must stay. Debian 13 replaces some
 # packages with renamed ones (libssl3 by libssl3t64, for example), so
 # finishing part way through can remove the old ones. A failure before any
@@ -3647,7 +3648,14 @@ finish_packages() {
     record_packages || fail 'could not record the installed packages'
     touch "$state/upgrading" || fail 'could not record the upgrade step'
   fi
-  apt_get "$@" || finish_failed 'could not finish installing packages that were half installed'
+  apt_get "$@" || return 2
+}
+
+# Stops the repair, with what finish_packages returned.
+unfinished() {
+  [ "$1" = 1 ] || finish_failed 'could not finish installing packages that were half installed'
+  printf '%s\n' "$finish_plan"
+  finish_failed 'apt could not work out how to finish the packages that were half installed'
 }
 
 # Finishes what a stop left half done, on Debian 12 as well as on the way to
@@ -3658,22 +3666,21 @@ repair_packages() {
   # repair goes first: naming such packages while others still wait for a
   # newer library makes apt refuse. Only if apt cannot repair without them
   # are they named; anything still half installed afterwards is installed
-  # again once the rest is in place.
-  if ! finish_packages -f install; then
+  # again once the rest is in place. Stopped at the very end of unpacking, a
+  # package counts as unpacked but still needs a reinstall: apt then plans to
+  # set it up only, which dpkg refuses, so that failure is no reason to stop.
+  finished=0
+  finish_packages -f install || finished=$?
+  if [ "$finished" != 0 ]; then
     reinstall=$(half_installed)
+    [ -n "$reinstall" ] || unfinished "$finished"
     # shellcheck disable=SC2086 # package names, one word each
-    [ -n "$reinstall" ] && finish_packages -f install --reinstall $reinstall || {
-      printf '%s\n' "$finish_plan"
-      finish_failed 'apt could not work out how to finish the packages that were half installed'
-    }
+    finish_packages -f install --reinstall $reinstall || unfinished $?
   fi
   reinstall=$(half_installed)
   if [ -n "$reinstall" ]; then
     # shellcheck disable=SC2086 # package names, one word each
-    finish_packages install --reinstall $reinstall || {
-      printf '%s\n' "$finish_plan"
-      finish_failed 'apt could not work out how to install the half-installed packages again'
-    }
+    finish_packages install --reinstall $reinstall || unfinished $?
   fi
   dpkg --configure -a || finish_failed 'could not finish installing packages that were half installed'
 }

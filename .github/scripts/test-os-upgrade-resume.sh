@@ -13,15 +13,19 @@ mkdir -p "$T/bin" "$T/state"
 {
   echo 'set -u'
   echo "state=$T/state"
-  printf '%s\n' "$helper" | sed -n '/^installed()/p;/^from_debian_13()/p;/^early_sources=/p;/^repair_packages()/,/^}/p;/^keeps_ringmeow()/,/^}/p;/^half_installed()/,/^}/p;/^finish_failed()/,/^}/p;/^finish_packages()/,/^}/p;/^package_states()/p;/^record_packages()/,/^}/p;/^roll_back()/,/^}/p'
+  printf '%s\n' "$helper" | sed -n '/^installed()/p;/^from_debian_13()/p;/^early_sources=/p;/^repair_packages()/,/^}/p;/^keeps_ringmeow()/,/^}/p;/^half_installed()/,/^}/p;/^finish_failed()/,/^}/p;/^finish_packages()/,/^}/p;/^unfinished()/,/^}/p;/^package_states()/p;/^record_packages()/,/^}/p;/^roll_back()/,/^}/p'
   echo 'resumed=${RESUMED:-yes}'
   echo 'fail() { echo "FAIL: $1"; exit 1; }'
   echo 'recover_sources() { echo "sources put back" >> "$T/log"; }'
-  # $T/aptfail: apt-get fails; $T/aptchange: after changing a package first.
+  # $T/aptfail: apt-get fails; $T/aptchange: after changing a package first;
+  # $T/needsname: only naming the package for reinstalling works.
   echo 'apt_get() {
     echo "apt-get $*" >> "$T/log"
     [ "$1" != update ] || return 0
     [ ! -e "$T/aptchange" ] || echo "libnew ii" >> "$T/status"
+    if [ -e "$T/needsname" ]; then
+      case "$*" in *--reinstall*) sed "s/iUR/ii/" "$T/status" > "$T/status.new"; mv "$T/status.new" "$T/status" ;; *) return 100 ;; esac
+    fi
     [ ! -e "$T/aptfail" ]
   }'
   echo 'dpkg() { :; }'
@@ -88,6 +92,22 @@ printf 'Inst libc6 [2.36] (2.41 Debian:13)\nRemv ringmeow:amd64 [1.0.34-1]\n' > 
 run
 grep -q 'FAIL: finishing the half-installed packages would remove Ringmeow' "$T/out"
 if grep -q 'install' "$T/log"; then exit 1; fi
+
+# Stopped at the very end of unpacking (iUR), apt plans the plain repair, but
+# dpkg refuses to set the package up: it is then installed again by name.
+rm "$T/refuse"; : > "$T/needsname"
+printf 'ringmeow ii\nbase-files iUR\n' > "$T/status"
+printf 'Conf base-files (13.8 Debian:13)\n' > "$T/plan"
+printf 'Inst base-files [13.8] (13.8 Debian:13)\n' > "$T/plan-reinstall"
+run
+grep -q '^finished$' "$T/out" || { echo 'FAIL: a package that needs a reinstall kept the upgrade from carrying on'; cat "$T/out"; exit 1; }
+grep -qx 'apt-get -f install --reinstall base-files' "$T/log"
+grep -qx 'base-files ii' "$T/status"
+: > "$T/aptfail"
+printf 'ringmeow ii\nbase-files iUR\n' > "$T/status"
+run
+grep -q 'FAIL: could not finish installing' "$T/out"
+rm "$T/needsname" "$T/aptfail"; : > "$T/refuse"
 
 # The repair fails (a lock, for example). Before any package changed, the
 # Debian 12 sources go back, also when an earlier run had already marked the
