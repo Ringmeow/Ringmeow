@@ -36,6 +36,7 @@ type phoneRinger struct {
 	phone   *diago.Diago
 	dialogs *sipDialogPeers
 	atOnce  int // the most phones that ring for one call
+	gate    *callGate // keeps updates waiting; nil in tests
 	note    func(string)
 }
 
@@ -61,23 +62,31 @@ func (r phoneRinger) ring(ctx context.Context, phones []readyPhone, from *sip.Fr
 		go func() { answers <- r.ringOne(ctx, phone, from) }()
 	}
 	// One may be picked up at the moment another is, or the caller hangs up.
+	// An update waits for that too: the call itself, which holds it off until
+	// now, can be over sooner.
 	hangUpRest := func(left int) {
-		for range left {
-			if late := <-answers; late != nil {
-				late.end()
+		held := left != 0 && r.gate != nil && r.gate.hold()
+		go func() {
+			for range left {
+				if late := <-answers; late != nil {
+					late.end()
+				}
 			}
-		}
+			if held {
+				r.gate.letGo()
+			}
+		}()
 	}
 	for left := len(phones); left > 0; left-- {
 		select {
 		case phone := <-answers:
 			if phone != nil {
 				stop()
-				go hangUpRest(left - 1)
+				hangUpRest(left - 1)
 				return *phone, true
 			}
 		case <-ctx.Done():
-			go hangUpRest(left)
+			hangUpRest(left)
 			return answeredPhone{}, false
 		}
 	}

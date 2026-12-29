@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"math"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -686,5 +687,106 @@ func TestPhonesOnTheDashboard(t *testing.T) {
 	post("/phones/remove", 200, url.Values{"line": {"phone/201"}, "current": {admin}})
 	if view := p.phonesView(shared, linked); len(view.Lines) != 2 || len(view.From) != 0 {
 		t.Fatalf("after removing it: %+v", view)
+	}
+}
+
+// Codex, 2026-12-29: a phone is picked up just as its call is cancelled. It is
+// told that the call is over, and an update waits until it has been.
+func TestAPhonePickedUpTooLateIsHungUp(t *testing.T) {
+	socket, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer socket.Close()
+	port := socket.LocalAddr().(*net.UDPAddr).Port
+	ringing, bye, finish := make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{})
+	var acks atomic.Int32
+	go func() { // a phone that answers 200 to the INVITE after the CANCEL
+		parser, buffer := sip.NewParser(), make([]byte, 65535)
+		var invite *sip.Request
+		send := func(req *sip.Request, code int, reason string, body []byte, to *net.UDPAddr) {
+			res := sip.NewResponseFromRequest(req, code, reason, body)
+			if res.To().Params == nil {
+				res.To().Params = sip.NewParams()
+			}
+			res.To().Params.Remove("tag")
+			res.To().Params.Add("tag", "late")
+			res.AppendHeader(&sip.ContactHeader{Address: sip.Uri{User: "201", Host: "127.0.0.1", Port: port}})
+			if body != nil {
+				res.AppendHeader(sip.NewHeader("Content-Type", "application/sdp"))
+			}
+			_, _ = socket.WriteToUDP([]byte(res.String()), to)
+		}
+		for {
+			n, from, err := socket.ReadFromUDP(buffer)
+			if err != nil {
+				return
+			}
+			message, err := parser.ParseSIP(buffer[:n])
+			req, ok := message.(*sip.Request)
+			if err != nil || !ok {
+				continue
+			}
+			switch req.Method {
+			case sip.INVITE:
+				invite = req
+				send(req, 180, "Ringing", nil, from)
+				select {
+				case ringing <- struct{}{}:
+				default:
+				}
+			case sip.CANCEL:
+				send(req, 200, "OK", nil, from)
+				send(invite, 200, "OK", []byte("v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\nm=audio 40000 RTP/AVP 8\r\na=rtpmap:8 PCMA/8000\r\n"), from)
+			case sip.ACK:
+				acks.Add(1)
+			case sip.BYE:
+				select {
+				case bye <- struct{}{}:
+				default:
+				}
+				<-finish
+				send(req, 200, "OK", nil, from)
+			}
+		}
+	}()
+	ua, err := sipgo.NewUA()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ua.Close()
+	ringmeow := diago.NewDiago(ua, diago.WithMediaConfig(diago.MediaConfig{Codecs: []media.Codec{media.CodecAudioAlaw}}),
+		diago.WithTransport(diago.Transport{Transport: "udp", BindHost: "127.0.0.1", BindPort: udpPort(t), RewriteContact: true}))
+	if err := ringmeow.ServeBackground(t.Context(), func(*diago.DialogServerSession) {}); err != nil {
+		t.Fatal(err)
+	}
+	gate, err := newCallGate("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ringer := phoneRinger{phone: ringmeow, dialogs: &sipDialogPeers{}, gate: gate, note: func(string) {}}
+	phones := []readyPhone{{line: &registrar{protocol: "udp"}, target: sip.Uri{User: "201", Host: "127.0.0.1", Port: port}, peer: mustAddr("127.0.0.1")}}
+	ctx, giveUp := context.WithCancel(t.Context())
+	defer giveUp()
+	go func() { <-ringing; giveUp() }()
+	gate.hold() // as the call itself does
+	if _, ok := ringer.ring(ctx, phones, &sip.FromHeader{Address: sip.Uri{User: "202", Host: "ringmeow.local"}}); ok {
+		t.Fatal("connected after giving up")
+	}
+	gate.letGo()
+	holds := func() int { gate.holdMu.Lock(); defer gate.holdMu.Unlock(); return gate.holds }
+	select {
+	case <-bye:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the phone was not hung up")
+	}
+	if acks.Load() == 0 || holds() != 1 {
+		t.Errorf("ACKs %d; %d calls keep an update waiting while the phone is hung up", acks.Load(), holds())
+	}
+	close(finish)
+	for limit := time.Now().Add(5 * time.Second); holds() != 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(limit) {
+			t.Fatal("updates wait for ever")
+		}
 	}
 }

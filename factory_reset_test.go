@@ -57,6 +57,31 @@ func TestAnOldResetMarkerDeletesNothing(t *testing.T) {
 	}
 }
 
+// Codex, 2026-12-29: a key that cannot be read says nothing about the marker.
+func TestAResetWaitsForTheKey(t *testing.T) {
+	log.SetOutput(io.Discard)
+	secrets, config, state := resetFolders(t)
+	if err := saveAdminFile(state+resetMarker, resetMark("old")); err != nil {
+		t.Fatal(err)
+	}
+	key := filepath.Join(secrets, "session-key")
+	if err := os.Rename(key, key+".away"); err != nil {
+		t.Fatal(err)
+	}
+	if err := activateReset(secrets, config, state); err == nil || !strings.Contains(filesIn(t, filepath.Dir(state)), "voicemail.db") {
+		t.Fatal("went on without the key:", err)
+	}
+	if _, err := os.Lstat(state + resetMarker); err != nil {
+		t.Fatal("the reset was forgotten:", err)
+	}
+	if err := os.Rename(key+".away", key); err != nil {
+		t.Fatal(err)
+	}
+	if err := activateReset(secrets, config, state); err != nil || filesIn(t, filepath.Dir(state)) != "" {
+		t.Fatal("not finished with the key:", err)
+	}
+}
+
 // resetFolders makes an installation with every kind of file it can hold.
 func resetFolders(t *testing.T) (secrets, config, state string) {
 	t.Helper()

@@ -54,6 +54,7 @@ type bridge struct {
 	// only route. It must not wait.
 	lines       func() []*registrar
 	ringsAtOnce int
+	gate        *callGate
 }
 
 func (b *bridge) ringLines() []*registrar {
@@ -64,7 +65,7 @@ func (b *bridge) ringLines() []*registrar {
 }
 
 func (b *bridge) ringer() phoneRinger {
-	return phoneRinger{phone: b.phone, dialogs: b.dialogs, atOnce: b.ringsAtOnce, note: sipNote}
+	return phoneRinger{phone: b.phone, dialogs: b.dialogs, atOnce: b.ringsAtOnce, gate: b.gate, note: sipNote}
 }
 
 // record notes a call that never rang the home phones, such as a blocked one.

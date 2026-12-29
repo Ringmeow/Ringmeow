@@ -40,9 +40,14 @@ func activateReset(secrets, config, state string) error {
 	} else if err != nil {
 		return err
 	}
-	var mark string
+	// Without the key it is not known whose reset this is: the marker stays, and
+	// the next start tries again.
 	key, err := secret(secrets, "session-key")
-	if err != nil || json.Unmarshal(raw, &mark) != nil || mark != resetMark(key) {
+	if err != nil {
+		return err
+	}
+	var mark string
+	if json.Unmarshal(raw, &mark) != nil || mark != resetMark(key) {
 		log.Print("Ignored a factory reset that was not for the data here now.")
 		return os.Remove(state + resetMarker)
 	}
