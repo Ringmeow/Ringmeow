@@ -54,7 +54,7 @@ Use a computer just for Ringmeow: it becomes your home phone system (a PBX serve
 
 **Network and IP address (main menu option 7):** shows this computer's IP address, whether it is automatic (DHCP) or static, the router, the DNS servers and the Dashboard address. On systems that use NetworkManager (such as Raspberry Pi OS), it can also make the current IP address static, change to a different IP address, or go back to automatic. Every change switches back by itself after about 2 minutes unless you keep it, so an SSH connection that drops always comes back. After changing to a different IP address, open the Dashboard at the new address, save your SIP network settings again in **Phones**, and change the Server on every phone. In containers, WSL and without NetworkManager it only shows the details; reserve the IP address in your router instead.
 
-UFW is a Linux firewall. Setup offers to install it and turn it on (Yes by default). Before turning it on, setup finds your SSH ports and allows them from any IP address, like the Dashboard, with repeated attempts slowed down; you can restrict SSH further yourself. Ringmeow configures access to the Dashboard and opens the SIP and audio ports for the SIP devices you approve. You can turn UFW on later from main menu option 8 (Check firewall). If the computer still has its factory name, such as `raspberrypi`, setup also offers to rename it to `ringmeow`. For full control, install `Ringmeow.deb` yourself instead: it installs Ringmeow only. If you manage the firewall yourself, ensure the configured Dashboard port, SIP port, and UDP ports 17000–17015 are reachable from the appropriate devices.
+UFW is a Linux firewall. Setup offers to install it and turn it on (Yes by default). Before turning it on, setup finds your SSH ports and allows them from any IP address, like the Dashboard, with repeated attempts slowed down; you can restrict SSH further yourself. Ringmeow configures access to the Dashboard and opens the SIP and audio ports for the SIP devices you approve. You can turn UFW on later from main menu option 8 (Check firewall). If the computer still has its factory name, such as `raspberrypi`, setup also offers to rename it to `ringmeow`. For full control, install `Ringmeow.deb` yourself instead: it installs Ringmeow only. If you manage the firewall yourself, ensure the configured Dashboard port, SIP port, and UDP ports 17000–17127 (17000–17015 before version 2.1.0) are reachable from the appropriate devices.
 
 ## 2. Open the Dashboard
 
@@ -111,6 +111,8 @@ Choose one of these options.
 
 - **Shared line** — disabled by default on fresh installations. Enable it under **Phones** before registering a shared phone. Then under **Passwords → SIP credentials**, set a SIP username and password. The shared line uses the primary SIP device IP address from step 3.
 - **Dedicated line** — under the linked WhatsApp account, open **SIP settings**. Choose the SIP device IP address, enter a unique SIP username and password, and save the dedicated credentials using your admin password.
+
+- **More phones** — under **Phones**, choose **Add another phone** to give each phone its own extension and SIP password. Then tick it under **WhatsApp accounts → Phones that ring** for every account that should ring on it.
 
 Use the matching SIP credentials on your phone. Dedicated SIP credentials allow each linked WhatsApp account to have its own registration and route.
 
@@ -186,7 +188,9 @@ Outgoing calling is enabled by default on new installations. Restores and upgrad
 2. Review outgoing calling, choose your dialling country, and save using the current admin password.
 3. Dial a full national or international number using your registered Ringmeow SIP account. International numbers start with `+` or `00`. For a UK national number, use the normal leading `0`.
 
-A shared SIP account can place outgoing calls when exactly one linked WhatsApp account uses it. If several accounts share the line, set up a dedicated SIP account for the WhatsApp identity you want to call from.
+A phone calls out from the WhatsApp account that rings on it. If several accounts ring on it, choose which one it calls from under **Outgoing calls**.
+
+To ring another phone in your home, dial its extension; dial **10** to ring them all. See [Extensions](../README.md#extensions-calls-between-your-phones).
 
 Test both audio directions. Use your normal telephone service for emergency calls.
 
@@ -228,7 +232,7 @@ A WhatsApp disconnection sends at most one ring and one e-mail, plus a second e-
 
 **Backup by e-mail:** under **Backup by e-mail**, tick **E-mail me an encrypted backup**, choose every week or every month and a backup password of at least 16 characters, and save. Keep that password somewhere safe, away from this computer: a backup cannot be opened without it.
 
-**Voicemail:** open **Voicemail**, tick **Take a message when nobody answers** and save. Callers who are not on your allow list reach it only if you tick **Send everyone else to voicemail** under **Call forwarding**. Callers hear a ready-made greeting; to use your own, choose a recording under **Greeting** and select **Save greeting**. With more than one WhatsApp account, you can give each its own. Tick **E-mail me each message as a sound file** to get messages by e-mail, with the e-mail settings above. Then ask someone to call you on WhatsApp and let it ring. Dial **1571** on a home phone to listen, or use the Dashboard. Press **4** after the messages to record your greeting or change your PIN on the phone. See [Voicemail](../README.md#voicemail) for details.
+**Voicemail:** open **Voicemail**, tick **Take a message when nobody answers** and save. Callers who are not on your allow list reach it only if you tick **Send everyone else to voicemail** under **Call forwarding**. Callers hear a ready-made greeting; to use your own, choose a recording under **Greeting** and select **Save greeting**. With more than one WhatsApp account, you can give each its own. Tick **E-mail me each message as a sound file** to get messages by e-mail, with the e-mail settings above. Then ask someone to call you on WhatsApp and let it ring. Dial **1571** on a home phone to listen, or use the Dashboard. Press **4** after the messages to record your greeting or change your PIN on the phone. If your mobile uses night mode, enter its hours under **More options**, or WhatsApp on it can end a call before voicemail answers. See [Voicemail](../README.md#voicemail) for details.
 
 ## 11. Webhook for calls (optional)
 

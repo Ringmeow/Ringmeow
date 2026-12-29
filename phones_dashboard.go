@@ -102,8 +102,8 @@ func (p *adminPasswords) ringChoices(shared *registrar, account string, lines []
 
 func registerPhones(mux *http.ServeMux, passwords *adminPasswords, shared *registrar, find func(string) *pairing, linked func() []voicemailAccount,
 	render func(http.ResponseWriter, *http.Request, int, string, bool, ...string)) {
-	save := func(path string, act func(*http.Request) (string, error)) {
-		mux.HandleFunc("POST "+path, func(w http.ResponseWriter, r *http.Request) {
+	save := func(act func(*http.Request) (string, error)) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
 			if shared == nil {
 				http.NotFound(w, r)
 				return
@@ -114,9 +114,9 @@ func registerPhones(mux *http.ServeMux, passwords *adminPasswords, shared *regis
 				return
 			}
 			render(w, r, http.StatusOK, message, false)
-		})
+		}
 	}
-	save("/phones/add", func(r *http.Request) (string, error) {
+	mux.HandleFunc("POST /phones/add", save(func(r *http.Request) (string, error) {
 		number := strings.TrimSpace(r.PostForm.Get("sip-user"))
 		if r.PostForm.Get("replacement") != r.PostForm.Get("confirmation") {
 			return "", errPasswordsDiffer
@@ -125,17 +125,17 @@ func registerPhones(mux *http.ServeMux, passwords *adminPasswords, shared *regis
 			return "", err
 		}
 		return "Extension " + number + " added. Enter it and its password on the phone. Then choose which accounts ring on it under WhatsApp accounts.", nil
-	})
-	save("/phones/remove", func(r *http.Request) (string, error) {
+	}))
+	mux.HandleFunc("POST /phones/remove", save(func(r *http.Request) (string, error) {
 		if err := passwords.removePhone(r.Context(), r.PostForm.Get("current"), r.PostForm.Get("line")); err != nil {
 			return "", err
 		}
 		return "Extension removed. The phone cannot sign in with it any more.", nil
-	})
-	save("/phones/rename", func(r *http.Request) (string, error) {
+	}))
+	mux.HandleFunc("POST /phones/rename", save(func(r *http.Request) (string, error) {
 		return "Phone name saved.", passwords.renamePhone(r.Context(), r.PostForm.Get("line"), r.PostForm.Get("name"))
-	})
-	save("/phones/all", func(r *http.Request) (string, error) {
+	}))
+	mux.HandleFunc("POST /phones/all", save(func(r *http.Request) (string, error) {
 		number := strings.TrimSpace(r.PostForm.Get("number"))
 		if err := passwords.setRingAll(r.Context(), number); err != nil {
 			return "", err
@@ -144,8 +144,8 @@ func registerPhones(mux *http.ServeMux, passwords *adminPasswords, shared *regis
 			return "There is no number for ringing all phones now.", nil
 		}
 		return "Dial " + number + " on any phone to ring all the others.", nil
-	})
-	save("/phones/rings", func(r *http.Request) (string, error) {
+	}))
+	mux.HandleFunc("POST /phones/rings", save(func(r *http.Request) (string, error) {
 		account := find(r.PostForm.Get("id"))
 		if account == nil {
 			return "", errPairFirst
@@ -155,8 +155,8 @@ func registerPhones(mux *http.ServeMux, passwords *adminPasswords, shared *regis
 			lines = append(lines, lineFromKey(key, linked()))
 		}
 		return "Saved which phones ring for this account.", passwords.setRings(r.Context(), account.sipIdentity(), lines)
-	})
-	save("/phones/calls-from", func(r *http.Request) (string, error) {
+	}))
+	mux.HandleFunc("POST /phones/calls-from", save(func(r *http.Request) (string, error) {
 		chosen, accounts := make(map[string]string), linked()
 		for _, account := range accounts {
 			chosen[account.ID] = account.identity
@@ -172,7 +172,7 @@ func registerPhones(mux *http.ServeMux, passwords *adminPasswords, shared *regis
 			}
 		}
 		return "Saved which account each phone calls from.", nil
-	})
+	}))
 }
 
 // extensionStates is the live state of each line, for the open page.

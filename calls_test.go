@@ -108,6 +108,9 @@ func TestWhatsNewNote(t *testing.T) {
 	if !strings.Contains(string(theme), `localStorage.getItem(key) || "light"`) || !strings.Contains(string(theme), `choice === "dark" || (choice === "auto" && device.matches)`) || !strings.Contains(string(page), `<select data-appearance><option value="light">`) {
 		t.Fatal("the Dashboard must be light until someone chooses otherwise")
 	}
+	if note := whatsNew("2.1.0-1"); !strings.Contains(note, "extension") {
+		t.Fatalf("2.1.0 note = %q", note)
+	}
 	if note := whatsNew("2.0.1-1"); !strings.Contains(note, "tablet") {
 		t.Fatalf("2.0.1 note = %q", note)
 	}
