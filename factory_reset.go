@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"log"
@@ -13,7 +15,6 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 )
@@ -22,13 +23,28 @@ import (
 // Dashboard only leaves a marker and restarts: nothing is open any more when
 // the files go. The marker goes last, so a power cut only makes the next
 // start do it again.
+//
+// The marker names the key of the data it is for. A reset ends with a new key,
+// so a marker that a failing disk brings back later deletes nothing.
 const resetMarker = ".reset"
 
+func resetMark(key string) string {
+	sum := sha256.Sum256([]byte("ringmeow factory reset " + key))
+	return hex.EncodeToString(sum[:])
+}
+
 func activateReset(secrets, config, state string) error {
-	if _, err := os.Lstat(state + resetMarker); errors.Is(err, fs.ErrNotExist) {
+	raw, err := os.ReadFile(state + resetMarker) // #nosec G304 -- Ringmeow's own data folder, set by the service
+	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	} else if err != nil {
 		return err
+	}
+	var mark string
+	key, err := secret(secrets, "session-key")
+	if err != nil || json.Unmarshal(raw, &mark) != nil || mark != resetMark(key) {
+		log.Print("Ignored a factory reset that was not for the data here now.")
+		return os.Remove(state + resetMarker)
 	}
 	for _, step := range resetSteps(secrets, config, state) {
 		if err := step(); err != nil {
@@ -108,22 +124,20 @@ func syncFolder(folder string) error {
 	return f.Sync()
 }
 
-// syncResetFolder is replaced by tests.
-var syncResetFolder = syncFolder
-
-// startReset leaves the marker. If it is not certain to be on the disk it is
-// taken back, and pending says that this is not certain either.
-func startReset(state string, sync func(string) error) (started, pending bool) {
-	if saveAdminFile(state+resetMarker, time.Now().UTC()) == nil && sync(filepath.Dir(state)) == nil {
-		return true, false
+// startReset leaves the marker, and reports whether it did. From then on the
+// reset goes ahead, whatever happens: it is never taken back, so there is no
+// moment in which a restart could delete data that was said to be kept. sync
+// failing only means that a power cut before the restart may undo it.
+func startReset(state, key string, sync func(string) error) bool {
+	if err := saveAdminFile(state+resetMarker, resetMark(key)); err != nil {
+		if _, missing := os.Lstat(state + resetMarker); errors.Is(missing, fs.ErrNotExist) {
+			return false
+		}
 	}
-	switch err := os.Remove(state + resetMarker); {
-	case errors.Is(err, fs.ErrNotExist): // it never got there
-		return false, false
-	case err != nil:
-		return false, true
+	if err := sync(filepath.Dir(state)); err != nil {
+		log.Print("The disk has a problem. The factory reset goes on.")
 	}
-	return false, sync(filepath.Dir(state)) != nil
+	return true
 }
 
 // registerReset adds the reset to the Dashboard. logout unlinks the WhatsApp
@@ -147,24 +161,8 @@ func registerReset(mux *http.ServeMux, connection dashboardConnection, passwords
 			render(w, r, http.StatusConflict, "A backup or restore is in progress. Try again when it has finished.", false)
 			return
 		}
-		// On the disk before anything is logged out, also if the power fails.
-		started, pending := startReset(backup.state, syncResetFolder)
-		if pending {
-			// backup.mu stays locked, so nothing is backed up or restored on a
-			// disk in this state, and the page does not offer a backup either.
-			backup.resetUncertain.Store(true)
-			// The whole path: the command is typed in another folder than the one
-			// Ringmeow was started in.
-			state := backup.state
-			if whole, err := filepath.Abs(state); err == nil {
-				state = whole
-			}
-			marker := shellQuoted(state + resetMarker)
-			log.Print("The disk has a problem: it is not certain whether the factory reset is cancelled. The next start of Ringmeow may delete everything. To cancel it: sudo rm -f " + marker + " && sync")
-			render(w, r, http.StatusInternalServerError, "The disk has a problem, so it is not certain whether the reset is cancelled. Do not restart Ringmeow or the server yet: that could delete everything. On the server, first copy the folder "+filepath.Dir(filepath.Dir(state))+" to another disk. Then cancel the reset with: sudo rm -f "+marker+" && sync. If that shows no error, restart Ringmeow. If it does, the disk needs attention first.", false)
-			return
-		}
-		if !started {
+		// Before anything is logged out, and on the disk if that works.
+		if !startReset(backup.state, backup.key, syncFolder) {
 			backup.mu.Unlock()
 			log.Print("Could not start the factory reset")
 			render(w, r, http.StatusInternalServerError, "The reset could not be started. Nothing was changed.", false)
@@ -173,7 +171,7 @@ func registerReset(mux *http.ServeMux, connection dashboardConnection, passwords
 		// backup.mu stays locked: Ringmeow restarts, and nothing may be backed
 		// up or restored before that.
 		log.Print("Ringmeow is being reset from the Dashboard.")
-		// The marker is saved, so this goes on if the browser goes away.
+		// The marker is there, so this goes on if the browser goes away.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 8*time.Second)
 		logout(ctx)
 		cancel()
@@ -217,15 +215,4 @@ func (a *whatsappAccounts) logoutEverywhere(ctx context.Context) {
 		})
 	}
 	wait.Wait()
-}
-
-// shellQuoted writes a path so that it can be pasted into a command as it is.
-// The usual folders need no quotes; one chosen by the owner may.
-func shellQuoted(path string) string {
-	for _, c := range path {
-		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.ContainsRune("/._-", c)) {
-			return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
-		}
-	}
-	return path
 }

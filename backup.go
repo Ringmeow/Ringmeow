@@ -21,7 +21,6 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/mattn/go-sqlite3"
@@ -41,9 +40,6 @@ type backupManager struct {
 	settings      *adminPasswords
 	activeDevices *sipDevices
 	mu            sync.Mutex
-	// resetUncertain: a failed disk left it open whether a factory reset is
-	// cancelled. A restart could delete everything, so the Dashboard offers none.
-	resetUncertain atomic.Bool
 }
 
 type backupLists struct {

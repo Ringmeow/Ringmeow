@@ -3,6 +3,9 @@ package main
 import (
 	"context"
 	"math"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -609,5 +612,79 @@ func TestSoundPorts(t *testing.T) {
 		if last, _ := soundPorts(test.more, servicePorts{Web: test.web, SIP: test.sip}); last != test.last {
 			t.Errorf("%+v: %d", test, last)
 		}
+	}
+}
+
+// The Dashboard's forms, and that no account number reaches the browser.
+func TestPhonesOnTheDashboard(t *testing.T) {
+	p, admin := testPasswords(t)
+	p.values.SharedSIPDisabled = false
+	shared := &registrar{user: "6001"}
+	p.initializeRoutes(shared)
+	const john, sarah = "447700900123@s.whatsapp.net", "447700900124@s.whatsapp.net"
+	pairs := map[string]*pairing{"a": {id: "a", identity: john}, "b": {id: "b", identity: sarah}}
+	linked := []voicemailAccount{{ID: "a-1", Name: "John", identity: john}, {ID: "b-1", Name: "Sarah", identity: sarah}}
+	own := phoneTestPassword + "6002"
+	if err := p.changeAccountSIP(t.Context(), shared, sarah, admin, "6002", own, own, "", false); err != nil {
+		t.Fatal(err)
+	}
+	mux, status, said := http.NewServeMux(), 0, ""
+	registerPhones(mux, p, shared, func(id string) *pairing { return pairs[id] }, func() []voicemailAccount { return linked },
+		func(_ http.ResponseWriter, _ *http.Request, code int, text string, _ bool, _ ...string) {
+			status, said = code, text
+		})
+	post := func(path string, want int, form url.Values) {
+		t.Helper()
+		r := httptest.NewRequest("POST", path, nil)
+		r.PostForm = form
+		if mux.ServeHTTP(httptest.NewRecorder(), r); status != want {
+			t.Fatalf("%s: %d %s", path, status, said)
+		}
+	}
+	password := phoneTestPassword + "201"
+	add := url.Values{"sip-user": {"201"}, "name": {"Kitchen"}, "replacement": {password}, "confirmation": {password}, "current": {admin}}
+	post("/phones/add", 200, add)
+	post("/phones/add", 400, add) // twice
+	post("/phones/add", 400, url.Values{"sip-user": {"202"}, "replacement": {password + "x"}, "confirmation": {password}, "current": {admin}})
+	post("/phones/rename", 200, url.Values{"line": {"phone/201"}, "name": {"Office"}})
+	post("/phones/rename", 400, url.Values{"line": {"shared"}, "name": {"x"}})
+	post("/phones/rings", 200, url.Values{"id": {"a"}, "line": {"phone/201", "own-b-1"}})
+	post("/phones/rings", 200, url.Values{"id": {"b"}, "line": {"phone/201"}})
+	post("/phones/rings", 400, url.Values{"id": {"c"}, "line": {"phone/201"}})
+	post("/phones/all", 200, url.Values{"number": {"20"}})
+	post("/phones/all", 400, url.Values{"number": {"999"}})
+	post("/phones/calls-from", 200, url.Values{"line": {"phone/201"}, "from-phone/201": {"b-1"}})
+	post("/phones/calls-from", 400, url.Values{"line": {"phone/201"}, "from-phone/201": {"gone"}})
+
+	view := p.phonesView(shared, linked)
+	if view.RingAll != "20" || view.Next != "202" || len(view.Lines) != 3 || len(view.From) != 1 || view.From[0].Chosen != "b-1" || view.Lines[0].Label != "Office" {
+		t.Fatalf("%+v", view)
+	}
+	ticked := func(account string) (keys string) {
+		for _, line := range p.ringChoices(shared, account, view.Lines) {
+			if line.Ticked {
+				keys += line.Key + " "
+			}
+			if line.Own {
+				keys += "(own) "
+			}
+		}
+		return keys
+	}
+	if got := ticked(john); got != "phone/201 shared (own) own-b-1 " {
+		t.Error("John:", got)
+	}
+	if got := ticked(sarah); got != "phone/201 own-b-1 (own) " {
+		t.Error("Sarah:", got)
+	}
+	for key := range p.extensionStates(shared, linked) {
+		if strings.Contains(key, "4477") {
+			t.Error("an account number for the browser:", key)
+		}
+	}
+	post("/phones/remove", 400, url.Values{"line": {"phone/201"}, "current": {"wrong"}})
+	post("/phones/remove", 200, url.Values{"line": {"phone/201"}, "current": {admin}})
+	if view := p.phonesView(shared, linked); len(view.Lines) != 2 || len(view.From) != 0 {
+		t.Fatalf("after removing it: %+v", view)
 	}
 }

@@ -1071,13 +1071,24 @@ jobs:
           (cd dist && printf '%s  Ringmeow.deb\n' "$(cat Ringmeow.deb.sha256)" | sha256sum -c -)
           tag="v$(dpkg-deb -f dist/Ringmeow.deb Version)"
           cat > release-notes.md <<'NOTES'
+          ### Extensions: ring one phone from another
+
+          - **Every home phone has an extension.** Dial it on another phone to talk within your home, without WhatsApp. Dial **10** to ring all the others at once; the first to answer gets the call. Change or turn off that number under **Phones**.
+          - **Add another phone** under **Phones**: it gets its own extension, name and SIP password.
+          - **Several phones for one WhatsApp account:** under **WhatsApp accounts**, tick the **Phones that ring**. They ring together. A phone can ring for more than one account.
+          - **Outgoing calls:** if a phone rings for several accounts, choose which one it calls from under **Outgoing calls**. Before, such a phone could not call out.
+          - **Your mobile in night mode:** WhatsApp on a mobile in Sleep or Do Not Disturb can decline a call, which ends it for Ringmeow too. Under **Voicemail**, **More options**, enter the hours, and voicemail answers at once between them. Do Not Disturb in Ringmeow is still for your home phones only.
+          - **Dialling 1571** now says whose PIN it wants, and when **#** alone is enough.
+          - Your phones keep working without any change. Extensions never use numbers people dial for help, such as 999, 112 or 101. If you manage the firewall yourself, the sound of calls now uses UDP ports 17000 to 17127 on Debian (before: 17000 to 17015).
+
           ### The Voicemail page on tablets and in small windows
 
           - On a tablet, or in a browser window about half a screen wide, the names and times on the **Voicemail** page were squeezed into a very narrow column. They have their full width again, and so do the greetings.
           - The Dashboard's three cards and the lists under **Call forwarding** no longer squeeze their text there either.
           - **Voicemail PIN:** a digit typed on a home phone while Ringmeow is still speaking is no longer lost.
           - **Call history** stays in order of time, also when a call's voicemail took a while to save.
-          - **Factory reset:** if the disk fails at that very moment, the page gives the exact command to cancel the reset, for any folder, and offers nothing that restarts Ringmeow until then.
+          - **Factory reset:** once it has started it always goes through, also if the disk fails at that very moment, and it can never run a second time by mistake.
+          - **Daily call list:** sent at midnight, it no longer misses a call that ended just before.
           - Nothing else changes. Calls, voicemail and your settings work as before.
 
           ### Earlier in 2.0.0: voicemail, backups by e-mail and dark mode
