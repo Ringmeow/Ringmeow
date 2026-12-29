@@ -57,7 +57,11 @@ type passwordValues struct {
 	AccountNames          map[string]string              `json:",omitempty"`
 	SIPDeviceNames        map[string]string              `json:",omitempty"` // device IP -> friendly name
 	AccountCallerPolicies map[string]accountCallerPolicy `json:",omitempty"`
-	AccountSIP            map[string]accountSIP          `json:",omitempty"`
+	AccountSIP            map[string]accountSIP          `json:",omitempty"` // by account, or "phone/" and its extension
+	Rings                 map[string][]string            `json:",omitempty"` // account -> lines that ring besides its own
+	CallsFrom             map[string]string              `json:",omitempty"` // line -> account its calls go out from
+	Extensions            map[string]string              `json:",omitempty"` // line -> what other phones dial, see phones.go
+	RingAll               string                         `json:",omitempty"` // dialled to ring all phones; "" is the usual 200
 	MFA                   adminMFA
 	MFAVersion            [16]byte
 	RecentCalls           []callLogEntry `json:",omitempty"`
@@ -265,7 +269,7 @@ func (p *adminPasswords) replacePassword(current, replacement, confirmation, sip
 				// shared-line login; it has no route. Changing only the admin
 				// password never deletes it, nor does a save once the number
 				// has paired again.
-				delete(next.AccountSIP, account)
+				next.dropLogin(account)
 				continue
 			}
 			return errors.New("That username or password is already used by a dedicated SIP line.")
@@ -291,7 +295,11 @@ func (p *adminPasswords) replacePassword(current, replacement, confirmation, sip
 		if !digits.MatchString(sipUser) {
 			return errors.New("Enter a SIP username containing 1 to 20 digits.")
 		}
+		if err := next.usernameFree(sipUser, sharedLine); err != nil {
+			return err
+		}
 		next.setSIP(sipUser, replacement)
+		next.giveExtensions()
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -436,10 +444,13 @@ func loadAdminPasswordsForSetup(ctx context.Context, db *sql.DB, legacyPath, use
 	}
 	users := map[string]bool{values.SIPUser: true}
 	for account, route := range values.AccountSIP {
-		if account == "" || !route.valid() || users[route.User] {
+		if account == "" || !route.valid() || users[route.User] || route.Phone != isPhoneLine(account) || route.Phone && account != phoneLinePrefix+route.User {
 			return nil, errors.New("invalid saved account SIP credentials")
 		}
 		users[route.User] = true
+	}
+	if !values.validPhoneChoices() {
+		return nil, errors.New("invalid saved phone choices")
 	}
 	p := &adminPasswords{db: db, values: values, resetFor: values.resetCredential()}
 	p.publishWebhookState()

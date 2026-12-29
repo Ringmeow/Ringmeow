@@ -472,7 +472,12 @@ func TestCallHistoryWaitsForTheMessage(t *testing.T) {
 		mailed  bool
 	}
 	box, entries := voicemailTestBox(t), make(chan entry, 1)
-	b := &bridge{voicemail: box, logCall: func(_ string, _ caller, outcome string, seconds int, mailed bool) {
+	saving := time.Duration(0) // at least
+	b := &bridge{voicemail: box, logCall: func(_ string, _ caller, outcome string, seconds int, mailed bool, ended time.Time) {
+		if late := time.Since(ended); late < saving {
+			t.Errorf("logged %v after the end of the call, but it was still being saved then", late)
+		}
+
 		entries <- entry{outcome, seconds, mailed}
 	}}
 	keep := func(id string) entry {
@@ -503,9 +508,11 @@ func TestCallHistoryWaitsForTheMessage(t *testing.T) {
 	}
 	break_(`ALTER TABLE voicemail RENAME TO away`)
 	time.AfterFunc(600*time.Millisecond, func() { _, _ = box.db.Exec(`ALTER TABLE away RENAME TO voicemail`) })
+	saving = 400 * time.Millisecond
 	if got := keep("three"); got != (entry{callVoicemail, 7, true}) {
 		t.Error("after a retry:", got)
 	}
+	saving = 0
 	break_(`DROP TABLE voicemail`)
 	box.times.save = 200 * time.Millisecond
 	if got := keep("four"); got != (entry{callNotAnswered, 0, false}) {
@@ -522,18 +529,18 @@ func TestVoicemailTurnedOffWhileACallRings(t *testing.T) {
 	box := voicemailTestBox(t)
 	b := &bridge{voicemail: box}
 	offered := time.Now().Add(-box.after() + 60*time.Millisecond) // due in 60 ms
-	if !b.untilVoicemail(t.Context(), ringingCall{meowcaller.CallPhaseRinging}, offered) {
+	if !b.untilVoicemail(t.Context(), ringingCall{meowcaller.CallPhaseRinging}, offered, b.voicemail.after()) {
 		t.Fatal("voicemail did not take a ringing call")
 	}
 	if time.Since(offered) < box.after() {
 		t.Fatal("voicemail did not wait its full time")
 	}
-	if b.untilVoicemail(t.Context(), ringingCall{meowcaller.CallPhaseEnded}, offered) {
+	if b.untilVoicemail(t.Context(), ringingCall{meowcaller.CallPhaseEnded}, offered, b.voicemail.after()) {
 		t.Fatal("voicemail took a call that had ended")
 	}
 	offered = time.Now().Add(-box.after() + 60*time.Millisecond)
 	time.AfterFunc(20*time.Millisecond, func() { box.settings.Store(&voicemailSettings{}) })
-	if b.untilVoicemail(t.Context(), ringingCall{meowcaller.CallPhaseRinging}, offered) {
+	if b.untilVoicemail(t.Context(), ringingCall{meowcaller.CallPhaseRinging}, offered, b.voicemail.after()) {
 		t.Fatal("voicemail took a call after it was turned off")
 	}
 }
@@ -794,6 +801,10 @@ func TestVoicemailOfAnAccountWithAPINIsPrivate(t *testing.T) {
 	}
 	if now := passwords.snapshot().Voicemail; now.After != 15 || now.Off["442"] || now.MailTo["442"] != "shop@example.com" || !now.PINs["442"].matches("2580") {
 		t.Fatalf("settings of the private account: %+v", now)
+	}
+	night := url.Values{"voicemail": {"yes"}, "voicemail-after": {"15"}, "voicemail-keep": {"30"}, "voicemail-night": {"yes"}, "voicemail-night-from": {""}, "voicemail-night-to": {""}}
+	if got := send(true, "POST", "/voicemail", night); got != 400 || passwords.snapshot().Voicemail.NightFrom != "" {
+		t.Error("night mode without times:", got)
 	}
 	// "All" means all they see.
 	if got := send(true, "POST", "/voicemail/message", url.Values{"action": {"delete"}, "id": {"all"}}); got != 200 {

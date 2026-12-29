@@ -18,6 +18,62 @@ type servicePorts struct {
 	SIP int
 }
 
+// The sound of calls uses two ports for each phone that rings or talks. More
+// phones need more ports, which the Debian package's firewall helper opens;
+// elsewhere, and if one of them is in use here already, it stays at eight.
+const (
+	soundFirst    = 17000
+	soundLast     = 17015
+	soundLastMore = 17127
+)
+
+// soundRoom shares them out, so that none takes what another needs: phones that
+// ring or talk for WhatsApp, and calls between phones. One is left for a phone
+// that listens to voicemail.
+type soundRoom struct{ whatsapp, between int }
+
+// soundShare is a part of them. Each user takes one before its ports are opened
+// and gives it back after they are closed. nil is without a limit.
+type soundShare chan struct{}
+
+func (s soundShare) take(ctx context.Context) bool {
+	if s == nil {
+		return true
+	}
+	select {
+	case s <- struct{}{}:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+func (s soundShare) takeNow() bool {
+	if s == nil {
+		return true
+	}
+	select {
+	case s <- struct{}{}:
+		return true
+	default:
+		return false
+	}
+}
+
+func (s soundShare) give() {
+	if s != nil {
+		<-s
+	}
+}
+
+func soundPorts(more string, ports servicePorts) (last int, room soundRoom) {
+	taken := func(port int) bool { return port > soundLast && port <= soundLastMore }
+	if more != "1" || taken(ports.Web) || taken(ports.SIP) {
+		return soundLast, soundRoom{whatsapp: 4, between: 3}
+	}
+	return soundLastMore, soundRoom{whatsapp: maxPhones + 10, between: maxPhones + 13}
+}
+
 func validHighPort(port int) bool {
 	return port >= 1024 && port <= 65535 && (port < 17000 || port > 17015)
 }

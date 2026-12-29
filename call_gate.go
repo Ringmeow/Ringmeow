@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"slices"
 	"sync"
 	"syscall"
 )
@@ -18,6 +19,8 @@ type callGate struct {
 	ringing  map[*registrar]context.CancelFunc
 	answered bool
 	lock     *os.File
+	holdMu   sync.Mutex
+	holds    int // calls, also between phones, that keep updates waiting
 }
 
 func newCallGate(path string) (*callGate, error) {
@@ -44,20 +47,38 @@ func (g *callGate) acquire() bool {
 	default:
 		return false
 	}
-	if g.lock != nil && syscall.Flock(int(g.lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+	if !g.hold() {
 		<-g.slot
 		return false
 	}
 	return true
 }
 
+// hold keeps the updater waiting until letGo, for a call that does not take
+// the slot. It reports false while an update is being installed.
+func (g *callGate) hold() bool {
+	g.holdMu.Lock()
+	defer g.holdMu.Unlock()
+	if g.holds == 0 && g.lock != nil && syscall.Flock(int(g.lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+		return false
+	}
+	g.holds++
+	return true
+}
+
+func (g *callGate) letGo() {
+	g.holdMu.Lock()
+	defer g.holdMu.Unlock()
+	if g.holds--; g.holds == 0 && g.lock != nil {
+		_ = syscall.Flock(int(g.lock.Fd()), syscall.LOCK_UN)
+	}
+}
+
 // busy reports, without waiting, whether a call is ringing or in progress.
 func (g *callGate) busy() bool { return len(g.slot) > 0 }
 
 func (g *callGate) release() {
-	if g.lock != nil {
-		_ = syscall.Flock(int(g.lock.Fd()), syscall.LOCK_UN)
-	}
+	g.letGo()
 	<-g.slot
 }
 
@@ -85,19 +106,41 @@ func (g *callGate) whileRinging(ctx context.Context, fn func()) bool {
 // Multiple linked accounts may receive the same group offer. Ring each eligible
 // line once while retaining one update lock and one two-way audio bridge.
 func (g *callGate) ring(parent context.Context, group string, route *registrar) (context.Context, func() bool, func(), bool) {
+	ctx, answer, done, lines := g.ringLines(parent, group, []*registrar{route})
+	return ctx, answer, done, len(lines) != 0
+}
+
+// ringLines is ring for several lines of one account. It returns those that do
+// not ring for this group call already, through another account; none means the
+// call cannot ring.
+func (g *callGate) ringLines(parent context.Context, group string, routes []*registrar) (context.Context, func() bool, func(), []*registrar) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if len(g.ringing) == 0 {
 		if !g.acquire() {
-			return nil, nil, nil, false
+			return nil, nil, nil, nil
 		}
 		g.group, g.answered = group, false
 		g.ringing = make(map[*registrar]context.CancelFunc)
-	} else if group == "" || group != g.group || g.answered || g.ringing[route] != nil {
-		return nil, nil, nil, false
+	} else if group == "" || group != g.group || g.answered {
+		return nil, nil, nil, nil
+	}
+	var lines []*registrar
+	for _, route := range routes {
+		if g.ringing[route] == nil && !slices.Contains(lines, route) {
+			lines = append(lines, route)
+		}
+	}
+	if len(lines) == 0 {
+		if len(g.ringing) == 0 { // no line at all: give the slot back
+			g.release()
+		}
+		return nil, nil, nil, nil
 	}
 	ctx, cancel := context.WithCancel(parent)
-	g.ringing[route] = cancel
+	for _, line := range lines {
+		g.ringing[line] = cancel
+	}
 	answer := func() bool {
 		g.mu.Lock()
 		defer g.mu.Unlock()
@@ -106,7 +149,7 @@ func (g *callGate) ring(parent context.Context, group string, route *registrar) 
 		}
 		g.answered = true
 		for line, stop := range g.ringing {
-			if line != route {
+			if !slices.Contains(lines, line) {
 				stop()
 			}
 		}
@@ -117,10 +160,12 @@ func (g *callGate) ring(parent context.Context, group string, route *registrar) 
 		g.mu.Lock()
 		defer g.mu.Unlock()
 		cancel()
-		delete(g.ringing, route)
+		for _, line := range lines {
+			delete(g.ringing, line)
+		}
 		if len(g.ringing) == 0 {
 			g.release()
 		}
 	})
-	return ctx, answer, done, true
+	return ctx, answer, done, lines
 }

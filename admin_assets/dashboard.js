@@ -223,7 +223,7 @@ async function refreshStatus() {
         const list = row.querySelector("[data-sip-extensions]");
         const rows = (device.Extensions || []).map(extension => {
           const item = document.createElement("li");
-          item.textContent = "Number " + extension.User + " · " + (badgeText[extension.State] || extension.State);
+          item.textContent = "Username " + extension.User + " · " + (badgeText[extension.State] || extension.State);
           return item;
         });
         if (!rows.length) {
@@ -232,6 +232,10 @@ async function refreshStatus() {
           rows.push(item);
         }
         list.replaceChildren(...rows);
+      }
+      for (const row of document.querySelectorAll("[data-extension]")) {
+        const state = (status.Extensions || {})[row.dataset.extension];
+        if (state) showState(row.querySelector("[data-extension-state]"), state);
       }
       if (addPhone && status.AddPhone) showAddPhone(status.AddPhone);
       showHealth(status);
@@ -295,6 +299,11 @@ async function refreshStatus() {
         row.querySelector(".pair-status").textContent = account.Pairing;
         const accountRules = row.querySelector(".account-caller-rules");
         if (accountRules) accountRules.hidden = !account.CanSetSIP || accountRules.dataset.policyAccount !== account.ID;
+        const rings = row.querySelector(".account-rings");
+        const ringsShown = Boolean(rings && account.RingsFor && rings.dataset.ringsFor === account.RingsFor);
+        if (rings) rings.hidden = !account.CanSetSIP || !ringsShown;
+        const ringsReload = row.querySelector(".account-rings-reload");
+        if (ringsReload) ringsReload.hidden = !account.CanSetSIP || ringsShown;
         row.querySelectorAll('input[name="id"]').forEach((input) => {
           if (!input.closest(".account-caller-rules")) input.value = account.ID;
         });
@@ -336,6 +345,14 @@ async function refreshStatus() {
     }
   }
   window.setTimeout(refreshStatus, 3500);
+}
+
+for (const link of document.querySelectorAll("[data-reload]")) {
+  link.addEventListener("click", event => {
+    event.preventDefault();
+    window.location.hash = "pairing";
+    window.location.reload();
+  });
 }
 
 // A page restored with the back button must ask again before a restart.
@@ -538,7 +555,7 @@ if (walkthrough) {
     device: 'form[action="/sip-devices"]',
     login: '#passwords input[value="sip"]',
     shared: ".shared-line-setting",
-    status: ".sip-device-list"
+    status: "[data-sip-device-list]"
   })) {
     const element = document.querySelector(selector);
     if (!element) continue;

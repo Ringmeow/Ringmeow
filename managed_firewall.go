@@ -128,7 +128,7 @@ func (p *adminPasswords) saveSIPDevices(ctx context.Context, connection dashboar
 	}
 	approved := registrar{peer: peer, approvedPeers: extra}
 	for _, route := range p.values.AccountSIP {
-		if devices.Home || route.PendingPair || route.PeerIP == "" {
+		if devices.Home || route.PendingPair || route.Phone || route.PeerIP == "" {
 			continue
 		}
 		addr, _ := netip.ParseAddr(route.PeerIP)

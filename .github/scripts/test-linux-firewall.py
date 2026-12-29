@@ -32,6 +32,16 @@ class LinuxFirewallTest(unittest.TestCase):
         rtp = [rule for rule, tag in firewall.rules(config) if tag == firewall.RTP_TAG]
         self.assertIn(("allow", "from", "192.168.50.0/24", "to", "192.168.50.10", "port", "17000:17015", "proto", "udp"), rtp)
 
+    def test_more_sound_ports(self):
+        config = dict(BASE, peer="192.168.50.20")
+        for last, ports in ((None, "17000:17015"), (17015, "17000:17015"), (17127, "17000:17127")):
+            given = config if last is None else dict(config, soundLast=last)
+            rtp = [rule for rule, tag in firewall.rules(given) if tag == firewall.RTP_TAG]
+            self.assertEqual([rule[rule.index("port") + 1] for rule in rtp], [ports])
+        for last in (17014, 65535, "17127", True):
+            with self.subTest(last=last), self.assertRaises(ValueError):
+                list(firewall.rules(dict(config, soundLast=last)))
+
     def test_home_network_without_a_saved_device(self):
         self.assertEqual(sip_sources(dict(BASE, sipNetwork="192.168.50.0/24")), ["192.168.50.0/24"])
 

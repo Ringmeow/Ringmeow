@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"log"
@@ -21,13 +23,33 @@ import (
 // Dashboard only leaves a marker and restarts: nothing is open any more when
 // the files go. The marker goes last, so a power cut only makes the next
 // start do it again.
+//
+// The marker names the key of the data it is for. A reset ends with a new key,
+// so a marker that a failing disk brings back later deletes nothing.
 const resetMarker = ".reset"
 
+func resetMark(key string) string {
+	sum := sha256.Sum256([]byte("ringmeow factory reset " + key))
+	return hex.EncodeToString(sum[:])
+}
+
 func activateReset(secrets, config, state string) error {
-	if _, err := os.Lstat(state + resetMarker); errors.Is(err, fs.ErrNotExist) {
+	raw, err := os.ReadFile(state + resetMarker) // #nosec G304 -- Ringmeow's own data folder, set by the service
+	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	} else if err != nil {
 		return err
+	}
+	// Without a good key it is not known whose reset this is: the marker stays, and
+	// the next start tries again.
+	key, err := sessionKey(secrets)
+	if err != nil {
+		return err
+	}
+	var mark string
+	if json.Unmarshal(raw, &mark) != nil || mark != resetMark(key) {
+		log.Print("Ignored a factory reset that was not for the data here now.")
+		return os.Remove(state + resetMarker)
 	}
 	for _, step := range resetSteps(secrets, config, state) {
 		if err := step(); err != nil {
@@ -107,6 +129,25 @@ func syncFolder(folder string) error {
 	return f.Sync()
 }
 
+// startReset leaves the marker, and reports whether it did. From then on the
+// reset goes ahead, whatever happens: it is never taken back, so there is no
+// moment in which a restart could delete data that was said to be kept. sync
+// failing only means that a power cut before the restart may undo it.
+func startReset(state, key string, sync func(string) error) bool {
+	if err := saveAdminFile(state+resetMarker, resetMark(key)); err != nil {
+		// Only a marker that the next start can read counts.
+		var mark string
+		raw, unreadable := os.ReadFile(state + resetMarker) // #nosec G304 -- Ringmeow's own data folder, set by the service
+		if unreadable != nil || json.Unmarshal(raw, &mark) != nil || mark != resetMark(key) {
+			return false
+		}
+	}
+	if err := sync(filepath.Dir(state)); err != nil {
+		log.Print("The disk has a problem. The factory reset goes on.")
+	}
+	return true
+}
+
 // registerReset adds the reset to the Dashboard. logout unlinks the WhatsApp
 // accounts, as far as WhatsApp can be reached.
 func registerReset(mux *http.ServeMux, connection dashboardConnection, passwords *adminPasswords, logout func(context.Context), restart func(), render func(http.ResponseWriter, *http.Request, int, string, bool, ...string)) {
@@ -128,14 +169,8 @@ func registerReset(mux *http.ServeMux, connection dashboardConnection, passwords
 			render(w, r, http.StatusConflict, "A backup or restore is in progress. Try again when it has finished.", false)
 			return
 		}
-		// On the disk before anything is logged out, also if the power fails.
-		err := saveAdminFile(backup.state+resetMarker, time.Now().UTC())
-		if err == nil {
-			if err = syncFolder(filepath.Dir(backup.state)); err != nil {
-				_ = os.Remove(backup.state + resetMarker)
-			}
-		}
-		if err != nil {
+		// Before anything is logged out, and on the disk if that works.
+		if !startReset(backup.state, backup.key, syncFolder) {
 			backup.mu.Unlock()
 			log.Print("Could not start the factory reset")
 			render(w, r, http.StatusInternalServerError, "The reset could not be started. Nothing was changed.", false)
@@ -144,7 +179,7 @@ func registerReset(mux *http.ServeMux, connection dashboardConnection, passwords
 		// backup.mu stays locked: Ringmeow restarts, and nothing may be backed
 		// up or restored before that.
 		log.Print("Ringmeow is being reset from the Dashboard.")
-		// The marker is saved, so this goes on if the browser goes away.
+		// The marker is there, so this goes on if the browser goes away.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 8*time.Second)
 		logout(ctx)
 		cancel()

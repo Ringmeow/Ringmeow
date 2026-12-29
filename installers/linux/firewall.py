@@ -115,8 +115,11 @@ def rules(config):
     if type(port) is not int or not 1024 <= port <= 65535 or 17000 <= port <= 17015:
         raise ValueError("Invalid SIP port.")
     protocol = {"tls": "tcp", "udp": "udp"}[config["sipProtocol"]]
+    sound = config.get("soundLast", 17015)
+    if type(sound) is not int or sound not in (17015, 17127):
+        raise ValueError("Invalid sound ports.")
     for peer in peers:
-        for transport, ports, tag in ((protocol, str(port), SIP_TAG), ("udp", "17000:17015", RTP_TAG)):
+        for transport, ports, tag in ((protocol, str(port), SIP_TAG), ("udp", f"17000:{sound}", RTP_TAG)):
             yield ("allow", "from", str(peer), "to", str(address), "port", ports, "proto", transport), tag
 
 

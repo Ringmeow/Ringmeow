@@ -52,6 +52,83 @@ func TestCallLogKeepsNewestCallsAndPersists(t *testing.T) {
 	}
 }
 
+// CodeRabbit, 2026-12-28: a call whose voicemail took long to save is noted
+// after a later call, and still belongs below it.
+func TestCallHistoryIsInTheOrderOfItsTimes(t *testing.T) {
+	db, err := openSessionDB(filepath.Join(t.TempDir(), "state.db"), strings.Repeat("c4", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	p, err := loadAdminPasswords(t.Context(), db, "", "6001", "admin password for call order", "shared SIP password for call order")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Date(2026, 12, 28, 9, 0, 0, 0, time.UTC)
+	for i, minute := range []int{1, 5, 3, 3, 0, 6} {
+		if err := p.noteCall(t.Context(), callLogEntry{At: start.Add(time.Duration(minute) * time.Minute), Caller: fmt.Sprintf("%d#%d ", minute, i), Outcome: callAnswered}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := ""
+	for _, call := range p.snapshot().RecentCalls {
+		got += call.Caller
+	}
+	if got != "6#5 5#1 3#3 3#2 1#0 0#4 " {
+		t.Fatalf("order %s", got)
+	}
+
+	// Older versions could save calls out of order: the next call puts all of
+	// them right.
+	at := func(minute int) callLogEntry {
+		return callLogEntry{At: start.Add(time.Duration(minute) * time.Minute), Caller: fmt.Sprint(minute), Outcome: callAnswered}
+	}
+	if err := p.update(t.Context(), func(v *passwordValues) { v.RecentCalls = []callLogEntry{at(1), at(5)} }); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.noteCall(t.Context(), at(3)); err != nil {
+		t.Fatal(err)
+	}
+	got = ""
+	for _, call := range p.snapshot().RecentCalls {
+		got += call.Caller
+	}
+	if got != "531" {
+		t.Fatalf("order after an older version %s", got)
+	}
+}
+
+// CodeRabbit, 2026-12-29: with a full list from before the clock was put back,
+// new calls must not be the ones that go.
+func TestNewCallsStayAfterTheClockWasPutBack(t *testing.T) {
+	db, err := openSessionDB(filepath.Join(t.TempDir(), "state.db"), strings.Repeat("c5", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	p, err := loadAdminPasswords(t.Context(), db, "", "6001", "admin password for the clock", "shared SIP password for the clock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Add(-time.Hour)
+	if err := p.update(t.Context(), func(v *passwordValues) {
+		for i := range maxRecentCalls {
+			v.RecentCalls = append(v.RecentCalls, callLogEntry{At: now.Add(24*time.Hour - time.Duration(i)*time.Minute), Caller: "before", Outcome: callAnswered})
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 3 {
+		if err := p.noteCall(t.Context(), callLogEntry{At: now.Add(time.Duration(i) * time.Minute), Caller: fmt.Sprint(i), Outcome: callAnswered}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	calls := p.snapshot().RecentCalls
+	if n := len(calls); n != maxRecentCalls || calls[n-3].Caller+calls[n-2].Caller+calls[n-1].Caller != "210" || calls[0].Caller != "before" {
+		t.Fatalf("%d calls, the last %+v", n, calls[n-3:])
+	}
+}
+
 func TestRecentCallRowsNameAccounts(t *testing.T) {
 	zone := time.FixedZone("test", 0)
 	rows := recentCallRows([]callLogEntry{
@@ -75,6 +152,18 @@ func TestRecentCallRowsNameAccounts(t *testing.T) {
 }
 
 func TestWhatsNewNote(t *testing.T) {
+	// John, 2026-12-28: "Set it normal mode by default and let the user change it".
+	theme, _ := dashboardFiles.ReadFile("admin_assets/theme.js")
+	page, _ := dashboardFiles.ReadFile("admin_assets/dashboard.html")
+	if !strings.Contains(string(theme), `localStorage.getItem(key) || "light"`) || !strings.Contains(string(theme), `choice === "dark" || (choice === "auto" && device.matches)`) || !strings.Contains(string(page), `<select data-appearance><option value="light">`) {
+		t.Fatal("the Dashboard must be light until someone chooses otherwise")
+	}
+	if note := whatsNew("2.1.0-1"); !strings.Contains(note, "extension") {
+		t.Fatalf("2.1.0 note = %q", note)
+	}
+	if note := whatsNew("2.0.1-1"); !strings.Contains(note, "tablet") {
+		t.Fatalf("2.0.1 note = %q", note)
+	}
 	if note := whatsNew("2.0.0-1"); !strings.Contains(note, "Voicemail") || !strings.Contains(note, "Dark mode") || !strings.Contains(note, "off until you turn them on") {
 		t.Fatalf("2.0.0 note = %q", note)
 	}

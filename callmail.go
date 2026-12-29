@@ -356,6 +356,11 @@ func (m *callMailer) callNotice(settings alertSettings, entry callLogEntry, line
 func callListDue(s alertSettings, sent callListsSent, now time.Time, weekly bool) (from, to time.Time, due bool) {
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 	date := today.Format(time.DateOnly)
+	if now.Sub(today) < time.Minute {
+		// A call that ended just before midnight can still be on its way into
+		// Call history: its voicemail message is saved first.
+		return time.Time{}, time.Time{}, false
+	}
 	reached := func(at string) bool {
 		var hour, minute int
 		if _, err := fmt.Sscanf(at, "%d:%d", &hour, &minute); err != nil {

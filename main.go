@@ -17,6 +17,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -43,6 +44,16 @@ func secret(dir, name string) (string, error) {
 		return "", err
 	}
 	return strings.TrimSpace(string(data)), nil
+}
+
+// sessionKey is the key of the encrypted data.
+func sessionKey(secrets string) (string, error) {
+	key, err := secret(secrets, "session-key")
+	raw, decodeErr := hex.DecodeString(key)
+	if err != nil || decodeErr != nil || len(raw) != 32 {
+		return "", errors.New("session key must be 32 bytes in hex")
+	}
+	return key, nil
 }
 
 func localIP(raw string) (netip.Addr, error) {
@@ -148,10 +159,9 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 			return fmt.Errorf("could not finish the factory reset: %w", err)
 		}
 	}
-	key, err := secret(secrets, "session-key")
-	rawKey, decodeErr := hex.DecodeString(key)
-	if err != nil || decodeErr != nil || len(rawKey) != 32 {
-		return errors.New("session key must be 32 bytes in hex")
+	key, err := sessionKey(secrets)
+	if err != nil {
+		return err
 	}
 
 	restrictNewFiles()
@@ -346,7 +356,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		return err
 	}
 
-	ua, err := sipgo.NewUA(sipgo.WithUserAgent("Ringmeow"), sipgo.WithUserAgenTLSConfig(peerTLS))
+	ua, err := newSIPAgent(peerTLS)
 	if err != nil {
 		return errors.New("could not initialize SIP")
 	}
@@ -377,12 +387,17 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 	if saved := passwords.snapshot(); saved.SIPUser != "" {
 		registry.applyPassword(saved)
 	}
+	if err := passwords.startExtensions(ctx); err != nil {
+		log.Print("Could not give the phones their extensions yet; their usernames can be dialled.")
+	}
 	passwords.initializeRoutes(registry)
 	server.OnRegister(func(req *sip.Request, tx sip.ServerTransaction) {
 		passwords.register(registry, req, tx)
 	})
 	dialogPeers := &sipDialogPeers{registrar: registry}
-	media.RTPPortStart, media.RTPPortEnd = 17000, 17015
+	soundEnd, room := soundPorts(setting("MORE_SOUND_PORTS"), ports)
+	whatsappSound := make(soundShare, room.whatsapp)
+	media.RTPPortStart, media.RTPPortEnd = soundFirst, soundEnd
 	phone := diago.NewDiago(ua, diago.WithServer(server),
 		diago.WithTransport(diago.Transport{Transport: protocol, BindHost: bind.String(), BindPort: sipPort, TLSConf: sipTLS, MediaSRTP: secureRTP, TLSURINoSIPS: true, RewriteContact: true}),
 		diago.WithMediaConfig(diago.MediaConfig{Codecs: []media.Codec{media.CodecAudioAlaw, media.CodecAudioUlaw}}),
@@ -412,21 +427,21 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 	}
 	connection.backupMailer = &backupMailer{backup: connection.backup, passwords: passwords, callers: callers, ports: connection.ports, send: sendMailWithFile, busy: callSlot.busy}
 	defer callSlot.close()
-	outgoing := &outgoingCalls{passwords: passwords, accounts: accounts, shared: registry, dialogs: dialogPeers, slot: callSlot, callers: callers, voicemail: voicemail}
+	outgoing := &outgoingCalls{passwords: passwords, accounts: accounts, shared: registry, dialogs: dialogPeers, slot: callSlot, callers: callers, voicemail: voicemail,
+		ringer: phoneRinger{phone: phone, dialogs: dialogPeers, sound: make(soundShare, room.between), gate: callSlot, note: sipNote}}
+	outgoing.sound = whatsappSound
 	dialogPeers.outgoing = outgoing
 	alertRoute := func(pair *pairing) (*registrar, error) {
 		account := pair.sipIdentity()
 		if reason := passwords.snapshot().silenceReason(account, time.Now()); reason != "" {
 			return nil, fmt.Errorf("%w: Do Not Disturb (%s)", errAlertSilenced, reason)
 		}
-		route, _ := passwords.accountRoute(account, registry)
-		if route == nil {
-			return nil, errors.New("no SIP line is set up for this account")
+		for _, line := range passwords.forCall().ringLines(account, registry) {
+			if _, ok := line.target(); ok {
+				return line, nil
+			}
 		}
-		if _, ok := route.target(); !ok {
-			return nil, errors.New("no SIP phone is registered for this account")
-		}
-		return route, nil
+		return nil, errors.New("no SIP phone is registered for this account")
 	}
 	accounts.ringReady = func(pair *pairing) error {
 		_, err := alertRoute(pair)
@@ -440,10 +455,28 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		if err != nil {
 			return err
 		}
+		if !whatsappSound.take(ctx) {
+			return ctx.Err()
+		}
+		defer whatsappSound.give()
 		return ringForAlert(ctx, phone, dialogPeers, route, passwords.snapshot().Alerts.ringDuration(), alertCallerName)
 	}
 	accounts.lineRoute = alertRoute
+	accounts.testLines = func() (lines []*registrar) {
+		values, now := passwords.snapshot(), time.Now()
+		for line, on := range lineAccounts(passwords, accounts, registry) {
+			quiet := len(on) != 0 && !slices.ContainsFunc(on, func(account string) bool { return values.silenceReason(account, now) == "" })
+			if _, ok := line.target(); ok && !quiet {
+				lines = append(lines, line)
+			}
+		}
+		return lines
+	}
 	accounts.ringLine = func(ctx context.Context, route *registrar) error {
+		if !whatsappSound.take(ctx) {
+			return ctx.Err()
+		}
+		defer whatsappSound.give()
 		return ringForAlert(ctx, phone, dialogPeers, route, phoneTestRingFor, testCallerName)
 	}
 	// Call webhooks are queued from the first call; the sender starts below.
@@ -562,7 +595,9 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 				})
 			}
 		})
-		pair.calls = (&bridge{phone: phone, dialogs: dialogPeers, route: func() *registrar {
+		pair.calls = (&bridge{phone: phone, dialogs: dialogPeers, gate: callSlot, sound: whatsappSound, lines: func() []*registrar {
+			return passwords.forCall().ringLines(pair.sipIdentity(), registry)
+		}, route: func() *registrar {
 			target, _ := passwords.forCall().accountRoute(pair.sipIdentity(), registry)
 			return target
 		}, allow: callers, silence: func(_ caller) bool {
@@ -586,10 +621,10 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 			return settings.AccountCallerPolicies[pair.sipIdentity()], settings.AllowAllCalls
 		}, wa: client, voicemail: voicemail, account: pair.sipIdentity, phoneSetUp: func() bool { return passwords.phoneSetUp(registry) }, unlisted: func() bool { return passwords.forCall().values.UnlistedVoicemail }, callEvent: webhooks.callStart(passwords.webhookStateNow, func() string {
 			return titles.now(pair)
-		}), logCall: func(id string, who caller, outcome string, seconds int, mailed bool) {
+		}), logCall: func(id string, who caller, outcome string, seconds int, mailed bool, ended time.Time) {
 			saveCtx, cancel := context.WithTimeout(accountCtx, 2*time.Second)
 			defer cancel()
-			entry := callLogEntry{At: time.Now(), Account: pair.sipIdentity(), Caller: callerLabel(who), Outcome: outcome, Number: callerNumber(who), Name: who.Username, Seconds: seconds, ID: id, Mailed: mailed}
+			entry := callLogEntry{At: ended, Account: pair.sipIdentity(), Caller: callerLabel(who), Outcome: outcome, Number: callerNumber(who), Name: who.Username, Seconds: seconds, ID: id, Mailed: mailed}
 			if err := passwords.noteCall(saveCtx, entry); err != nil {
 				log.Print("Could not save the recent call list")
 			}
@@ -657,6 +692,9 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		status := runtimeStatus{
 			PID: os.Getpid(), Bind: bind.String(), AdditionalPeers: approvedPeers,
 			WebPort: ports.Web, WebSecondaryPort: connection.secondaryWebPort, SIPPort: ports.SIP, SIPProtocol: protocol, AdminMode: connection.mode,
+		}
+		if soundEnd != soundLast {
+			status.SoundLast = soundEnd
 		}
 		status.setDevices(peer, approvedPeers, homeNetwork)
 		if lanAddress.IsValid() {

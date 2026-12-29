@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -90,8 +91,12 @@ func callerLabel(c caller) string {
 	case c.Phone != "":
 		return "+" + strings.TrimPrefix(c.Phone, "+")
 	}
-	return "Unknown caller"
+	return unknownCaller
 }
+
+// unknownCaller is shown when WhatsApp gives neither a number nor the caller
+// lists a name.
+const unknownCaller = "Unknown caller"
 
 // update applies change to a copy of the settings and saves it.
 func (p *adminPasswords) update(ctx context.Context, change func(*passwordValues)) error {
@@ -136,11 +141,26 @@ func (p *adminPasswords) noteCall(ctx context.Context, entry callLogEntry) error
 	var saved webhookSettings
 	var alerts alertSettings
 	err := p.update(ctx, func(v *passwordValues) {
-		calls := v.RecentCalls
-		if len(calls) >= maxRecentCalls {
-			calls = calls[:maxRecentCalls-1]
+		// Newest first by when the call ended: one with a voicemail to save can
+		// be noted after a call that came later. Older versions saved such calls
+		// out of order, so the whole list is put right. Of two calls that ended at
+		// the same time, the one noted last comes first.
+		calls := append([]callLogEntry{entry}, v.RecentCalls...)
+		slices.SortStableFunc(calls, func(a, b callLogEntry) int { return b.At.Compare(a.At) })
+		// The oldest goes when there are too many. Calls dated later than now
+		// are from before the clock was put back: they go first, or they would
+		// push out every new call until their time comes.
+		for now := time.Now(); len(calls) > maxRecentCalls; {
+			oldest := len(calls) - 1
+			for i := oldest; i >= 0; i-- {
+				if calls[i].At.After(now) {
+					oldest = i
+					break
+				}
+			}
+			calls = slices.Delete(calls, oldest, oldest+1)
 		}
-		v.RecentCalls = append([]callLogEntry{entry}, calls...)
+		v.RecentCalls = calls
 		// Read under the same lock as the call is recorded, so a webhook
 		// change saved afterwards cannot apply to this call.
 		saved = p.webhookStateLocked()
@@ -203,7 +223,9 @@ const backupReminderAge = 90 * 24 * time.Hour
 // an entry get a plain "updated" note with a link to the release notes.
 func whatsNew(version string) string {
 	notes := map[string]string{
-		"2.0.0":  "Welcome to Ringmeow 2! Voicemail: when nobody answers a WhatsApp call, Ringmeow can take a message. No home phone needed. Turn it on under Voicemail, for all your WhatsApp accounts or some of them, use the ready-made greeting or your own, listen in the Dashboard or by dialling 1571 on a home phone, where 4 changes your greeting or PIN, and get each message by e-mail if you like. The webhook can tell your home automation how many messages are waiting. If only listed callers may ring, Call forwarding can send everyone else to voicemail. Under Alerts, Ringmeow can now e-mail you an encrypted backup every week or month. Dark mode follows your phone or computer; choose Light or Dark at the bottom of the menu. A call you answer or decline on your mobile now says so in Call history and no longer counts as missed. Every settings page now has the same tidy boxes. Alerts keeps Save in view and asks for your admin password only when you change the e-mail settings or the backup password. A household password, under Passwords, lets others in your home sign in and see only the pages you choose. Factory reset, under Backup and restore, goes back to the welcome screen on Debian. Log out now signs you out on every device. The sign-in page has a link for a forgotten password: if your e-mail settings are filled in, a code goes to your address, unless you switch that off under Passwords. Advanced at the bottom of the menu switches between every page and just the ones you choose. If you change your mail server or username under Alerts, Ringmeow asks for the SMTP password again instead of dropping it without a word. Voicemail and backup e-mails are off until you turn them on.",
+		"2.1.0":  "Every home phone now has a short extension, such as 201, shown under Phones. Dial it on another phone to talk within your home, or dial 200 to ring them all (the number is under Phones and can be changed); these calls do not use WhatsApp. Add more phones under Phones, tick which ones ring for each WhatsApp account, and choose which account a phone calls from. Dialling 1571 now says whose PIN it wants. If your mobile phone is in night mode at night, voicemail can answer at once in those hours, before WhatsApp on the mobile phone ends the call (Voicemail, More options). Security: a damaged answer from a device on your network can no longer stop Ringmeow. Your phones keep working without any change.",
+		"2.0.1":  "The Voicemail page looks right again on a tablet and in a small window: names and times were squeezed into a narrow column. The Dashboard, Call forwarding and greeting lists are tidier there too. Dialling 1571, PIN digits typed while it is still speaking are no longer lost. Call history stays in order of time, also when a voicemail took a while to save, and a factory reset, once started, always goes through, also on a failing disk. Nothing else changes.",
+		"2.0.0":  "Welcome to Ringmeow 2! Voicemail: when nobody answers a WhatsApp call, Ringmeow can take a message. No home phone needed. Turn it on under Voicemail, for all your WhatsApp accounts or some of them, use the ready-made greeting or your own, listen in the Dashboard or by dialling 1571 on a home phone, where 4 changes your greeting or PIN, and get each message by e-mail if you like. The webhook can tell your home automation how many messages are waiting. If only listed callers may ring, Call forwarding can send everyone else to voicemail. Under Alerts, Ringmeow can now e-mail you an encrypted backup every week or month. Dark mode: choose Dark under Appearance at the bottom of the menu, or Automatic to follow your phone or computer. A call you answer or decline on your mobile now says so in Call history and no longer counts as missed. Every settings page now has the same tidy boxes. Alerts keeps Save in view and asks for your admin password only when you change the e-mail settings or the backup password. A household password, under Passwords, lets others in your home sign in and see only the pages you choose. Factory reset, under Backup and restore, goes back to the welcome screen on Debian. Log out now signs you out on every device. The sign-in page has a link for a forgotten password: if your e-mail settings are filled in, a code goes to your address, unless you switch that off under Passwords. Advanced at the bottom of the menu switches between every page and just the ones you choose. If you change your mail server or username under Alerts, Ringmeow asks for the SMTP password again instead of dropping it without a word. Voicemail and backup e-mails are off until you turn them on.",
 		"1.0.35": "New e-mails under Alerts: one for each missed call (optionally also calls silenced by Do Not Disturb), one when a blocked caller tries to call, a daily and a weekly call list at times you choose, one when a phone or phone system stops logging in and when it is back, and one after an update with what's new. The weekly list ends with a health check of your phones, WhatsApp accounts and storage. The Alerts page is tidier: e-mail settings have their own card with a list of providers that fills in the server details and explains app passwords, and every option has a Send a test button. Your saved alert settings are kept.",
 		"1.0.34": "Ringmeow now checks the call details a home phone or PBX sends: it ignores incomplete details while a phone rings and rejects an incomplete call offer or answer, so a phone sending one can no longer disrupt Ringmeow. Nothing else changes.",
 		"1.0.33": "Clearer messages: before any phone is set up, the Dashboard now says so instead of naming this server's own address, and the Software updates page explains in plain words when an update could not be installed. Ringmeow is now also tested on Debian 13, and the setup guide explains what happens when Fail2Ban blocks a device after wrong passwords. Nothing else changes.",
@@ -271,7 +293,7 @@ func whatsNewSince(seen, version string) string {
 }
 
 // noteVersions lists the versions with a note, newest first.
-var noteVersions = []string{"2.0.0", "1.0.35", "1.0.34", "1.0.33", "1.0.32", "1.0.31", "1.0.30", "1.0.29", "1.0.28", "1.0.27", "1.0.26", "1.0.25", "1.0.24", "1.0.23", "1.0.22", "1.0.21", "1.0.20", "1.0.19", "1.0.18", "1.0.17", "1.0.16", "1.0.15", "1.0.14", "1.0.13", "1.0.12", "1.0.11", "1.0.10", "1.0.9", "1.0.8", "1.0.7", "1.0.6", "1.0.5", "1.0.4", "1.0.3", "1.0.2", "1.0.1", "1.0.0"}
+var noteVersions = []string{"2.1.0", "2.0.1", "2.0.0", "1.0.35", "1.0.34", "1.0.33", "1.0.32", "1.0.31", "1.0.30", "1.0.29", "1.0.28", "1.0.27", "1.0.26", "1.0.25", "1.0.24", "1.0.23", "1.0.22", "1.0.21", "1.0.20", "1.0.19", "1.0.18", "1.0.17", "1.0.16", "1.0.15", "1.0.14", "1.0.13", "1.0.12", "1.0.11", "1.0.10", "1.0.9", "1.0.8", "1.0.7", "1.0.6", "1.0.5", "1.0.4", "1.0.3", "1.0.2", "1.0.1", "1.0.0"}
 
 func compareVersions(a, b string) int {
 	as, bs := strings.Split(a, "."), strings.Split(b, ".")

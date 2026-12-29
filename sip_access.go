@@ -174,6 +174,9 @@ func (a *sipAccess) joined(r *registrar, addr netip.Addr) {
 		}
 		return
 	}
+	if !watching && r.approvedAlready(addr) {
+		return // a phone of its own, on a device that may sign in anyway
+	}
 	// Strict mode: the address came in through Add a phone, so keep it.
 	a.stopAddPhone()
 	if learned != nil {
@@ -188,6 +191,11 @@ func (r *registrar) approve(addr netip.Addr) {
 	if addr.IsValid() && addr != r.peer && !containsAddr(r.approvedPeers, addr) {
 		r.approvedPeers = append(append([]netip.Addr(nil), r.approvedPeers...), addr)
 	}
+}
+
+// approvedAlready reports whether addr needed no Add a phone on this line.
+func (r *registrar) approvedAlready(addr netip.Addr) bool {
+	return r.phoneOf != nil && r.permitsPeer(addr)
 }
 
 // devices returns the line's own device and its saved extra addresses.

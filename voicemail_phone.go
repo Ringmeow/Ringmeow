@@ -184,14 +184,22 @@ func (m *mailbox) open() (accounts []string, ok bool) {
 		}
 	}
 	if len(free) == len(m.accounts) {
+		m.early = 0 // nothing was asked yet
 		return free, true
+	}
+	question := []string{"pin"}
+	if len(m.accounts) > 1 { // a phone for several accounts: whose PIN?
+		question = []string{"pinwhose"}
+	}
+	if len(free) != 0 {
+		question = append(question, ",", "pinfree")
 	}
 	for range 3 {
 		if m.box.pins.locked(m.line, m.now()) {
 			m.words("locked")
 			return nil, false
 		}
-		pin, ok := m.askPIN("pin")
+		pin, ok := m.askPIN(question...)
 		if !ok {
 			return nil, false
 		}
@@ -206,7 +214,8 @@ func (m *mailbox) open() (accounts []string, ok bool) {
 		if m.box.pins.tried(m.line, len(accounts) != 0, m.now()); len(accounts) != 0 {
 			return accounts, true
 		}
-		if _, ok := m.words("wrong", ","); !ok {
+		// Whoever types the next one already now loses no digit.
+		if !m.tell("wrong", ",") {
 			return nil, false
 		}
 	}
@@ -218,7 +227,11 @@ func (m *mailbox) open() (accounts []string, ok bool) {
 // something to go back to.
 func (m *mailbox) askPIN(question ...string) (string, bool) {
 	var pin strings.Builder
-	key, ok := m.words(question...)
+	key, ok := m.early, true
+	m.early = 0
+	if key == 0 {
+		key, ok = m.words(question...)
+	}
 	if ok && key == 0 {
 		key, ok = m.phone.wait(2 * keyWait)
 	}
@@ -235,7 +248,7 @@ func (m *mailbox) askPIN(question ...string) (string, bool) {
 			if pin.Len() <= 12 {
 				pin.WriteRune(key)
 			}
-		} else if key == '*' && question[0] != "pin" {
+		} else if key == '*' && question[0] != "pin" && question[0] != "pinwhose" {
 			return "*", true
 		} else if key == 0 { // nothing typed at all
 			m.words("goodbye")
@@ -247,7 +260,8 @@ func (m *mailbox) askPIN(question ...string) (string, bool) {
 
 // run plays the messages, the new ones first and each kind newest first.
 func (m *mailbox) run(ctx context.Context) {
-	if _, ok := m.phone.wait(500 * time.Millisecond); !ok {
+	var ok bool
+	if m.early, ok = m.phone.wait(500 * time.Millisecond); !ok {
 		return
 	}
 	accounts, ok := m.open()
@@ -451,7 +465,7 @@ func (o *outgoingCalls) inviteMailbox(next func(), req *sip.Request, respond fun
 		if identity == "" {
 			continue
 		}
-		if assigned, _ := state.accountRoute(identity, o.shared); assigned == route {
+		if slices.Contains(state.ringLines(identity, o.shared), route) {
 			linked = append(linked, identity)
 		}
 	}

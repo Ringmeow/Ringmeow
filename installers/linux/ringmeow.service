@@ -11,6 +11,7 @@ Environment=RINGMEOW_RUNTIME_FILE=/run/ringmeow/connection.json
 Environment=RINGMEOW_CALL_LOCK=/var/lib/ringmeow-call.lock
 Environment=RINGMEOW_SYSTEMD_RESTART=1
 Environment=RINGMEOW_DEBIAN_SETUP=1
+Environment=RINGMEOW_MORE_SOUND_PORTS=1
 EnvironmentFile=/etc/ringmeow/ringmeow.conf
 ExecStart=/usr/lib/ringmeow/ringmeow
 ExecStartPost=+/usr/lib/ringmeow/firewall.py --startup ${MAINPID}

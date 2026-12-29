@@ -83,8 +83,30 @@ func TestWebhookSaysHowManyMessages(t *testing.T) {
 	expect("ticked again", 1, 1, "Mum")
 	settings.URLs = append(settings.URLs, "http://192.168.1.21/hook")
 	expect("a new address", 1, 1, "Mum")
+	// Codex, 2026-12-28: undone before anyone looked, but what was waiting to
+	// be sent is gone all the same.
+	settings.KindGenerations = map[string]uint64{webhookVoicemail: 1}
+	expect("unticked and ticked", 1, 1, "Mum")
+	settings.Generation++
+	expect("an address removed and added", 1, 1, "Mum")
+	settings.KindGenerations = map[string]uint64{webhookVoicemail: 1, webhookEnded: 1}
+	nothing("another event unticked")
 	settings.URLs = nil
 	nothing("turned off")
+	// Someone saved under the very words used for a caller without a number.
+	settings.URLs = []string{"http://192.168.1.20/hook"}
+	leave("named", "Unknown caller", "+447700900126", now.Add(2*time.Second))
+	sent = nil
+	if count.check(ctx, now); len(sent) != 1 || sent[0].Name != "Unknown caller" || sent[0].Number != "+447700900126" {
+		t.Fatalf("a saved name is lost: %+v", sent)
+	}
+	// Without a number and not in a list: there is no name to give either.
+	settings.URLs = []string{"http://192.168.1.20/hook"}
+	leave("hidden", callerLabel(caller{}), "", now.Add(3*time.Second))
+	sent = nil
+	if count.check(ctx, now); len(sent) != 1 || sent[0].Caller != "Unknown caller" || sent[0].Name != "" || sent[0].Number != "" {
+		t.Errorf("a hidden number: %+v", sent)
+	}
 	// Whatever changes a message wakes it at once.
 	for len(box.counted) != 0 {
 		<-box.counted
@@ -120,6 +142,29 @@ func TestVoicemailWebhookOnTheWire(t *testing.T) {
 	count.check(t.Context(), time.Now())
 	if body := <-got; body["event"] != "voicemail" || body["new_messages"] != 0.0 || body["messages"] != 0.0 || body["caller"] != "" || body["result"] != nil {
 		t.Error(body)
+	}
+	// The same with the real settings: unticked and ticked, and an address
+	// taken out and put back, each between two looks.
+	passwords, admin := testPasswords(t)
+	save := func(urls string, events ...string) {
+		t.Helper()
+		if err := passwords.saveWebhookSettings(t.Context(), urls, events, false, admin); err != nil {
+			t.Fatal(err)
+		}
+	}
+	queued := 0
+	real := &voicemailCount{box: voicemailTestBox(t), state: passwords.webhookState, send: func(webhookEvent, webhookSettings) bool { queued++; return true }}
+	save(server.URL, webhookVoicemail)
+	real.check(t.Context(), time.Now())
+	save(server.URL, webhookEnded)
+	save(server.URL, webhookVoicemail)
+	real.check(t.Context(), time.Now())
+	save("")
+	save(server.URL, webhookVoicemail)
+	real.check(t.Context(), time.Now())
+	real.check(t.Context(), time.Now())
+	if queued != 3 {
+		t.Errorf("queued %d times, want 3", queued)
 	}
 	sender.add(newWebhookEvent(callLogEntry{Outcome: callVoicemail, Seconds: 9}, "Home", time.UTC), settings)
 	if body := <-got; body["result"] != "Left a voicemail" || body["duration"] != 9.0 || len(body) != 10 {

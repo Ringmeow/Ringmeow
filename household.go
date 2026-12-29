@@ -81,6 +81,8 @@ var routePages = map[string]string{
 	"POST /webhook":     "webhook",
 	"POST /sip-devices": "sip-setup", "POST /sip-devices/add-phone": "sip-setup", "POST /sip-devices/remove": "sip-setup", "POST /sip-devices/test-ring": "sip-setup",
 	"POST /sip-device-name": "sip-setup", "POST /shared-line": "sip-setup",
+	"POST /phones/add": "sip-setup", "POST /phones/remove": "sip-setup", "POST /phones/rename": "sip-setup", "POST /phones/all": "sip-setup", "POST /phones/extension": "sip-setup",
+	"POST /phones/rings": "pairing", "POST /phones/calls-from": "outgoing",
 	"POST /password": "passwords", "POST /password-reset": "passwords", "POST /household": "passwords",
 	"POST /ports":         "connection",
 	"POST /updates/check": "updates", "POST /updates/install": "updates", "POST /updates/local": "updates", "POST /updates/settings": "updates",

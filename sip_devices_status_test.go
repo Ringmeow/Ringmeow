@@ -27,7 +27,7 @@ func TestSIPDeviceStatusesShowsAllConfiguredDevices(t *testing.T) {
 	if err := dashboardTemplate.Execute(&buf, dashboardView{SIPAddress: "192.168.50.5:5060", SIPDeviceStatuses: rows}); err != nil {
 		t.Fatal(err)
 	}
-	for _, part := range []string{"Your phones", "192.168.50.10", "192.168.50.20", "192.168.50.30", "Number 6001", "Number 6002", "Number 6003", "No SIP extension assigned", "Docker configuration"} {
+	for _, part := range []string{"Your phones", "192.168.50.10", "192.168.50.20", "192.168.50.30", "Username 6001", "Username 6002", "Username 6003", "No SIP extension assigned", "Docker configuration"} {
 		if !strings.Contains(buf.String(), part) {
 			t.Fatalf("missing device detail %q", part)
 		}

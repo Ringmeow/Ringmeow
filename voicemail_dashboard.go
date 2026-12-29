@@ -58,6 +58,7 @@ type greetingRow struct {
 	Version  string // changes with the greeting, so that a browser never plays one it kept
 	MailTo   string
 	On       bool // voicemail answers for it
+	Night    bool // its mobile follows the night mode times
 	PIN      bool // its messages need a PIN on a home phone
 }
 
@@ -92,7 +93,7 @@ func (v *voicemailBox) view(ctx context.Context, settings passwordValues, accoun
 	all := greetingRow{ID: "all", Name: "All accounts", Own: own[""] != nil, Seconds: greetingSeconds(v.greeting("")), Version: greetingVersion(v.greeting(""))}
 	var rows []greetingRow
 	for _, account := range accounts {
-		rows = append(rows, greetingRow{ID: account.ID, Name: account.Name, Own: own[account.identity] != nil, Seconds: greetingSeconds(v.greeting(account.identity)), Version: greetingVersion(v.greeting(account.identity)), MailTo: settings.Voicemail.MailTo[account.identity], On: !settings.Voicemail.Off[account.identity], PIN: len(settings.Voicemail.PINs[account.identity].Hash) != 0})
+		rows = append(rows, greetingRow{ID: account.ID, Name: account.Name, Own: own[account.identity] != nil, Seconds: greetingSeconds(v.greeting(account.identity)), Version: greetingVersion(v.greeting(account.identity)), MailTo: settings.Voicemail.MailTo[account.identity], On: !settings.Voicemail.Off[account.identity], Night: !settings.Voicemail.NightOff[account.identity], PIN: len(settings.Voicemail.PINs[account.identity].Hash) != 0})
 	}
 	view.Greetings = append([]greetingRow{all}, rows...)
 	view.OwnGreetings = len(own) != 0
@@ -165,12 +166,16 @@ func voicemailRoutes(mux *http.ServeMux, box *voicemailBox, passwords *adminPass
 		after, _ := strconv.Atoi(r.PostForm.Get("voicemail-after"))
 		keep, _ := strconv.Atoi(r.PostForm.Get("voicemail-keep"))
 		to, asked, off := make(map[string]string), make(map[string]bool), make(map[string]bool)
+		nightOff := make(map[string]bool)
 		pins, noPIN := make(map[string]phonePIN), make(map[string]bool)
 		for _, account := range accounts() {
 			if _, open := find(r, account.ID); open && slices.Contains(r.PostForm["voicemail-account"], account.ID) {
 				to[account.identity], asked[account.identity] = r.PostForm.Get("voicemail-to-"+account.ID), true
 				if r.PostForm.Get("voicemail-for-"+account.ID) != "yes" {
 					off[account.identity] = true
+				}
+				if r.PostForm.Get("voicemail-night-for-"+account.ID) != "yes" {
+					nightOff[account.identity] = true
 				}
 				noPIN[account.identity] = r.PostForm.Get("voicemail-no-pin-"+account.ID) == "yes"
 				if typed := strings.TrimSpace(r.PostForm.Get("voicemail-pin-" + account.ID)); typed != "" {
@@ -183,7 +188,15 @@ func voicemailRoutes(mux *http.ServeMux, box *voicemailBox, passwords *adminPass
 				}
 			}
 		}
-		wanted, err := voicemailSettings{On: r.PostForm.Get("voicemail") == "yes", Off: off, PhoneOff: r.PostForm.Get("voicemail-phone") != "yes", Dial: r.PostForm.Get("voicemail-dial"), Mail: r.PostForm.Get("voicemail-mail") == "yes", MailTo: to, After: after, Keep: keep}.validate()
+		from, until := "", ""
+		if r.PostForm.Get("voicemail-night") == "yes" {
+			from, until = r.PostForm.Get("voicemail-night-from"), r.PostForm.Get("voicemail-night-to")
+			if from == "" || until == "" {
+				render(w, r, http.StatusBadRequest, "Enter when night mode starts and ends, such as 22:00 and 07:00.", false)
+				return
+			}
+		}
+		wanted, err := voicemailSettings{On: r.PostForm.Get("voicemail") == "yes", Off: off, PhoneOff: r.PostForm.Get("voicemail-phone") != "yes", Dial: r.PostForm.Get("voicemail-dial"), Mail: r.PostForm.Get("voicemail-mail") == "yes", MailTo: to, After: after, Keep: keep, NightFrom: from, NightTo: until, NightOff: nightOff}.validate()
 		if err != nil {
 			render(w, r, http.StatusBadRequest, err.Error(), false)
 			return
@@ -200,6 +213,7 @@ func voicemailRoutes(mux *http.ServeMux, box *voicemailBox, passwords *adminPass
 					delete(noPIN, account)
 					delete(wanted.MailTo, account)
 					delete(wanted.Off, account)
+					delete(wanted.NightOff, account)
 				}
 			}
 			// What is not on the form stays as it was: an unlinked account
@@ -212,6 +226,11 @@ func voicemailRoutes(mux *http.ServeMux, box *voicemailBox, passwords *adminPass
 			for account := range p.Voicemail.Off {
 				if !asked[account] {
 					wanted.Off[account] = true
+				}
+			}
+			for account := range p.Voicemail.NightOff {
+				if !asked[account] {
+					wanted.NightOff[account] = true
 				}
 			}
 			for account, pin := range p.Voicemail.PINs {

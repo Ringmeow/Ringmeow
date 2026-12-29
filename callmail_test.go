@@ -199,6 +199,12 @@ func TestCallListDueWhenClocksChange(t *testing.T) {
 			if _, _, due := callListDue(s, callListsSent{}, on.Add(-time.Minute), false); due && at != "00:00" {
 				t.Errorf("%s %s: due a minute early", day.Format(time.DateOnly), at)
 			}
+			if at == "00:00" { // calls that ended just before get a minute to arrive
+				if _, _, due := callListDue(s, callListsSent{}, on.Add(59*time.Second), false); due {
+					t.Errorf("%s: sent before the last calls are in", day.Format(time.DateOnly))
+				}
+				on = on.Add(time.Minute)
+			}
 			from, to, due := callListDue(s, callListsSent{}, on, false)
 			if !due || to.Format(time.DateOnly) != day.Format(time.DateOnly) || from.Format(time.DateOnly) != day.AddDate(0, 0, -1).Format(time.DateOnly) {
 				t.Errorf("%s %s: due %v from %v to %v", day.Format(time.DateOnly), at, due, from, to)

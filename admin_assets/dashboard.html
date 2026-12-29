@@ -41,7 +41,7 @@
     {{if .CanScheduleUpdates}}<a href="#help"{{if not (.Menu.Shows "help")}} data-extra{{end}}><span aria-hidden="true">?</span> Help</a>{{end}}
     <a href="#about"{{if not (.Menu.Shows "about")}} data-extra{{end}}><span aria-hidden="true">ⓘ</span> About</a>
   </nav>
-{{if .Household}}<div class="advanced"><a href="/login?as=admin">Sign in as the admin</a></div>{{else}}<form class="advanced" action="/menu" method="post"><input type="hidden" name="token" value="{{.FormToken}}"><input type="hidden" name="simple" value="{{if .Menu.Simple}}no{{else}}yes{{end}}"><button class="logout" role="switch" aria-checked="{{if .Menu.Simple}}false{{else}}true{{end}}">Advanced <span class="switch" aria-hidden="true"></span></button><a href="#menu"><span class="drawn-icon" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m1.6 3.9 1.3 1.3 2.3-2.7M1.6 11.1l1.3 1.3 2.3-2.7M8.2 4.2h6.2M8.2 11.4h6.2"/></svg></span> Choose pages</a></form>{{end}}<label class="appearance" hidden>Appearance <select data-appearance><option value="auto">Automatic</option><option value="light">Light</option><option value="dark">Dark</option></select></label><footer class="detail sidebar-footer"><span>Ringmeow v{{.Version}}</span><span>© Ringmeow.com</span></footer></aside>
+{{if .Household}}<div class="advanced"><a href="/login?as=admin">Sign in as the admin</a></div>{{else}}<form class="advanced" action="/menu" method="post"><input type="hidden" name="token" value="{{.FormToken}}"><input type="hidden" name="simple" value="{{if .Menu.Simple}}no{{else}}yes{{end}}"><button class="logout" role="switch" aria-checked="{{if .Menu.Simple}}false{{else}}true{{end}}">Advanced <span class="switch" aria-hidden="true"></span></button><a href="#menu"><span class="drawn-icon" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m1.6 3.9 1.3 1.3 2.3-2.7M1.6 11.1l1.3 1.3 2.3-2.7M8.2 4.2h6.2M8.2 11.4h6.2"/></svg></span> Choose pages</a></form>{{end}}<label class="appearance" hidden>Appearance <select data-appearance><option value="light">Light</option><option value="dark">Dark</option><option value="auto">Automatic</option></select></label><footer class="detail sidebar-footer"><span>Ringmeow v{{.Version}}</span><span>© Ringmeow.com</span></footer></aside>
   {{end}}
   <main class="wrapper dashboard-main" id="overview" data-initial-view="{{.InitialView}}"{{if .Household}} data-household{{end}}{{if .VoicemailOnly}} data-voicemail-only{{end}}>
     {{if .PasswordChanged}}
@@ -223,14 +223,24 @@
           <label>Keep messages for<select name="voicemail-keep">{{range .Keeps}}<option value="{{.}}" {{if eq . $.Voicemail.Settings.KeepDays}}selected{{end}}>{{.}} days{{if eq . $.Voicemail.UsualKeep}} (usual){{end}}</option>{{end}}</select></label>
         </div>
         <button name="usual" value="yes" class="logout">Reset to the usual times</button>
+        <h3 class="option-title voicemail-accounts-title">Night mode on your mobile phone</h3>
+        <label class="inline-choice option-choice"><input type="checkbox" name="voicemail-night" value="yes" {{if .Settings.NightFrom}}checked{{end}}> My mobile phone is in night mode every night</label>
+        <p class="detail">On a mobile phone in night mode, such as an iPhone in Sleep or Do Not Disturb, WhatsApp can decline a call. That ends it here too. Between these times voicemail answers at once, before that happens, so your home phones do not ring. Do Not Disturb in Ringmeow is separate.</p>
+        <div data-alert-reveal="voicemail-night">
+          <div class="fields">
+            <label>From<input type="time" name="voicemail-night-from" value="{{or .Settings.NightFrom "22:00"}}"></label>
+            <label>To<input type="time" name="voicemail-night-to" value="{{or .Settings.NightTo "07:00"}}"></label>
+          </div>
+          {{if gt (len .Greetings) 1}}<div class="night-accounts">{{range .Greetings}}{{if ne .ID "all"}}<label class="inline-choice"><input type="checkbox" name="voicemail-night-for-{{.ID}}" value="yes" {{if .Night}}checked{{end}}> {{.Name}}</label>{{end}}{{end}}</div>{{end}}
+        </div>
         <h3 class="option-title voicemail-accounts-title">On your home phones</h3>
         <label class="inline-choice option-choice"><input type="checkbox" name="voicemail-phone" value="yes" {{if not .Settings.PhoneOff}}checked{{end}}> Listen by dialling a number</label>
-        <p class="detail">A phone on an account's own line hears that account's messages. On the shared line it hears those of every account that uses it. Press 4 after the messages to change the greeting or PIN from the phone. Phones that sign in to Ringmeow themselves, such as a Yealink, also show their message light.</p>
+        <p class="detail">A phone hears the messages of every account that rings on it, and takes only their PINs. Choose which phones ring under <a href="#pairing">WhatsApp accounts</a>. Press 4 after the messages to change the greeting or PIN from the phone. Phones that sign in to Ringmeow themselves, such as a Yealink, also flash their message light, once you enter this number on the phone as its voice mail number (Yealink: Account, Advanced, Voice Mail).</p>
         <div class="fields" data-alert-reveal="voicemail-phone">
           <label>Number to dial<input name="voicemail-dial" value="{{or .Settings.Dial "1571"}}" inputmode="tel" maxlength="7" pattern="\*?[0-9]{2,6}" autocomplete="off"><small>1571 is usual. Choose another, such as *97, if your phone system keeps it for itself.</small></label>
         </div>
         {{if gt (len .Greetings) 1}}<h3 class="option-title voicemail-accounts-title">WhatsApp accounts</h3>
-        <p class="detail">Untick an account that should not take messages. With e-mail on, its messages can go to someone else; leave the address blank for the one under Alerts. With a PIN, its messages can be heard on a home phone only by whoever knows it, and the household password does not show them; on a shared line, the PIN also chooses whose messages you hear.</p>
+        <p class="detail">Untick an account that should not take messages. With e-mail on, its messages can go to someone else; leave the address blank for the one under Alerts. With a PIN, its messages can be heard on a home phone only by whoever knows it, and the household password does not show them; on a phone for several accounts, the PIN also chooses whose messages you hear.</p>
         <ul class="voicemail-accounts">{{range .Greetings}}{{if ne .ID "all"}}
           <li><input type="hidden" name="voicemail-account" value="{{.ID}}"><label class="inline-choice option-choice"><input type="checkbox" name="voicemail-for-{{.ID}}" value="yes" {{if .On}}checked{{end}}> {{.Name}}</label>
           <input type="email" name="voicemail-to-{{.ID}}" value="{{.MailTo}}" maxlength="254" placeholder="The address under Alerts" autocomplete="off" aria-label="E-mail address for messages to {{.Name}}" data-alert-reveal="voicemail-mail">
@@ -511,6 +521,16 @@
             </div>
           </form>
         </details>{{end}}
+        {{if and .CanSetSIP .Rings}}<details class="add account-rings" data-rings-for="{{.RingsFor}}">
+          <summary>Phones that ring <span class="account-sip-status">{{range $i, $line := ticked .Rings}}{{if $i}}, {{end}}{{$line.Extension}}{{end}}</span></summary>
+          <form action="/phones/rings" method="post">
+            <input type="hidden" name="token" value="{{$.FormToken}}"><input type="hidden" name="account" value="{{.RingsFor}}">
+            <p class="detail">All ticked phones ring together when someone calls this account. A phone that rings for it can also listen to its voicemail.</p>
+            {{range .Rings}}<label class="inline-choice"><input type="checkbox" name="line" value="{{.Key}}"{{if .Ticked}} checked{{end}}{{if .Own}} disabled{{end}}> <span><strong>{{.Extension}}</strong>{{if .Label}} · {{.Label}}{{end}}{{if .Own}} <span class="detail">· always rings</span>{{end}}</span></label>{{end}}
+            <button>{{template "save-icon"}} Save phones that ring</button>
+          </form>
+        </details>{{end}}
+        <p class="detail account-rings-reload" hidden>Paired. <a href="/#pairing" data-reload>Reload this page</a> to choose which phones ring for this account.</p>
         {{if .CanSetSIP}}<details class="add account-caller-rules" id="account-rules-{{.ID}}" data-policy-account="{{.ID}}">
           <summary>Account caller rules · {{if eq .CallerPolicy.EffectiveMode "inherit"}}Inherit global policy{{else if eq .CallerPolicy.EffectiveMode "allow-list"}}Account allow list only{{else}}Allow all except blocked{{end}}</summary>
           <p class="detail"><strong>The global block list always takes priority.</strong> The account block list also applies in every mode. By default this account inherits the global call policy. Account-only mode uses this account's allow list instead of the global allow list.</p>
@@ -617,14 +637,70 @@
         <div class="overview-row-details"><h2>Shared SIP line</h2><p class="detail">Extension {{.SIPExtension}} · <strong id="shared-line-status">{{if .SharedLineEnabled}}Enabled{{else}}Disabled{{end}}</strong></p><p class="detail">Turning off the shared line prevents new SIP registrations and calls using it. Accounts with dedicated SIP credentials are unaffected. Calls already in progress may finish.</p></div>
         <form action="/shared-line" method="post"><input type="hidden" name="token" value="{{.FormToken}}"><button id="shared-line-toggle" name="enabled" value="{{if .SharedLineEnabled}}no{{else}}yes{{end}}" class="{{if .SharedLineEnabled}}danger{{end}}">{{if .SharedLineEnabled}}Disable shared line{{else}}Enable shared line{{end}}</button></form>
       </div>{{end}}
+      <h2 id="extensions">Extensions</h2>
+      <p class="detail">Every phone has a short number of its own. Dial it on another phone to talk within your home, without WhatsApp. The phones need no change. A phone rings for a WhatsApp account once you tick it under <a href="#pairing">WhatsApp accounts</a>.</p>
+      {{if .Phones.Lines}}<div class="sip-device-list extension-list" aria-label="Extensions">
+        {{range .Phones.Lines}}<div class="overview-row extension-row" data-extension="{{.Key}}">
+          <span class="overview-avatar extension-number" aria-hidden="true">{{.Extension}}</span>
+          <div class="overview-row-details"><strong>{{if .Label}}{{.Label}}{{else}}Phone {{.Extension}}{{end}}</strong><p class="detail">Signs in as {{.Login}}{{if not .Phone}} · {{if eq .Key "shared"}}Shared line{{else}}An account's own line{{end}}{{end}}{{if not .Diallable}} · Other phones cannot dial {{.Extension}}. Change the extension.{{end}}</p>
+            <details class="account-name-settings">
+              <summary class="rename-button"><span aria-hidden="true">#</span> Change extension</summary>
+              <form action="/phones/extension" method="post">
+                <input type="hidden" name="token" value="{{$.FormToken}}"><input type="hidden" name="line" value="{{.Key}}">
+                <label>Extension<input name="number" value="{{.Extension}}" inputmode="numeric" pattern="[0-9]{2,6}" maxlength="6" required></label>
+                <p class="detail">What you dial on another phone to ring this one. Nothing changes on the phone itself.</p><button>{{template "save-icon"}} Save extension</button>
+              </form>
+            </details>
+            {{if .Phone}}<details class="account-name-settings">
+              <summary class="rename-button"><span aria-hidden="true">✎</span> Rename</summary>
+              <form action="/phones/rename" method="post">
+                <input type="hidden" name="token" value="{{$.FormToken}}"><input type="hidden" name="line" value="{{.Key}}">
+                <label>Phone name<input name="name" value="{{.Label}}" maxlength="60" placeholder="e.g. Kitchen"></label>
+                <p class="detail">The phone it calls shows this name.</p><button>{{template "save-icon"}} Save phone name</button>
+              </form>
+            </details>
+            <details class="account-name-settings device-remove-settings">
+              <summary class="rename-button"><span aria-hidden="true">🗑</span> Remove</summary>
+              <form action="/phones/remove" method="post" data-confirm="Remove extension {{.Extension}}?">
+                <input type="hidden" name="token" value="{{$.FormToken}}"><input type="hidden" name="line" value="{{.Key}}">
+                <p class="detail">The phone stops ringing and cannot sign in with this number any more.</p>
+                <label>Current admin password<input name="current" type="password" autocomplete="current-password" required></label>
+                <button class="danger"><span aria-hidden="true">✕</span> Remove extension {{.Extension}}</button>
+              </form>
+            </details>{{end}}
+          </div>
+          <span class="overview-badge" data-extension-state data-state="{{.State}}" title="{{.State}}">{{badgeText .State}}</span>
+        </div>{{end}}
+      </div>{{end}}
+      <details class="add add-extension">
+        <summary><span aria-hidden="true">＋</span> Add another phone</summary>
+        <form action="/phones/add" method="post">
+          <input type="hidden" name="token" value="{{.FormToken}}">
+          <div class="fields">
+            <label>Extension<input name="sip-user" value="{{.Phones.Next}}" inputmode="numeric" pattern="[0-9]{2,6}" maxlength="6" required></label>
+            <label>Phone name<input name="name" maxlength="60" placeholder="e.g. Kitchen"></label>
+            <label>SIP password<input name="replacement" type="password" autocomplete="new-password" minlength="24" maxlength="128" required></label>
+            <label>Confirm SIP password<input name="confirmation" type="password" autocomplete="new-password" minlength="24" maxlength="128" required></label>
+          </div>
+          <p class="detail">On the phone, the extension is the username. Server, port and transport are the same for every phone.</p>
+          <label>Current admin password<input name="current" type="password" autocomplete="current-password" required></label>
+          <div class="form-actions"><button>{{template "save-icon"}} Add phone</button></div>
+        </form>
+      </details>
+      <form action="/phones/all" method="post" class="ring-all">
+        <input type="hidden" name="token" value="{{.FormToken}}">
+        <label>Number that rings all phones<input name="number" value="{{.Phones.RingAll}}" inputmode="numeric" pattern="[0-9]{2,6}" maxlength="6" placeholder="Off"></label>
+        <button>{{template "save-icon"}} Save number</button>
+        <p class="detail">Dial it on any phone and all the others ring. The first to answer gets the call. Leave it empty to turn this off.</p>
+      </form>
       <h2>Your phones</h2>
-      <p class="detail">Each phone shows <strong>Online</strong> once it has connected (registered) with its number. Open <strong>Phone settings</strong> to see exactly what to enter on the phone.</p>
+      <p class="detail">Each phone shows <strong>Online</strong> once it has connected (registered) with its username. Open <strong>Phone settings</strong> to see exactly what to enter on the phone.</p>
       {{if .SIPDeviceStatuses}}
-      <div class="sip-device-list" aria-label="Configured SIP devices">
+      <div class="sip-device-list" data-sip-device-list aria-label="Configured SIP devices">
         {{range .SIPDeviceStatuses}}<div class="overview-row sip-device-row" data-sip-device="{{.IP}}">
           <span class="overview-avatar sip-avatar" aria-hidden="true">☎</span>
           <div class="overview-row-details"><strong>{{if .Name}}{{.Name}}{{else}}{{.IP}}{{end}}</strong><p class="detail">{{if .Name}}{{.IP}} · {{end}}{{if .Primary}}Main phone{{else}}Additional phone{{end}}</p>
-            <ul class="sip-device-extensions" data-sip-extensions>{{range .Extensions}}<li><span>Number {{.User}}</span> · <span class="extension-state" data-state="{{.State}}">{{badgeText .State}}</span></li>{{else}}<li>No extension assigned. Assign one in WhatsApp accounts.</li>{{end}}</ul>
+            <ul class="sip-device-extensions" data-sip-extensions>{{range .Extensions}}<li><span>Username {{.User}}</span> · <span class="extension-state" data-state="{{.State}}">{{badgeText .State}}</span></li>{{else}}<li>No extension assigned. Assign one in WhatsApp accounts.</li>{{end}}</ul>
             <details class="device-settings">
               <summary class="rename-button"><span aria-hidden="true">⚙</span> Phone settings</summary>
               {{if $.MissingBind}}<p class="notice">SIP is paused. Save the phone settings below and restart first.</p>{{else}}
@@ -796,7 +872,7 @@
         <div class="option-card">
         <h3 class="option-title">Calls from your phones</h3>
         <label class="inline-choice"><input type="checkbox" name="outgoing-calls" value="yes" {{if .OutgoingCalls}}checked{{end}}> Enable outgoing calls from SIP</label>
-        <p class="detail">Dial from an approved, registered SIP device. Select a country to accept full national numbers, including the area code where needed. International numbers starting with + or 00 also work. Use a dedicated SIP login if several linked accounts share the same line.</p>
+        <p class="detail">Dial from an approved, registered SIP device. Select a country to accept full national numbers, including the area code where needed. International numbers starting with + or 00 also work. If a phone rings for several accounts, choose below which one it calls from.</p>
         <div class="fields">
           <label>Dialling country
             <select name="outgoing-region">
@@ -811,6 +887,19 @@
         </div>
         <div class="form-actions"><button>{{template "save-icon"}} Save outgoing call settings</button></div>
       </form>
+      {{if .Phones.From}}<form class="add" action="/phones/calls-from" method="post">
+        <input type="hidden" name="token" value="{{.FormToken}}">
+        <div class="option-card">
+          <h3 class="option-title">Which account a phone calls from</h3>
+          <p class="detail">These phones ring for more than one account. The person you call sees the number you choose here.</p>
+          <div class="fields">{{range $row := .Phones.From}}
+            <label>{{.Extension}}{{if .Label}} · {{.Label}}{{end}}<input type="hidden" name="line" value="{{.Key}}">
+              <select name="from-{{.Key}}"><option value="">Not chosen: cannot call out</option>{{range .Accounts}}<option value="{{.ID}}"{{if eq .ID $row.Chosen}} selected{{end}}>{{.Name}}</option>{{end}}</select>
+            </label>{{end}}
+          </div>
+        </div>
+        <div class="form-actions"><button>{{template "save-icon"}} Save accounts to call from</button></div>
+      </form>{{end}}
     </details>
     {{end}}
     {{if .Opens "alerts"}}

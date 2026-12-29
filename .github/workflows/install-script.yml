@@ -9,9 +9,9 @@ on:
         default: false
   push:
     branches: [main]
-    paths: [install.sh, .github/workflows/install-script.yml, .github/scripts/publish-installer.sh]
+    paths: [install.sh, .github/workflows/install-script.yml, .github/scripts/publish-installer.sh, .github/scripts/test-os-upgrade*.sh]
   pull_request:
-    paths: [install.sh, .github/workflows/install-script.yml, .github/scripts/publish-installer.sh]
+    paths: [install.sh, .github/workflows/install-script.yml, .github/scripts/publish-installer.sh, .github/scripts/test-os-upgrade*.sh]
 
 permissions:
   contents: read
@@ -35,7 +35,18 @@ jobs:
           grep -F '9) Change the computer name (hostname)' menu.txt
           grep -F '10) Change your Linux user password' menu.txt
           grep -F '12) Start-up logo' menu.txt
+          grep -F '13) Upgrade the operating system (advanced)' menu.txt
           grep -F '0) Exit' menu.txt
+      - name: Operating system upgrade changes only Debian's package sources
+        run: sudo sh .github/scripts/test-os-upgrade-sources.sh
+      - name: Operating system upgrade waits for updates at work and records the computer afresh
+        run: sh .github/scripts/test-os-upgrade-start.sh
+      - name: Operating system upgrade tidy-up retries remove only what is still its own
+        run: sh .github/scripts/test-os-upgrade-tidy.sh
+      - name: Operating system upgrade carries on after a stop without removing Ringmeow
+        run: sh .github/scripts/test-os-upgrade-resume.sh
+      - name: Uninstall, paused updates and obsolete programs around the operating system upgrade
+        run: sh .github/scripts/test-os-upgrade-menu.sh
       - name: Start-up logo and nightly check failure paths
         run: sh .github/scripts/test-setup-failures.sh
       - name: Turn the start-up logo on and off
@@ -60,9 +71,35 @@ jobs:
           [[ -n "$stamp" && $(date -d "$stamp" +%s) -gt $(date -d '48 hours ago' +%s) ]]
           clamscan --infected install.sh
 
+  os-upgrade:
+    # Setup menu option 13: the published Ringmeow package on Debian 12 with
+    # systemd, upgraded to Debian 13, interrupted and carried on, restarted and
+    # checked, with nothing left behind but the log.
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Download and verify the published Ringmeow package
+        run: |
+          set -euo pipefail
+          mkdir dist
+          gh release download -R Ringmeow/Ringmeow -D dist -p Ringmeow.deb -p Ringmeow.deb.sha256
+          read -r sum _ < dist/Ringmeow.deb.sha256
+          (cd dist && printf '%s  Ringmeow.deb\n' "$sum" | sha256sum -c)
+          gh attestation verify dist/Ringmeow.deb -R Ringmeow/Ringmeow \
+            --signer-workflow Ringmeow/Ringmeow/.github/workflows/unix-installers.yml
+      - name: Upgrade Debian 12 to 13 with Ringmeow installed
+        run: bash .github/scripts/test-os-upgrade.sh dist/Ringmeow.deb
+
   publish:
     if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish
-    needs: check
+    needs: [check, os-upgrade]
     runs-on: ubuntu-24.04
     concurrency:
       group: publish-setup-script

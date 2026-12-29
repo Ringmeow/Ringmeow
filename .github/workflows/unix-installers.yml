@@ -1071,7 +1071,28 @@ jobs:
           (cd dist && printf '%s  Ringmeow.deb\n' "$(cat Ringmeow.deb.sha256)" | sha256sum -c -)
           tag="v$(dpkg-deb -f dist/Ringmeow.deb Version)"
           cat > release-notes.md <<'NOTES'
-          ### Voicemail, backups by e-mail and dark mode
+          ### Extensions: ring one phone from another
+
+          - **Every home phone has an extension**, a short number such as 201, by itself and without any change on the phone. Dial it on another phone to talk within your home, without WhatsApp. Dial **200** to ring all the others at once; the first to answer gets the call. Change or turn off that number under **Phones**.
+          - **Add another phone** under **Phones**: it gets its own extension, name and SIP password.
+          - **Several phones for one WhatsApp account:** under **WhatsApp accounts**, tick the **Phones that ring**. They ring together. A phone can ring for more than one account.
+          - **Outgoing calls:** if a phone rings for several accounts, choose which one it calls from under **Outgoing calls**. Before, such a phone could not call out.
+          - **Your mobile phone in night mode:** WhatsApp on a mobile phone in Sleep or Do Not Disturb can decline a call, which ends it for Ringmeow too. Under **Voicemail**, **More options**, enter the hours, and voicemail answers at once between them. Do Not Disturb in Ringmeow is still for your home phones only.
+          - **Dialling 1571** now says whose PIN it wants, and when **#** alone is enough.
+          - Your phones keep working without any change. Extensions never use numbers people dial for help, such as 999, 112 or 101. If you manage the firewall yourself, the sound of calls now uses UDP ports 17000 to 17127 on Debian (before: 17000 to 17015).
+          - **Security:** a damaged answer from a device on your own network could stop Ringmeow ([GHSA-rmj7-xwp7-cp54](https://github.com/advisories/GHSA-rmj7-xwp7-cp54), in the SIP library). Such answers are now refused as they come in. Found with the help of the Aikido scanner.
+
+          ### The Voicemail page on tablets and in small windows
+
+          - On a tablet, or in a browser window about half a screen wide, the names and times on the **Voicemail** page were squeezed into a very narrow column. They have their full width again, and so do the greetings.
+          - The Dashboard's three cards and the lists under **Call forwarding** no longer squeeze their text there either.
+          - **Voicemail PIN:** a digit typed on a home phone while Ringmeow is still speaking is no longer lost.
+          - **Call history** stays in order of time, also when a call's voicemail took a while to save.
+          - **Factory reset:** once it has started it always goes through, also if the disk fails at that very moment, and it can never run a second time by mistake.
+          - **Daily call list:** sent at midnight, it no longer misses a call that ended just before.
+          - Nothing else changes. Calls, voicemail and your settings work as before.
+
+          ### Earlier in 2.0.0: voicemail, backups by e-mail and dark mode
 
           - **Voicemail:** when nobody answers a WhatsApp call, Ringmeow can answer after 25 seconds (you can change that), play a greeting and take a message. It also answers when no home phone is online and while Do Not Disturb keeps your home phones quiet. Blocked callers and group calls never reach it. Turn it on under **Voicemail**.
           - **No home phone needed:** the setup guide first asks what you would like, **Home phones** or **Just voicemail**. With just voicemail, Ringmeow is an answering machine for WhatsApp.
@@ -1083,7 +1104,7 @@ jobs:
           - **Your greeting:** a ready-made one, or your own recording, and a different one for each WhatsApp account if you like.
           - **Backup by e-mail:** under **Alerts**, get an encrypted backup every week or month, and the morning after you change a setting. It opens only with the backup password you choose, which Ringmeow does not keep.
           - **Call history** now says when you answered or declined a call on your mobile. Such calls no longer count as missed.
-          - **Dark mode:** the Dashboard follows your phone or computer. Choose Light or Dark at the bottom of the menu.
+          - **Dark mode:** choose Dark under Appearance at the bottom of the menu, or Automatic to follow your phone or computer.
           - **Simple view:** turn off **Advanced** at the bottom of the menu to see only the pages you use, and choose which ones. Problems still show on the main page. Your menu stays as it is until you change it.
           - **Forgotten password:** a link on the sign-in page gives you a one-time code to choose a new admin password. It is e-mailed to you if your e-mail settings under **Alerts** are filled in, and can be read on the server. Anyone who can read that mailbox could use it, so turn on two-step verification, which stays on, or switch the e-mail off under **Passwords**.
           - **Household password:** let others in your home use the Dashboard without your admin password. They see the main page and only the pages you ticked under **Choose pages**; Ringmeow refuses the rest. Voicemail of an account with a PIN stays private. Set it under **Passwords**.
