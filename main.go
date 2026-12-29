@@ -356,7 +356,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		return err
 	}
 
-	ua, err := sipgo.NewUA(sipgo.WithUserAgent("Ringmeow"), sipgo.WithUserAgenTLSConfig(peerTLS))
+	ua, err := newSIPAgent(peerTLS)
 	if err != nil {
 		return errors.New("could not initialize SIP")
 	}

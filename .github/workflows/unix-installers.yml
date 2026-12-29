@@ -1080,6 +1080,7 @@ jobs:
           - **Your mobile phone in night mode:** WhatsApp on a mobile phone in Sleep or Do Not Disturb can decline a call, which ends it for Ringmeow too. Under **Voicemail**, **More options**, enter the hours, and voicemail answers at once between them. Do Not Disturb in Ringmeow is still for your home phones only.
           - **Dialling 1571** now says whose PIN it wants, and when **#** alone is enough.
           - Your phones keep working without any change. Extensions never use numbers people dial for help, such as 999, 112 or 101. If you manage the firewall yourself, the sound of calls now uses UDP ports 17000 to 17127 on Debian (before: 17000 to 17015).
+          - **Security:** a damaged answer from a device on your own network could stop Ringmeow ([GHSA-rmj7-xwp7-cp54](https://github.com/advisories/GHSA-rmj7-xwp7-cp54), in the SIP library). Such answers are now refused as they come in. Found with the help of the Aikido scanner.
 
           ### The Voicemail page on tablets and in small windows
 
