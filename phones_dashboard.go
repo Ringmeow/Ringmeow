@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 )
 
 // phonesView is what the Dashboard shows about extensions.
@@ -100,7 +99,7 @@ func (p *adminPasswords) ringChoices(shared *registrar, account string, lines []
 	return choices
 }
 
-func registerPhones(mux *http.ServeMux, passwords *adminPasswords, shared *registrar, find func(string) *pairing, linked func() []voicemailAccount,
+func registerPhones(mux *http.ServeMux, passwords *adminPasswords, shared *registrar, linked func() []voicemailAccount,
 	render func(http.ResponseWriter, *http.Request, int, string, bool, ...string)) {
 	save := func(act func(*http.Request) (string, error)) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
@@ -146,15 +145,18 @@ func registerPhones(mux *http.ServeMux, passwords *adminPasswords, shared *regis
 		return "Dial " + number + " on any phone to ring all the others.", nil
 	}))
 	mux.HandleFunc("POST /phones/rings", save(func(r *http.Request) (string, error) {
-		account := find(r.PostForm.Get("id"))
-		if account == nil {
+		// The form names the account whose phones it shows, not only its place in
+		// the list: another number may have been linked there since.
+		accounts, stamp := linked(), r.PostForm.Get("account")
+		at := slices.IndexFunc(accounts, func(a voicemailAccount) bool { return a.ID == stamp })
+		if at < 0 {
 			return "", errPairFirst
 		}
 		var lines []string
 		for _, key := range r.PostForm["line"] {
-			lines = append(lines, lineFromKey(key, linked()))
+			lines = append(lines, lineFromKey(key, accounts))
 		}
-		return "Saved which phones ring for this account.", passwords.setRings(r.Context(), account.sipIdentity(), lines)
+		return "Saved which phones ring for this account.", passwords.setRings(r.Context(), accounts[at].identity, lines)
 	}))
 	mux.HandleFunc("POST /phones/calls-from", save(func(r *http.Request) (string, error) {
 		chosen, accounts := make(map[string]string), linked()
@@ -180,7 +182,7 @@ func (p *adminPasswords) extensionStates(shared *registrar, linked []voicemailAc
 	if shared == nil {
 		return nil
 	}
-	state, now := p.forCall(), time.Now()
+	state := p.forCall()
 	lines := map[string]*registrar{sharedLine: shared}
 	for name, line := range state.routes {
 		lines[name] = line
@@ -191,10 +193,7 @@ func (p *adminPasswords) extensionStates(shared *registrar, linked []voicemailAc
 			continue
 		}
 		key := lineKey(name, linked)
-		states[key] = "Waiting for registration"
-		if line.registeredFrom(now).IsValid() {
-			states[key] = "Registered"
-		}
+		_, states[key] = line.registrationStatus()
 	}
 	return states
 }

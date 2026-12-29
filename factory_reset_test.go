@@ -38,6 +38,18 @@ func TestAResetIsStartedOrNotThere(t *testing.T) {
 	}
 }
 
+// CodeRabbit, 2026-12-29: a marker that nothing can read was not left.
+func TestAResetNeedsAMarkerThatCanBeRead(t *testing.T) {
+	log.SetOutput(io.Discard)
+	state := filepath.Join(t.TempDir(), "session.db")
+	if err := os.Mkdir(state+resetMarker, 0o700); err != nil { // it can neither be replaced nor read
+		t.Fatal(err)
+	}
+	if startReset(state, "key", func(string) error { return nil }) {
+		t.Error("started without a marker that counts")
+	}
+}
+
 // A marker that comes back after the reset, or was for other data, deletes
 // nothing.
 func TestAnOldResetMarkerDeletesNothing(t *testing.T) {

@@ -52,9 +52,8 @@ type bridge struct {
 	account  func() string
 	// lines are all lines that ring for this account, its own first; nil means
 	// only route. It must not wait.
-	lines       func() []*registrar
-	ringsAtOnce int
-	gate        *callGate
+	lines func() []*registrar
+	gate  *callGate
 }
 
 func (b *bridge) ringLines() []*registrar {
@@ -65,7 +64,7 @@ func (b *bridge) ringLines() []*registrar {
 }
 
 func (b *bridge) ringer() phoneRinger {
-	return phoneRinger{phone: b.phone, dialogs: b.dialogs, atOnce: b.ringsAtOnce, gate: b.gate, note: sipNote}
+	return phoneRinger{phone: b.phone, dialogs: b.dialogs, gate: b.gate, note: sipNote}
 }
 
 // record notes a call that never rang the home phones, such as a blocked one.
@@ -374,7 +373,7 @@ func (b *bridge) install(ctx context.Context, slot *callGate) *meowcaller.Client
 			go b.withheldCall(ctx, call, ended, accepted, route, slot)
 			return
 		}
-		if ring, answer, done, lines := slot.ringLines(ctx, groupID, b.ringLines()); len(lines) != 0 {
+		if ring, answer, done, lines := slot.ringLines(ctx, groupID, readyLines(b.ringLines())); len(lines) != 0 {
 			id := newCallID()
 			stillRinging := func(fn func()) bool { return slot.whileRinging(ring, fn) }
 			go func() {

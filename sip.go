@@ -34,7 +34,7 @@ type registrar struct {
 	address                  netip.AddrPort
 	bindingExpiry            time.Time
 	disabled                 bool
-	anyDevice                bool // a phone of its own: any approved device may use this login
+	phoneOf                  *registrar // set for a phone of its own: any device approved there may use this login
 }
 
 type sipNonce struct {
@@ -53,6 +53,9 @@ func (r *registrar) permitsPeer(addr netip.Addr) bool {
 	}
 	if home, bind := r.access.homeNetwork(); home.IsValid() {
 		return home.Contains(addr) && addr != bind
+	}
+	if r.phoneOf != nil { // as approved now, also by Add a phone since
+		return r.phoneOf.permitsPeer(addr)
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -73,7 +76,7 @@ func (r *registrar) acceptsRegister(addr netip.Addr) bool {
 	if !addr.IsValid() {
 		return false
 	}
-	if addr == r.device() || r.anyDevice && r.permitsPeer(addr) {
+	if addr == r.device() || r.phoneOf != nil && r.permitsPeer(addr) {
 		return true
 	}
 	if home, bind := r.access.homeNetwork(); home.IsValid() {

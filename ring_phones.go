@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"net/netip"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -31,11 +32,19 @@ func readyPhones(lines []*registrar) (phones []readyPhone) {
 	return phones
 }
 
+// readyLines leaves out the lines without a phone now, unless that is all.
+func readyLines(lines []*registrar) []*registrar {
+	ready := slices.DeleteFunc(slices.Clone(lines), func(line *registrar) bool { _, ok := line.target(); return !ok })
+	if len(ready) == 0 {
+		return lines
+	}
+	return ready
+}
+
 // phoneRinger rings home phones, for calls from WhatsApp and between phones.
 type phoneRinger struct {
 	phone   *diago.Diago
 	dialogs *sipDialogPeers
-	atOnce  int       // the most phones that ring for one call
 	gate    *callGate // keeps updates waiting; nil in tests
 	note    func(string)
 }
@@ -54,9 +63,6 @@ type answeredPhone struct {
 func (r phoneRinger) ring(ctx context.Context, phones []readyPhone, from *sip.FromHeader) (answeredPhone, bool) {
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
-	if r.atOnce > 0 && len(phones) > r.atOnce {
-		phones = phones[:r.atOnce]
-	}
 	answers := make(chan *answeredPhone, len(phones))
 	for _, phone := range phones {
 		go func() { answers <- r.ringOne(ctx, phone, from) }()

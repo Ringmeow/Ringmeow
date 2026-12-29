@@ -135,7 +135,10 @@ func syncFolder(folder string) error {
 // failing only means that a power cut before the restart may undo it.
 func startReset(state, key string, sync func(string) error) bool {
 	if err := saveAdminFile(state+resetMarker, resetMark(key)); err != nil {
-		if _, missing := os.Lstat(state + resetMarker); errors.Is(missing, fs.ErrNotExist) {
+		// Only a marker that the next start can read counts.
+		var mark string
+		raw, unreadable := os.ReadFile(state + resetMarker) // #nosec G304 -- Ringmeow's own data folder, set by the service
+		if unreadable != nil || json.Unmarshal(raw, &mark) != nil || mark != resetMark(key) {
 			return false
 		}
 	}

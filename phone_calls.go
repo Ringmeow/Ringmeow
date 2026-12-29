@@ -37,6 +37,8 @@ type phoneCall struct {
 // of a talk within the house.
 type phonesInUse struct {
 	mu    sync.Mutex
+	room  int // for sound, see soundRoom; 0 is no limit
+	used  int // of room: one for each phone that rings, two for a call
 	calls int
 	lines map[*registrar]int
 }
@@ -55,9 +57,17 @@ func (p *phonesInUse) take(caller *registrar, phones []readyPhone) (free []ready
 			free = append(free, phone)
 		}
 	}
+	if p.room > 0 {
+		if p.room-p.used < 2 {
+			return nil, nil, nil
+		}
+		free = free[:min(len(free), p.room-p.used)]
+	}
 	if len(free) == 0 {
 		return nil, nil, nil
 	}
+	sound := max(2, len(free))
+	p.used += sound
 	if p.lines == nil {
 		p.lines = make(map[*registrar]int)
 	}
@@ -82,11 +92,15 @@ func (p *phonesInUse) take(caller *registrar, phones []readyPhone) (free []ready
 		}
 	}
 	return free, func(winner *registrar) {
+			p.mu.Lock()
+			p.used, sound = p.used-sound+2, 2
+			p.mu.Unlock()
 			release(func(line *registrar) bool { return line == caller || line == winner })
 		}, sync.OnceFunc(func() {
 			release(func(*registrar) bool { return false })
 			p.mu.Lock()
 			p.calls--
+			p.used, sound = p.used-sound, 2
 			p.mu.Unlock()
 		})
 }

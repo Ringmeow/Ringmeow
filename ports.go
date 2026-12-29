@@ -22,19 +22,22 @@ type servicePorts struct {
 // phones need more ports, which the Debian package's firewall helper opens;
 // elsewhere, and if one of them is in use here already, it stays at eight.
 const (
-	soundFirst     = 17000
-	soundLast      = 17015
-	soundLastMore  = 17127
-	ringsAtOnce    = 5
-	ringsAtOnceAll = maxPhones + 10
+	soundFirst    = 17000
+	soundLast     = 17015
+	soundLastMore = 17127
 )
 
-func soundPorts(more string, ports servicePorts) (last, rings int) {
+// soundRoom shares them out: how many phones can ring for a WhatsApp call, and
+// how many calls between phones can use, ringing or talking. One is left for a
+// phone that listens to voicemail.
+type soundRoom struct{ rings, between int }
+
+func soundPorts(more string, ports servicePorts) (last int, room soundRoom) {
 	taken := func(port int) bool { return port > soundLast && port <= soundLastMore }
 	if more != "1" || taken(ports.Web) || taken(ports.SIP) {
-		return soundLast, ringsAtOnce
+		return soundLast, soundRoom{rings: 4, between: 3}
 	}
-	return soundLastMore, ringsAtOnceAll
+	return soundLastMore, soundRoom{rings: maxPhones + 10, between: maxPhones + 13}
 }
 
 func validHighPort(port int) bool {

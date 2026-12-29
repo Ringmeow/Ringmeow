@@ -75,8 +75,7 @@ func (v accountSIP) registrar(shared *registrar) *registrar {
 	}
 	line := &registrar{peer: peer, access: shared.access, protocol: shared.protocol, user: v.User, sip256: v.SHA256, sipMD5: v.MD5}
 	if v.Phone {
-		first, more := shared.devices()
-		line.anyDevice, line.approvedPeers = true, append(more, first)
+		line.phoneOf = shared
 	}
 	return line
 }

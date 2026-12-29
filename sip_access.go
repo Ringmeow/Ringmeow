@@ -195,9 +195,7 @@ func (r *registrar) approve(addr netip.Addr) {
 
 // approvedAlready reports whether addr needed no Add a phone on this line.
 func (r *registrar) approvedAlready(addr netip.Addr) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.anyDevice && containsAddr(r.approvedPeers, addr)
+	return r.phoneOf != nil && r.permitsPeer(addr)
 }
 
 // devices returns the line's own device and its saved extra addresses.

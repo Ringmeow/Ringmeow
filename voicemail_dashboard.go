@@ -191,6 +191,10 @@ func voicemailRoutes(mux *http.ServeMux, box *voicemailBox, passwords *adminPass
 		from, until := "", ""
 		if r.PostForm.Get("voicemail-night") == "yes" {
 			from, until = r.PostForm.Get("voicemail-night-from"), r.PostForm.Get("voicemail-night-to")
+			if from == "" || until == "" {
+				render(w, r, http.StatusBadRequest, "Enter when night mode starts and ends, such as 22:00 and 07:00.", false)
+				return
+			}
 		}
 		wanted, err := voicemailSettings{On: r.PostForm.Get("voicemail") == "yes", Off: off, PhoneOff: r.PostForm.Get("voicemail-phone") != "yes", Dial: r.PostForm.Get("voicemail-dial"), Mail: r.PostForm.Get("voicemail-mail") == "yes", MailTo: to, After: after, Keep: keep, NightFrom: from, NightTo: until, NightOff: nightOff}.validate()
 		if err != nil {

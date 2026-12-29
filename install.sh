@@ -3992,8 +3992,17 @@ cmd_after_restart() {
   remove_check_unit
   # Also when there is nothing: an earlier check's list no longer counts then.
   printf 'KEPT: %s\n' "$kept"
+  if [ -z "$problems" ] && ! rm -rf --one-file-system -- "$state"; then
+    # Option 13 checks once more and removes them then.
+    # Nothing is left to tidy up or to wait for.
+    mkdir -p "$state" || :
+    : >> "$state/before" || :
+    : >> "$state/outstanding" || :
+    obsolete > "$state/obsolete-before" || :
+    : > "$state/tidy-ok" || :
+    problems="the notes of the upgrade in $state could not be removed"
+  fi
   if [ -z "$problems" ]; then
-    rm -rf --one-file-system -- "$state"
     printf 'RESULT: %s The upgrade to Debian 13 finished and everything that was running before is running again.\n' "$(date -u '+%Y-%m-%d')"
   else
     # What was running before stays recorded, so option 13 can check again

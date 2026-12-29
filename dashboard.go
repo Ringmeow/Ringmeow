@@ -59,6 +59,7 @@ type accountStatus struct {
 	Number       int
 	FriendlyName string
 	Rings        []lineChoice `json:"-"`
+	RingsFor     string       `json:",omitempty"` // the linked account these phones are for
 	identity     string       // linked account identity, never sent to the browser
 	liveStatus
 }
@@ -411,7 +412,11 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			settings := passwords.snapshot()
 			identity := pair.sipIdentity()
 			status.AccountSIPPeer = settings.AccountSIP[identity].PeerIP
-			rows = append(rows, accountStatus{ID: pair.id, Number: i + 1, FriendlyName: settings.AccountNames[identity], identity: identity, liveStatus: status, CallerPolicy: settings.AccountCallerPolicies[identity], DND: settings.DND[identity], DNDHistory: settings.DNDHistory[identity]})
+			stamp := ""
+			if identity != "" {
+				stamp = pair.id + "-" + shortHash(identity)
+			}
+			rows = append(rows, accountStatus{ID: pair.id, RingsFor: stamp, Number: i + 1, FriendlyName: settings.AccountNames[identity], identity: identity, liveStatus: status, CallerPolicy: settings.AccountCallerPolicies[identity], DND: settings.DND[identity], DNDHistory: settings.DNDHistory[identity]})
 			if status.WhatsApp == "Connected" || (status.WhatsApp == "Reconnecting" && overview.WhatsApp != "Connected") {
 				overview.WhatsApp = status.WhatsApp
 			}
@@ -1146,7 +1151,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 	}
 	mux.HandleFunc("POST /test-ring", phoneTest)
 	registerMenu(mux, passwords, render)
-	registerPhones(mux, passwords, registry, findAccount, voicemailAccounts, render)
+	registerPhones(mux, passwords, registry, voicemailAccounts, render)
 	voicemailRoutes(mux, connection.voicemail, passwords, voicemailAccounts, render)
 	mux.HandleFunc("POST /calls/clear", func(w http.ResponseWriter, r *http.Request) {
 		if err := passwords.clearCalls(r.Context()); err != nil {

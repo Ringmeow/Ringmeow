@@ -802,6 +802,10 @@ func TestVoicemailOfAnAccountWithAPINIsPrivate(t *testing.T) {
 	if now := passwords.snapshot().Voicemail; now.After != 15 || now.Off["442"] || now.MailTo["442"] != "shop@example.com" || !now.PINs["442"].matches("2580") {
 		t.Fatalf("settings of the private account: %+v", now)
 	}
+	night := url.Values{"voicemail": {"yes"}, "voicemail-after": {"15"}, "voicemail-keep": {"30"}, "voicemail-night": {"yes"}, "voicemail-night-from": {""}, "voicemail-night-to": {""}}
+	if got := send(true, "POST", "/voicemail", night); got != 400 || passwords.snapshot().Voicemail.NightFrom != "" {
+		t.Error("night mode without times:", got)
+	}
 	// "All" means all they see.
 	if got := send(true, "POST", "/voicemail/message", url.Values{"action": {"delete"}, "id": {"all"}}); got != 200 {
 		t.Fatal(got)

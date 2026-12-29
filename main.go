@@ -392,7 +392,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		passwords.register(registry, req, tx)
 	})
 	dialogPeers := &sipDialogPeers{registrar: registry}
-	soundEnd, ringsAtOnce := soundPorts(setting("MORE_SOUND_PORTS"), ports)
+	soundEnd, room := soundPorts(setting("MORE_SOUND_PORTS"), ports)
 	media.RTPPortStart, media.RTPPortEnd = soundFirst, soundEnd
 	phone := diago.NewDiago(ua, diago.WithServer(server),
 		diago.WithTransport(diago.Transport{Transport: protocol, BindHost: bind.String(), BindPort: sipPort, TLSConf: sipTLS, MediaSRTP: secureRTP, TLSURINoSIPS: true, RewriteContact: true}),
@@ -424,7 +424,8 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 	connection.backupMailer = &backupMailer{backup: connection.backup, passwords: passwords, callers: callers, ports: connection.ports, send: sendMailWithFile, busy: callSlot.busy}
 	defer callSlot.close()
 	outgoing := &outgoingCalls{passwords: passwords, accounts: accounts, shared: registry, dialogs: dialogPeers, slot: callSlot, callers: callers, voicemail: voicemail,
-		ringer: phoneRinger{phone: phone, dialogs: dialogPeers, atOnce: ringsAtOnce, gate: callSlot, note: sipNote}}
+		ringer: phoneRinger{phone: phone, dialogs: dialogPeers, gate: callSlot, note: sipNote}}
+	outgoing.between.room, callSlot.atOnce = room.between, room.rings
 	dialogPeers.outgoing = outgoing
 	alertRoute := func(pair *pairing) (*registrar, error) {
 		account := pair.sipIdentity()
@@ -582,7 +583,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 				})
 			}
 		})
-		pair.calls = (&bridge{phone: phone, dialogs: dialogPeers, ringsAtOnce: ringsAtOnce, gate: callSlot, lines: func() []*registrar {
+		pair.calls = (&bridge{phone: phone, dialogs: dialogPeers, gate: callSlot, lines: func() []*registrar {
 			return passwords.forCall().ringLines(pair.sipIdentity(), registry)
 		}, route: func() *registrar {
 			target, _ := passwords.forCall().accountRoute(pair.sipIdentity(), registry)

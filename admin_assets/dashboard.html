@@ -521,15 +521,16 @@
             </div>
           </form>
         </details>{{end}}
-        {{if and .CanSetSIP .Rings}}<details class="add account-rings">
+        {{if and .CanSetSIP .Rings}}<details class="add account-rings" data-rings-for="{{.RingsFor}}">
           <summary>Phones that ring <span class="account-sip-status">{{range $i, $line := ticked .Rings}}{{if $i}}, {{end}}{{$line.Extension}}{{end}}</span></summary>
           <form action="/phones/rings" method="post">
-            <input type="hidden" name="token" value="{{$.FormToken}}"><input type="hidden" name="id" value="{{.ID}}">
+            <input type="hidden" name="token" value="{{$.FormToken}}"><input type="hidden" name="account" value="{{.RingsFor}}">
             <p class="detail">All ticked phones ring together when someone calls this account. A phone that rings for it can also listen to its voicemail.</p>
             {{range .Rings}}<label class="inline-choice"><input type="checkbox" name="line" value="{{.Key}}"{{if .Ticked}} checked{{end}}{{if .Own}} disabled{{end}}> <span><strong>{{.Extension}}</strong>{{if .Label}} · {{.Label}}{{end}}{{if .Own}} <span class="detail">· always rings</span>{{end}}</span></label>{{end}}
             <button>{{template "save-icon"}} Save phones that ring</button>
           </form>
         </details>{{end}}
+        <p class="detail account-rings-reload" hidden>Paired. <a href="/#pairing" data-reload>Reload this page</a> to choose which phones ring for this account.</p>
         {{if .CanSetSIP}}<details class="add account-caller-rules" id="account-rules-{{.ID}}" data-policy-account="{{.ID}}">
           <summary>Account caller rules · {{if eq .CallerPolicy.EffectiveMode "inherit"}}Inherit global policy{{else if eq .CallerPolicy.EffectiveMode "allow-list"}}Account allow list only{{else}}Allow all except blocked{{end}}</summary>
           <p class="detail"><strong>The global block list always takes priority.</strong> The account block list also applies in every mode. By default this account inherits the global call policy. Account-only mode uses this account's allow list instead of the global allow list.</p>
@@ -687,7 +688,7 @@
       <h2>Your phones</h2>
       <p class="detail">Each phone shows <strong>Online</strong> once it has connected (registered) with its number. Open <strong>Phone settings</strong> to see exactly what to enter on the phone.</p>
       {{if .SIPDeviceStatuses}}
-      <div class="sip-device-list" aria-label="Configured SIP devices">
+      <div class="sip-device-list" data-sip-device-list aria-label="Configured SIP devices">
         {{range .SIPDeviceStatuses}}<div class="overview-row sip-device-row" data-sip-device="{{.IP}}">
           <span class="overview-avatar sip-avatar" aria-hidden="true">☎</span>
           <div class="overview-row-details"><strong>{{if .Name}}{{.Name}}{{else}}{{.IP}}{{end}}</strong><p class="detail">{{if .Name}}{{.IP}} · {{end}}{{if .Primary}}Main phone{{else}}Additional phone{{end}}</p>

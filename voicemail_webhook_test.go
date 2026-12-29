@@ -93,6 +93,13 @@ func TestWebhookSaysHowManyMessages(t *testing.T) {
 	nothing("another event unticked")
 	settings.URLs = nil
 	nothing("turned off")
+	// Someone saved under the very words used for a caller without a number.
+	settings.URLs = []string{"http://192.168.1.20/hook"}
+	leave("named", "Unknown caller", "+447700900126", now.Add(2*time.Second))
+	sent = nil
+	if count.check(ctx, now); len(sent) != 1 || sent[0].Name != "Unknown caller" || sent[0].Number != "+447700900126" {
+		t.Fatalf("a saved name is lost: %+v", sent)
+	}
 	// Without a number and not in a list: there is no name to give either.
 	settings.URLs = []string{"http://192.168.1.20/hook"}
 	leave("hidden", callerLabel(caller{}), "", now.Add(3*time.Second))

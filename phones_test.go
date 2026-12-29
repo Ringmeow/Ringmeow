@@ -623,14 +623,13 @@ func TestPhonesOnTheDashboard(t *testing.T) {
 	shared := &registrar{user: "6001"}
 	p.initializeRoutes(shared)
 	const john, sarah = "447700900123@s.whatsapp.net", "447700900124@s.whatsapp.net"
-	pairs := map[string]*pairing{"a": {id: "a", identity: john}, "b": {id: "b", identity: sarah}}
 	linked := []voicemailAccount{{ID: "a-1", Name: "John", identity: john}, {ID: "b-1", Name: "Sarah", identity: sarah}}
 	own := phoneTestPassword + "6002"
 	if err := p.changeAccountSIP(t.Context(), shared, sarah, admin, "6002", own, own, "", false); err != nil {
 		t.Fatal(err)
 	}
 	mux, status, said := http.NewServeMux(), 0, ""
-	registerPhones(mux, p, shared, func(id string) *pairing { return pairs[id] }, func() []voicemailAccount { return linked },
+	registerPhones(mux, p, shared, func() []voicemailAccount { return linked },
 		func(_ http.ResponseWriter, _ *http.Request, code int, text string, _ bool, _ ...string) {
 			status, said = code, text
 		})
@@ -649,9 +648,9 @@ func TestPhonesOnTheDashboard(t *testing.T) {
 	post("/phones/add", 400, url.Values{"sip-user": {"202"}, "replacement": {password + "x"}, "confirmation": {password}, "current": {admin}})
 	post("/phones/rename", 200, url.Values{"line": {"phone/201"}, "name": {"Office"}})
 	post("/phones/rename", 400, url.Values{"line": {"shared"}, "name": {"x"}})
-	post("/phones/rings", 200, url.Values{"id": {"a"}, "line": {"phone/201", "own-b-1"}})
-	post("/phones/rings", 200, url.Values{"id": {"b"}, "line": {"phone/201"}})
-	post("/phones/rings", 400, url.Values{"id": {"c"}, "line": {"phone/201"}})
+	post("/phones/rings", 200, url.Values{"account": {"a-1"}, "line": {"phone/201", "own-b-1"}})
+	post("/phones/rings", 200, url.Values{"account": {"b-1"}, "line": {"phone/201"}})
+	post("/phones/rings", 400, url.Values{"account": {"a-2"}, "line": {"phone/201"}})
 	post("/phones/all", 200, url.Values{"number": {"20"}})
 	post("/phones/all", 400, url.Values{"number": {"999"}})
 	post("/phones/calls-from", 200, url.Values{"line": {"phone/201"}, "from-phone/201": {"b-1"}})
@@ -679,13 +678,19 @@ func TestPhonesOnTheDashboard(t *testing.T) {
 		t.Error("Sarah:", got)
 	}
 	for key := range p.extensionStates(shared, linked) {
-		if strings.Contains(key, "4477") {
+		if strings.Contains(key, "4477") || key == "" {
 			t.Error("an account number for the browser:", key)
 		}
 	}
+	if err := p.setSharedLineEnabled(t.Context(), shared, false); err != nil {
+		t.Fatal(err)
+	}
+	if state := p.extensionStates(shared, linked)["shared"]; state != "Disabled" {
+		t.Error("a line that is off shows as", state)
+	}
 	post("/phones/remove", 400, url.Values{"line": {"phone/201"}, "current": {"wrong"}})
 	post("/phones/remove", 200, url.Values{"line": {"phone/201"}, "current": {admin}})
-	if view := p.phonesView(shared, linked); len(view.Lines) != 2 || len(view.From) != 0 {
+	if view := p.phonesView(shared, linked); len(view.Lines) != 1 || len(view.From) != 0 {
 		t.Fatalf("after removing it: %+v", view)
 	}
 }
@@ -788,5 +793,72 @@ func TestAPhonePickedUpTooLateIsHungUp(t *testing.T) {
 		if time.Now().After(limit) {
 			t.Fatal("updates wait for ever")
 		}
+	}
+}
+
+// CodeRabbit, 2026-12-29: where there is room for the sound of eight phones,
+// calls between phones leave enough for a WhatsApp call and for voicemail.
+func TestCallsBetweenPhonesLeaveRoom(t *testing.T) {
+	_, room := soundPorts("", servicePorts{})
+	if room.rings+room.between+1 > (soundLast-soundFirst+1)/2 {
+		t.Fatal("more than there are ports for:", room)
+	}
+	if last, room := soundPorts("1", servicePorts{}); room.rings+room.between+1 > (last-soundFirst+1)/2 {
+		t.Fatal("more than there are ports for:", room)
+	}
+	use := phonesInUse{room: room.between}
+	phones := func(n int) (list []readyPhone) {
+		for range n {
+			list = append(list, readyPhone{line: &registrar{}})
+		}
+		return list
+	}
+	all, answered, done := use.take(&registrar{}, phones(6))
+	if len(all) != room.between {
+		t.Fatal("rings", len(all))
+	}
+	if free, _, _ := use.take(&registrar{}, phones(1)); free != nil {
+		t.Fatal("a second call while all the room is used")
+	}
+	answered(all[0].line)
+	if use.used != 2 {
+		t.Fatal("a call uses", use.used)
+	}
+	done()
+	answered(all[0].line)
+	if use.used != 0 || use.calls != 0 || len(use.lines) != 0 {
+		t.Fatal("left behind:", use.used, use.calls, use.lines)
+	}
+	gate, err := newCallGate("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate.atOnce = 3
+	lines := []*registrar{{}, {}, {}, {}}
+	_, _, first, rung := gate.ringLines(t.Context(), "group", lines[:2])
+	_, _, second, more := gate.ringLines(t.Context(), "group", lines)
+	if len(rung) != 2 || len(more) != 1 || more[0] != lines[2] {
+		t.Fatal("together", len(rung)+len(more))
+	}
+	first()
+	second()
+	if !gate.acquire() {
+		t.Fatal("the line is not free")
+	}
+}
+
+// CodeRabbit, 2026-12-29: Add a phone lets a new address in through one login.
+// The phones that were there already may use it too, without a restart.
+func TestAPhoneFollowsTheApprovedAddresses(t *testing.T) {
+	shared := &registrar{peer: mustAddr("192.168.50.20"), protocol: "udp"}
+	phone := accountSIP{User: "201", Phone: true}.registrar(shared)
+	account := accountSIP{User: "6002"}.registrar(shared)
+	added := mustAddr("192.168.50.21")
+	if !phone.acceptsRegister(mustAddr("192.168.50.20")) || phone.acceptsRegister(added) {
+		t.Fatal("before: only the approved address")
+	}
+	shared.approve(added)
+	if !phone.acceptsRegister(added) || account.acceptsRegister(added) {
+		t.Fatal("after: the phone, but not an account's own line")
 	}
 }
