@@ -223,14 +223,16 @@
           <label>Keep messages for<select name="voicemail-keep">{{range .Keeps}}<option value="{{.}}" {{if eq . $.Voicemail.Settings.KeepDays}}selected{{end}}>{{.}} days{{if eq . $.Voicemail.UsualKeep}} (usual){{end}}</option>{{end}}</select></label>
         </div>
         <button name="usual" value="yes" class="logout">Reset to the usual times</button>
+        <label class="inline-choice option-choice"><input type="checkbox" name="voicemail-quiet" value="yes" {{if .Settings.QuietNow}}checked{{end}}> Answer at once during <a href="#dnd-all">Do Not Disturb</a></label>
+        <p class="detail">For mobiles in night mode: WhatsApp can then end a call before voicemail answers. Set Do Not Disturb to the same hours and voicemail picks up first.</p>
         <h3 class="option-title voicemail-accounts-title">On your home phones</h3>
         <label class="inline-choice option-choice"><input type="checkbox" name="voicemail-phone" value="yes" {{if not .Settings.PhoneOff}}checked{{end}}> Listen by dialling a number</label>
-        <p class="detail">A phone on an account's own line hears that account's messages. On the shared line it hears those of every account that uses it. An account with its own line is heard only there, so the shared line does not take its PIN. Press 4 after the messages to change the greeting or PIN from the phone. Phones that sign in to Ringmeow themselves, such as a Yealink, also show their message light.</p>
+        <p class="detail">A phone hears the messages of every account that rings on it, and takes only their PINs. Choose which phones ring under <a href="#pairing">WhatsApp accounts</a>. Press 4 after the messages to change the greeting or PIN from the phone. Phones that sign in to Ringmeow themselves, such as a Yealink, also show their message light.</p>
         <div class="fields" data-alert-reveal="voicemail-phone">
           <label>Number to dial<input name="voicemail-dial" value="{{or .Settings.Dial "1571"}}" inputmode="tel" maxlength="7" pattern="\*?[0-9]{2,6}" autocomplete="off"><small>1571 is usual. Choose another, such as *97, if your phone system keeps it for itself.</small></label>
         </div>
         {{if gt (len .Greetings) 1}}<h3 class="option-title voicemail-accounts-title">WhatsApp accounts</h3>
-        <p class="detail">Untick an account that should not take messages. With e-mail on, its messages can go to someone else; leave the address blank for the one under Alerts. With a PIN, its messages can be heard on a home phone only by whoever knows it, and the household password does not show them; on a shared line, the PIN also chooses whose messages you hear.</p>
+        <p class="detail">Untick an account that should not take messages. With e-mail on, its messages can go to someone else; leave the address blank for the one under Alerts. With a PIN, its messages can be heard on a home phone only by whoever knows it, and the household password does not show them; on a phone for several accounts, the PIN also chooses whose messages you hear.</p>
         <ul class="voicemail-accounts">{{range .Greetings}}{{if ne .ID "all"}}
           <li><input type="hidden" name="voicemail-account" value="{{.ID}}"><label class="inline-choice option-choice"><input type="checkbox" name="voicemail-for-{{.ID}}" value="yes" {{if .On}}checked{{end}}> {{.Name}}</label>
           <input type="email" name="voicemail-to-{{.ID}}" value="{{.MailTo}}" maxlength="254" placeholder="The address under Alerts" autocomplete="off" aria-label="E-mail address for messages to {{.Name}}" data-alert-reveal="voicemail-mail">

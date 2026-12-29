@@ -529,18 +529,18 @@ func TestVoicemailTurnedOffWhileACallRings(t *testing.T) {
 	box := voicemailTestBox(t)
 	b := &bridge{voicemail: box}
 	offered := time.Now().Add(-box.after() + 60*time.Millisecond) // due in 60 ms
-	if !b.untilVoicemail(t.Context(), ringingCall{meowcaller.CallPhaseRinging}, offered) {
+	if !b.untilVoicemail(t.Context(), ringingCall{meowcaller.CallPhaseRinging}, offered, b.voicemail.after()) {
 		t.Fatal("voicemail did not take a ringing call")
 	}
 	if time.Since(offered) < box.after() {
 		t.Fatal("voicemail did not wait its full time")
 	}
-	if b.untilVoicemail(t.Context(), ringingCall{meowcaller.CallPhaseEnded}, offered) {
+	if b.untilVoicemail(t.Context(), ringingCall{meowcaller.CallPhaseEnded}, offered, b.voicemail.after()) {
 		t.Fatal("voicemail took a call that had ended")
 	}
 	offered = time.Now().Add(-box.after() + 60*time.Millisecond)
 	time.AfterFunc(20*time.Millisecond, func() { box.settings.Store(&voicemailSettings{}) })
-	if b.untilVoicemail(t.Context(), ringingCall{meowcaller.CallPhaseRinging}, offered) {
+	if b.untilVoicemail(t.Context(), ringingCall{meowcaller.CallPhaseRinging}, offered, b.voicemail.after()) {
 		t.Fatal("voicemail took a call after it was turned off")
 	}
 }

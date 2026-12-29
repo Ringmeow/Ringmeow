@@ -295,3 +295,23 @@ func TestHowACallEndedIsNeverLost(t *testing.T) {
 		t.Fatal(told, ended.outcome())
 	}
 }
+
+// John, 2026-12-28: his mobile in night mode ends a call within seconds.
+func TestVoicemailAtOnceDuringDoNotDisturb(t *testing.T) {
+	box := voicemailTestBox(t)
+	box.settings.Store(&voicemailSettings{On: true, After: 20})
+	if after := box.afterWithheld(callSilenced); after != 20*time.Second {
+		t.Fatal("not asked for:", after)
+	}
+	box.settings.Store(&voicemailSettings{On: true, After: 20, QuietNow: true})
+	for withheld, want := range map[string]time.Duration{callSilenced: 0, callBlocked: 20 * time.Second, callNotAnswered: 20 * time.Second} {
+		if after := box.afterWithheld(withheld); after != want {
+			t.Errorf("%s: %s, want %s", withheld, after, want)
+		}
+	}
+	b := &bridge{voicemail: box}
+	start := time.Now()
+	if !b.untilVoicemail(t.Context(), ringingCall{meowcaller.CallPhaseRinging}, start, 0) || time.Since(start) > time.Second {
+		t.Fatal("it did not answer at once")
+	}
+}

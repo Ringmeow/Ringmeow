@@ -464,7 +464,7 @@ func (b *bridge) forward(parent context.Context, call *meowcaller.Call, ended *c
 	// voicemailInstead waits its full time, however soon the phones were out
 	// of the question: the call still rings on WhatsApp.
 	voicemailInstead := func() {
-		if takeMessage && b.untilVoicemail(ctx, call, offered) && answer() {
+		if takeMessage && b.untilVoicemail(ctx, call, offered, b.voicemail.after()) && answer() {
 			message, stopped = b.takeMessage(ctx, call, identity), true
 		}
 	}
@@ -521,11 +521,11 @@ func (b *bridge) forward(parent context.Context, call *meowcaller.Call, ended *c
 	endedAt = time.Now() // before hanging up, which can wait for the phone
 }
 
-// untilVoicemail waits until voicemail may answer a call offered at offered.
+// untilVoicemail waits until voicemail may answer a call, after it was offered.
 // It reports false if the call ended or was answered on WhatsApp first, or
 // if voicemail was turned off meanwhile.
-func (b *bridge) untilVoicemail(ctx context.Context, call interface{ State() meowcaller.CallPhase }, offered time.Time) bool {
-	timer := time.NewTimer(time.Until(offered.Add(b.voicemail.after())))
+func (b *bridge) untilVoicemail(ctx context.Context, call interface{ State() meowcaller.CallPhase }, offered time.Time, after time.Duration) bool {
+	timer := time.NewTimer(time.Until(offered.Add(after)))
 	defer timer.Stop()
 	select {
 	case <-ctx.Done():
@@ -583,7 +583,7 @@ func (b *bridge) withheldCall(parent context.Context, call *meowcaller.Call, end
 		}
 		b.record(accepted.caller, outcome)
 	}()
-	if !b.untilVoicemail(ctx, call, offered) || !b.wanted(accepted.withheld) {
+	if !b.untilVoicemail(ctx, call, offered, b.voicemail.afterWithheld(accepted.withheld)) || !b.wanted(accepted.withheld) {
 		return
 	}
 	ring, answer, done, ok := slot.ring(ctx, "", route)

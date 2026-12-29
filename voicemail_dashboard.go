@@ -183,7 +183,7 @@ func voicemailRoutes(mux *http.ServeMux, box *voicemailBox, passwords *adminPass
 				}
 			}
 		}
-		wanted, err := voicemailSettings{On: r.PostForm.Get("voicemail") == "yes", Off: off, PhoneOff: r.PostForm.Get("voicemail-phone") != "yes", Dial: r.PostForm.Get("voicemail-dial"), Mail: r.PostForm.Get("voicemail-mail") == "yes", MailTo: to, After: after, Keep: keep}.validate()
+		wanted, err := voicemailSettings{On: r.PostForm.Get("voicemail") == "yes", Off: off, PhoneOff: r.PostForm.Get("voicemail-phone") != "yes", Dial: r.PostForm.Get("voicemail-dial"), Mail: r.PostForm.Get("voicemail-mail") == "yes", MailTo: to, After: after, Keep: keep, QuietNow: r.PostForm.Get("voicemail-quiet") == "yes"}.validate()
 		if err != nil {
 			render(w, r, http.StatusBadRequest, err.Error(), false)
 			return

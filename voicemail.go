@@ -34,7 +34,10 @@ type voicemailSettings struct {
 	On    bool `json:",omitempty"`
 	After int  `json:",omitempty"` // seconds before it answers; 0 means the default
 	Keep  int  `json:",omitempty"` // days a message is kept; 0 means the default
-	Mail  bool `json:",omitempty"` // e-mail each message, with the Alerts e-mail settings
+	// QuietNow: during Do Not Disturb it answers at once. A mobile in night
+	// mode can end a call for every linked device within seconds.
+	QuietNow bool `json:",omitempty"`
+	Mail     bool `json:",omitempty"` // e-mail each message, with the Alerts e-mail settings
 	// MailTo is where an account's messages go; without one, they go to the
 	// address under Alerts. Replaced, never changed.
 	MailTo map[string]string `json:",omitempty"`
@@ -208,6 +211,14 @@ func (v *voicemailBox) takes(account string) bool {
 
 func (v *voicemailBox) after() time.Duration {
 	return time.Duration(v.settings.Load().AfterSeconds()) * time.Second
+}
+
+// afterWithheld is after for a call that does not ring the home phones.
+func (v *voicemailBox) afterWithheld(withheld string) time.Duration {
+	if withheld == callSilenced && v.settings.Load().QuietNow {
+		return 0 // before a mobile in night mode ends the call
+	}
+	return v.after()
 }
 
 // useGreeting sets an account's greeting from 16 kHz mono samples; none
