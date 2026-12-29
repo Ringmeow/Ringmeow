@@ -296,22 +296,50 @@ func TestHowACallEndedIsNeverLost(t *testing.T) {
 	}
 }
 
-// John, 2026-12-28: his mobile in night mode ends a call within seconds.
-func TestVoicemailAtOnceDuringDoNotDisturb(t *testing.T) {
-	box := voicemailTestBox(t)
-	box.settings.Store(&voicemailSettings{On: true, After: 20})
-	if after := box.afterWithheld(callSilenced); after != 20*time.Second {
-		t.Fatal("not asked for:", after)
+// John, 2026-12-28: WhatsApp on a mobile in night mode declines a call, which
+// ends it here too. Do Not Disturb has nothing to do with it.
+func TestVoicemailWhileTheMobileIsInNightMode(t *testing.T) {
+	const account, other = "447700900123@s.whatsapp.net", "447700900124@s.whatsapp.net"
+	at := func(clock string) time.Time {
+		moment, err := time.ParseInLocation("15:04", clock, time.Local)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return moment
 	}
-	box.settings.Store(&voicemailSettings{On: true, After: 20, QuietNow: true})
-	for withheld, want := range map[string]time.Duration{callSilenced: 0, callBlocked: 20 * time.Second, callNotAnswered: 20 * time.Second} {
-		if after := box.afterWithheld(withheld); after != want {
-			t.Errorf("%s: %s, want %s", withheld, after, want)
+	over, err := voicemailSettings{On: true, NightFrom: "22:00", NightTo: "07:00", NightOff: map[string]bool{other: true}}.validate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := voicemailSettings{NightFrom: "13:00", NightTo: "14:30"}
+	for clock, want := range map[string][2]bool{"21:59": {}, "22:00": {true}, "00:00": {true}, "06:59": {true}, "07:00": {}, "13:00": {false, true}, "14:29": {false, true}, "14:30": {}} {
+		if got := [2]bool{over.night(account, at(clock)), day.night(account, at(clock))}; got != want {
+			t.Errorf("%s: %v, want %v", clock, got, want)
 		}
 	}
-	b := &bridge{voicemail: box}
+	if over.night(other, at("23:00")) || (voicemailSettings{On: true}).night(account, at("23:00")) {
+		t.Error("not for this account, or not set")
+	}
+	for _, bad := range [][2]string{{"22:00", ""}, {"", "07:00"}, {"25:00", "07:00"}, {"ten", "07:00"}, {"08:00", "08:00"}} {
+		if _, err := (voicemailSettings{NightFrom: bad[0], NightTo: bad[1]}).validate(); err == nil {
+			t.Errorf("%q was accepted", bad)
+		}
+	}
+
+	box := voicemailTestBox(t)
+	b := &bridge{voicemail: box, account: func() string { return account }}
+	box.settings.Store(&over)
+	if !b.nightMode(at("23:30")) || b.nightMode(at("12:00")) {
+		t.Error("night mode is not followed")
+	}
+	off := over
+	off.Off = map[string]bool{account: true}
+	box.settings.Store(&off)
+	if b.nightMode(at("23:30")) {
+		t.Error("voicemail does not answer for this account: its phones must ring")
+	}
 	start := time.Now()
-	if !b.untilVoicemail(t.Context(), ringingCall{meowcaller.CallPhaseRinging}, start, 0) || time.Since(start) > time.Second {
-		t.Fatal("it did not answer at once")
+	if box.settings.Store(&over); !b.untilVoicemail(t.Context(), ringingCall{meowcaller.CallPhaseRinging}, start, 0) || time.Since(start) > time.Second {
+		t.Error("it did not answer at once")
 	}
 }

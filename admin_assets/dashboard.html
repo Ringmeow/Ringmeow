@@ -223,8 +223,16 @@
           <label>Keep messages for<select name="voicemail-keep">{{range .Keeps}}<option value="{{.}}" {{if eq . $.Voicemail.Settings.KeepDays}}selected{{end}}>{{.}} days{{if eq . $.Voicemail.UsualKeep}} (usual){{end}}</option>{{end}}</select></label>
         </div>
         <button name="usual" value="yes" class="logout">Reset to the usual times</button>
-        <label class="inline-choice option-choice"><input type="checkbox" name="voicemail-quiet" value="yes" {{if .Settings.QuietNow}}checked{{end}}> Answer at once during <a href="#dnd-all">Do Not Disturb</a></label>
-        <p class="detail">For mobiles in night mode: WhatsApp can then end a call before voicemail answers. Set Do Not Disturb to the same hours and voicemail picks up first.</p>
+        <h3 class="option-title voicemail-accounts-title">Night mode on your mobile</h3>
+        <label class="inline-choice option-choice"><input type="checkbox" name="voicemail-night" value="yes" {{if .Settings.NightFrom}}checked{{end}}> My mobile is in night mode every night</label>
+        <p class="detail">On a mobile in night mode, such as an iPhone in Sleep or Do Not Disturb, WhatsApp can decline a call. That ends it here too. Between these times voicemail answers at once, before that happens, so your home phones do not ring. Do Not Disturb in Ringmeow is separate.</p>
+        <div data-alert-reveal="voicemail-night">
+          <div class="fields">
+            <label>From<input type="time" name="voicemail-night-from" value="{{or .Settings.NightFrom "22:00"}}"></label>
+            <label>To<input type="time" name="voicemail-night-to" value="{{or .Settings.NightTo "07:00"}}"></label>
+          </div>
+          {{if gt (len .Greetings) 1}}<div class="night-accounts">{{range .Greetings}}{{if ne .ID "all"}}<label class="inline-choice"><input type="checkbox" name="voicemail-night-for-{{.ID}}" value="yes" {{if .Night}}checked{{end}}> {{.Name}}</label>{{end}}{{end}}</div>{{end}}
+        </div>
         <h3 class="option-title voicemail-accounts-title">On your home phones</h3>
         <label class="inline-choice option-choice"><input type="checkbox" name="voicemail-phone" value="yes" {{if not .Settings.PhoneOff}}checked{{end}}> Listen by dialling a number</label>
         <p class="detail">A phone hears the messages of every account that rings on it, and takes only their PINs. Choose which phones ring under <a href="#pairing">WhatsApp accounts</a>. Press 4 after the messages to change the greeting or PIN from the phone. Phones that sign in to Ringmeow themselves, such as a Yealink, also show their message light.</p>

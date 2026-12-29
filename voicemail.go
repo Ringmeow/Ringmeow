@@ -34,10 +34,14 @@ type voicemailSettings struct {
 	On    bool `json:",omitempty"`
 	After int  `json:",omitempty"` // seconds before it answers; 0 means the default
 	Keep  int  `json:",omitempty"` // days a message is kept; 0 means the default
-	// QuietNow: during Do Not Disturb it answers at once. A mobile in night
-	// mode can end a call for every linked device within seconds.
-	QuietNow bool `json:",omitempty"`
-	Mail     bool `json:",omitempty"` // e-mail each message, with the Alerts e-mail settings
+	// NightFrom and NightTo ("22:00"; "" when not used) are when the mobiles
+	// are in night mode. WhatsApp on them then declines a call, which ends it
+	// for every linked device, so voicemail answers at once. NightOff has the
+	// accounts this is not for. Replaced, never changed.
+	NightFrom string          `json:",omitempty"`
+	NightTo   string          `json:",omitempty"`
+	NightOff  map[string]bool `json:",omitempty"`
+	Mail      bool            `json:",omitempty"` // e-mail each message, with the Alerts e-mail settings
 	// MailTo is where an account's messages go; without one, they go to the
 	// address under Alerts. Replaced, never changed.
 	MailTo map[string]string `json:",omitempty"`
@@ -95,6 +99,14 @@ func (s voicemailSettings) validate() (voicemailSettings, error) {
 	}
 	if s.Dial != "" && !validVoicemailDial(s.Dial) {
 		return s, errors.New("Choose a voicemail number of 2 to 6 digits, such as 1571 or *97, that is not an emergency number.")
+	}
+	if s.NightFrom != "" || s.NightTo != "" {
+		from, wrong := time.Parse("15:04", s.NightFrom)
+		to, wrongTo := time.Parse("15:04", s.NightTo)
+		if wrong != nil || wrongTo != nil || from.Equal(to) {
+			return s, errors.New("Enter when night mode starts and ends, such as 22:00 and 07:00.")
+		}
+		s.NightFrom, s.NightTo = from.Format("15:04"), to.Format("15:04")
 	}
 	to := make(map[string]string)
 	for account, address := range s.MailTo {
@@ -213,12 +225,18 @@ func (v *voicemailBox) after() time.Duration {
 	return time.Duration(v.settings.Load().AfterSeconds()) * time.Second
 }
 
-// afterWithheld is after for a call that does not ring the home phones.
-func (v *voicemailBox) afterWithheld(withheld string) time.Duration {
-	if withheld == callSilenced && v.settings.Load().QuietNow {
-		return 0 // before a mobile in night mode ends the call
+// night reports whether the account's mobile is in night mode at now, by this
+// computer's clock. It never waits.
+func (s voicemailSettings) night(account string, now time.Time) bool {
+	from, to := s.NightFrom, s.NightTo
+	if from == "" || to == "" || s.NightOff[account] {
+		return false
 	}
-	return v.after()
+	at := now.Format("15:04")
+	if from < to {
+		return from <= at && at < to
+	}
+	return from <= at || at < to
 }
 
 // useGreeting sets an account's greeting from 16 kHz mono samples; none

@@ -239,6 +239,15 @@ func (b *bridge) withheldReason(identity caller) string {
 	return ""
 }
 
+// nightMode reports whether voicemail answers calls to the account at once now.
+func (b *bridge) nightMode(now time.Time) bool {
+	account := ""
+	if b.account != nil {
+		account = b.account()
+	}
+	return b.voicemail.takes(account) && b.voicemail.settings.Load().night(account, now)
+}
+
 // takesMessages reports whether voicemail answers for the account called.
 func (b *bridge) takesMessages() bool {
 	account := ""
@@ -267,6 +276,9 @@ type admittedCall struct {
 	// voicemail takes (Do Not Disturb, no phone online, or a caller
 	// who is not on the allow list), else "".
 	withheld string
+	// atOnce: voicemail answers without waiting, before the mobile in night
+	// mode ends the call.
+	atOnce bool
 }
 
 func (b *bridge) install(ctx context.Context, slot *callGate) *meowcaller.Client {
@@ -317,7 +329,12 @@ func (b *bridge) install(ctx context.Context, slot *callGate) *meowcaller.Client
 			b.record(identity, withheld)
 			return false
 		}
-		entry := &admittedCall{caller: identity, group: group, withheld: withheld}
+		night := !group && b.nightMode(time.Now())
+		if night && withheld == "" {
+			b.note("The mobile is in night mode, so voicemail takes the call")
+			withheld = callNotAnswered
+		}
+		entry := &admittedCall{caller: identity, group: group, withheld: withheld, atOnce: night}
 		if _, duplicate := admitted.LoadOrStore(offer.CallID, entry); duplicate {
 			return false
 		}
@@ -567,6 +584,10 @@ func (b *bridge) withheldCall(parent context.Context, call *meowcaller.Call, end
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	ended.whenEnded(cancel)
+	after := b.voicemail.after()
+	if accepted.atOnce {
+		after = 0
+	}
 	outcome, answered := accepted.withheld, false
 	var message *keptMessage
 	defer func() {
@@ -583,7 +604,7 @@ func (b *bridge) withheldCall(parent context.Context, call *meowcaller.Call, end
 		}
 		b.record(accepted.caller, outcome)
 	}()
-	if !b.untilVoicemail(ctx, call, offered, b.voicemail.afterWithheld(accepted.withheld)) || !b.wanted(accepted.withheld) {
+	if !b.untilVoicemail(ctx, call, offered, after) || !b.wanted(accepted.withheld) {
 		return
 	}
 	ring, answer, done, ok := slot.ring(ctx, "", route)

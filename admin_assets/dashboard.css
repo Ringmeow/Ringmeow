@@ -484,6 +484,7 @@ html.christmas { background: #f5f7f2; --accent: #176044; --muted: #53685d; }
 .device-remove-settings[open] { margin-top: 6px; }
 .copy-button { margin-left: 6px; min-height: 0; padding: 1px 8px; font-size: .72rem; }
 .extension-number { width: auto; min-width: 42px; height: 34px; padding: 0 10px; border-radius: 10px; font-size: .95rem; font-weight: 750; font-variant-numeric: tabular-nums; }
+.night-accounts { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 4px 0 10px; }
 .ring-all { display: flex; align-items: flex-end; gap: 10px 12px; flex-wrap: wrap; margin: 18px 0 28px; }
 .ring-all label { flex: 0 1 240px; }
 .ring-all .detail { flex: 1 0 100%; margin: 0; }
