@@ -151,6 +151,22 @@ leftover; echo running > "$T/state/status"; sh "$T/purge.sh" > "$T/out" 2>&1; ke
 for status in failed running check-failed restart-needed; do
   leftover; echo "$status" > "$T/status"; sh "$T/purge.sh" > "$T/out" 2>&1; kept "it is not finished ($status)"
 done
+# When the notes cannot be deleted, their log stays, and the uninstall does not
+# say that everything is gone (CodeRabbit, PR #35).
+{
+  echo 'rm() { case "$*" in *"$T/state"*) echo "rm: cannot remove notes" >&2; return 1 ;; esac; command rm "$@"; }'
+  sed 's/^run_as_root() .*/run_as_root() { case "$1" in sh) shift 2; body=$1; shift 2; set -- "$@"; ( eval "$body" ) ;; *) "$@" ;; esac; }; os_upgrade_status() { cat "$T\/status"; }/; /^os_upgrade_purge$/d' "$T/purge.sh"
+  echo 'operation=purge'
+  sed -n '/^    if \[ "$operation" = purge \]; then$/,/^    else$/p' "$script" | sed "s#/var/lib/ringmeow\$#$T/data#; s/^    else\$/    fi/"
+} > "$T/uninstalled.sh"
+grep -q 'if ! os_upgrade_purge' "$T/uninstalled.sh" && grep -qF -- "-- $T/data" "$T/uninstalled.sh" || fail 'the end of the uninstall was not found'
+leftover; mkdir -p "$T/data"
+if sh "$T/uninstalled.sh" > "$T/out" 2>&1; then cat "$T/out"; fail 'the uninstall succeeds although notes were left behind'; fi
+kept 'the notes could not be deleted'
+grep -qF "To remove them: sudo rm -rf $T/state $T/upgrade.log" "$T/out" && ! grep -q 'local data were removed' "$T/out" || { cat "$T/out"; fail 'it says that everything is gone'; }
+[ ! -e "$T/data" ] || fail 'the data of Ringmeow was kept'
+sed -i '/^rm() /d' "$T/uninstalled.sh"; leftover
+sh "$T/uninstalled.sh" > "$T/out" 2>&1 && [ ! -e "$T/state" ] && [ ! -e "$T/upgrade.log" ] && grep -q 'local data were removed' "$T/out" || { cat "$T/out"; fail 'the uninstall failed'; }
 rm -rf "$T/state" "$T/upgrade.log" "$T/status"
 
 # Watching an upgrade: while the C library is replaced, systemctl and sleep
