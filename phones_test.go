@@ -631,6 +631,7 @@ func TestPhonesOnTheDashboard(t *testing.T) {
 	if err := p.changeAccountSIP(t.Context(), shared, sarah, admin, "6002", own, own, "", false); err != nil {
 		t.Fatal(err)
 	}
+	p.values.Extensions = nil // chosen by hand below
 	mux, status, said := http.NewServeMux(), 0, ""
 	registerPhones(mux, p, shared, func() []voicemailAccount { return linked },
 		func(_ http.ResponseWriter, _ *http.Request, code int, text string, _ bool, _ ...string) {
