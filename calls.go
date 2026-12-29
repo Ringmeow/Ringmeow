@@ -146,7 +146,20 @@ func (p *adminPasswords) noteCall(ctx context.Context, entry callLogEntry) error
 		// out of order, so the whole list is put right.
 		calls := append([]callLogEntry{entry}, v.RecentCalls...)
 		slices.SortStableFunc(calls, func(a, b callLogEntry) int { return b.At.Compare(a.At) })
-		v.RecentCalls = calls[:min(len(calls), maxRecentCalls)]
+		// The oldest goes when there are too many. Calls dated later than now
+		// are from before the clock was put back: they go first, or they would
+		// push out every new call until their time comes.
+		for now := time.Now(); len(calls) > maxRecentCalls; {
+			oldest := len(calls) - 1
+			for i := oldest; i >= 0; i-- {
+				if calls[i].At.After(now) {
+					oldest = i
+					break
+				}
+			}
+			calls = slices.Delete(calls, oldest, oldest+1)
+		}
+		v.RecentCalls = calls
 		// Read under the same lock as the call is recorded, so a webhook
 		// change saved afterwards cannot apply to this call.
 		saved = p.webhookStateLocked()

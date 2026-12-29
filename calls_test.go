@@ -98,6 +98,37 @@ func TestCallHistoryIsInTheOrderOfItsTimes(t *testing.T) {
 	}
 }
 
+// CodeRabbit, 2026-12-29: with a full list from before the clock was put back,
+// new calls must not be the ones that go.
+func TestNewCallsStayAfterTheClockWasPutBack(t *testing.T) {
+	db, err := openSessionDB(filepath.Join(t.TempDir(), "state.db"), strings.Repeat("c5", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	p, err := loadAdminPasswords(t.Context(), db, "", "6001", "admin password for the clock", "shared SIP password for the clock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Add(-time.Hour)
+	if err := p.update(t.Context(), func(v *passwordValues) {
+		for i := range maxRecentCalls {
+			v.RecentCalls = append(v.RecentCalls, callLogEntry{At: now.Add(24*time.Hour - time.Duration(i)*time.Minute), Caller: "before", Outcome: callAnswered})
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 3 {
+		if err := p.noteCall(t.Context(), callLogEntry{At: now.Add(time.Duration(i) * time.Minute), Caller: fmt.Sprint(i), Outcome: callAnswered}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	calls := p.snapshot().RecentCalls
+	if n := len(calls); n != maxRecentCalls || calls[n-3].Caller+calls[n-2].Caller+calls[n-1].Caller != "210" || calls[0].Caller != "before" {
+		t.Fatalf("%d calls, the last %+v", n, calls[n-3:])
+	}
+}
+
 func TestRecentCallRowsNameAccounts(t *testing.T) {
 	zone := time.FixedZone("test", 0)
 	rows := recentCallRows([]callLogEntry{
