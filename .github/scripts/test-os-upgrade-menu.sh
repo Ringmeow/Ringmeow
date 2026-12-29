@@ -163,7 +163,7 @@ grep -q 'if ! os_upgrade_purge' "$T/uninstalled.sh" && grep -qF -- "-- $T/data" 
 leftover; mkdir -p "$T/data"
 if sh "$T/uninstalled.sh" > "$T/out" 2>&1; then cat "$T/out"; fail 'the uninstall succeeds although notes were left behind'; fi
 kept 'the notes could not be deleted'
-grep -qF "To remove them: sudo rm -rf $T/state $T/upgrade.log" "$T/out" && ! grep -q 'local data were removed' "$T/out" || { cat "$T/out"; fail 'it says that everything is gone'; }
+grep -qF "but not all notes of the upgrade to Debian 13 in $T/state (see the error above)" "$T/out" && ! grep -q "rm -rf" "$T/out" && ! grep -q 'local data were removed' "$T/out" || { cat "$T/out"; fail 'it says that everything is gone'; }
 [ ! -e "$T/data" ] || fail 'the data of Ringmeow was kept'
 sed -i '/^rm() /d' "$T/uninstalled.sh"; leftover
 sh "$T/uninstalled.sh" > "$T/out" 2>&1 && [ ! -e "$T/state" ] && [ ! -e "$T/upgrade.log" ] && grep -q 'local data were removed' "$T/out" || { cat "$T/out"; fail 'the uninstall failed'; }

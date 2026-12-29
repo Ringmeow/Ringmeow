@@ -4911,7 +4911,8 @@ case "${1:-}" in
     if [ "$operation" = purge ]; then
       run_as_root rm -rf --one-file-system -- /var/lib/ringmeow
       if ! os_upgrade_purge; then
-        printf 'Ringmeow and its data were removed, but not all notes of the upgrade to Debian 13. To remove them: sudo rm -rf %s %s\n' "$os_upgrade_state" "$os_upgrade_log" >&2
+        # No rm -rf to copy: it would skip the guards above.
+        printf 'Ringmeow and its data were removed, but not all notes of the upgrade to Debian 13 in %s (see the error above). Once that is fixed, uninstall Ringmeow with all its data again to finish.\n' "$os_upgrade_state" >&2
         exit 1
       fi
       printf 'Ringmeow and its local data were removed.\n'
