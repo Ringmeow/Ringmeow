@@ -54,6 +54,7 @@ type bridge struct {
 	// only route. It must not wait.
 	lines func() []*registrar
 	gate  *callGate
+	sound soundShare
 }
 
 func (b *bridge) ringLines() []*registrar {
@@ -64,7 +65,7 @@ func (b *bridge) ringLines() []*registrar {
 }
 
 func (b *bridge) ringer() phoneRinger {
-	return phoneRinger{phone: b.phone, dialogs: b.dialogs, gate: b.gate, note: sipNote}
+	return phoneRinger{phone: b.phone, dialogs: b.dialogs, sound: b.sound, gate: b.gate, note: sipNote}
 }
 
 // record notes a call that never rang the home phones, such as a blocked one.
@@ -373,7 +374,7 @@ func (b *bridge) install(ctx context.Context, slot *callGate) *meowcaller.Client
 			go b.withheldCall(ctx, call, ended, accepted, route, slot)
 			return
 		}
-		if ring, answer, done, lines := slot.ringLines(ctx, groupID, readyLines(b.ringLines())); len(lines) != 0 {
+		if ring, answer, done, lines := slot.ringLines(ctx, groupID, b.ringLines()); len(lines) != 0 {
 			id := newCallID()
 			stillRinging := func(fn func()) bool { return slot.whileRinging(ring, fn) }
 			go func() {
@@ -508,7 +509,7 @@ func (b *bridge) forward(parent context.Context, call *meowcaller.Call, ended *c
 		}
 	})
 	b.note("Sending SIP INVITE to the SIP devices")
-	phone, ok := b.ringer().ring(ring, phones, from)
+	phone, ok := b.ringer().ring(ring, phones, from, false)
 	stopRing()
 	if !ok {
 		b.note("SIP call did not connect")

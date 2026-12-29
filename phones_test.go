@@ -40,6 +40,7 @@ type homePhone struct {
 	phone    *diago.Diago
 	client   *sipgo.Client
 	rang     atomic.Int32
+	now      atomic.Bool
 	shown    atomic.Pointer[string] // who rang it
 	answer   chan bool              // true picks up, false refuses
 	talking  chan *talk
@@ -133,6 +134,8 @@ func (p *homePhone) ringing(d *diago.DialogServerSession) {
 	name := d.InviteRequest.From().DisplayName + " " + d.FromUser()
 	p.shown.Store(&name)
 	p.rang.Add(1)
+	p.now.Store(true)
+	defer p.now.Store(false)
 	if d.Ringing() != nil {
 		return
 	}
@@ -769,13 +772,13 @@ func TestAPhonePickedUpTooLateIsHungUp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ringer := phoneRinger{phone: ringmeow, dialogs: &sipDialogPeers{}, gate: gate, note: func(string) {}}
+	ringer := phoneRinger{phone: ringmeow, dialogs: &sipDialogPeers{}, gate: gate, sound: make(soundShare, 1), note: func(string) {}}
 	phones := []readyPhone{{line: &registrar{protocol: "udp"}, target: sip.Uri{User: "201", Host: "127.0.0.1", Port: port}, peer: mustAddr("127.0.0.1")}}
 	ctx, giveUp := context.WithCancel(t.Context())
 	defer giveUp()
 	go func() { <-ringing; giveUp() }()
 	gate.hold() // as the call itself does
-	if _, ok := ringer.ring(ctx, phones, &sip.FromHeader{Address: sip.Uri{User: "202", Host: "ringmeow.local"}}); ok {
+	if _, ok := ringer.ring(ctx, phones, &sip.FromHeader{Address: sip.Uri{User: "202", Host: "ringmeow.local"}}, false); ok {
 		t.Fatal("connected after giving up")
 	}
 	gate.letGo()
@@ -784,6 +787,9 @@ func TestAPhonePickedUpTooLateIsHungUp(t *testing.T) {
 	case <-bye:
 	case <-time.After(10 * time.Second):
 		t.Fatal("the phone was not hung up")
+	}
+	if len(ringer.sound) != 1 {
+		t.Error("its ports were given away before it was hung up")
 	}
 	if acks.Load() == 0 || holds() != 1 {
 		t.Errorf("ACKs %d; %d calls keep an update waiting while the phone is hung up", acks.Load(), holds())
@@ -796,55 +802,98 @@ func TestAPhonePickedUpTooLateIsHungUp(t *testing.T) {
 	}
 }
 
-// CodeRabbit, 2026-12-29: where there is room for the sound of eight phones,
-// calls between phones leave enough for a WhatsApp call and for voicemail.
-func TestCallsBetweenPhonesLeaveRoom(t *testing.T) {
-	_, room := soundPorts("", servicePorts{})
-	if room.rings+room.between+1 > (soundLast-soundFirst+1)/2 {
-		t.Fatal("more than there are ports for:", room)
-	}
-	if last, room := soundPorts("1", servicePorts{}); room.rings+room.between+1 > (last-soundFirst+1)/2 {
-		t.Fatal("more than there are ports for:", room)
-	}
-	use := phonesInUse{room: room.between}
-	phones := func(n int) (list []readyPhone) {
-		for range n {
-			list = append(list, readyPhone{line: &registrar{}})
+// CodeRabbit and Codex, 2026-12-29: where there are ports for the sound of eight
+// phones, none takes what another needs, and a call that was answered always
+// has its own.
+func TestThePortsForSoundAreShared(t *testing.T) {
+	for _, more := range []string{"", "1"} {
+		if last, room := soundPorts(more, servicePorts{}); room.whatsapp+room.between+1 > (last-soundFirst+1)/2 {
+			t.Fatal("more than there are ports for:", room)
 		}
-		return list
 	}
-	all, answered, done := use.take(&registrar{}, phones(6))
-	if len(all) != room.between {
-		t.Fatal("rings", len(all))
+	h := newHouse(t)
+	h.calls.ringer.sound = make(soundShare, 3)
+	kitchen := h.signIn("6001", media.CodecAudioAlaw)
+	var others []*homePhone
+	for _, number := range []string{"201", "202", "203"} {
+		others = append(others, h.addPhone(number, "", media.CodecAudioAlaw))
 	}
-	if free, _, _ := use.take(&registrar{}, phones(1)); free != nil {
-		t.Fatal("a second call while all the room is used")
+	rang := func() (n int32) {
+		for _, p := range others {
+			n += p.rang.Load()
+		}
+		return n
 	}
-	answered(all[0].line)
-	if use.used != 2 {
-		t.Fatal("a call uses", use.used)
+	for range 3 { // at once after the last
+		before := rang()
+		go func() {
+			h.eventually("two to ring, and the third once one of them refuses", func() bool { return rang() == before+2 })
+			time.Sleep(100 * time.Millisecond)
+			if rang() != before+2 {
+				t.Error("more phones ring than there are ports for")
+			}
+			var first *homePhone
+			for _, p := range others {
+				if p.now.Load() {
+					first = p
+					break
+				}
+			}
+			first.answer <- false
+			h.eventually("the third", func() bool { return rang() == before+3 })
+			for _, p := range others {
+				if p != first && p.now.Load() {
+					p.answer <- true
+					return
+				}
+			}
+		}()
+		mine, code := kitchen.dial(h.ctx, "10")
+		if mine == nil {
+			t.Fatal("not connected:", code)
+		}
+		h.eventually("sound", func() bool { return mine.hz.Load() > 300 })
+		if call, code := others[0].dial(h.ctx, "6001"); call != nil || code != 486 {
+			t.Error("a second call has no ports, or a phone in use:", code)
+		}
+		mine.hang()
+		h.eventually("everything given back", func() bool { return len(h.calls.ringer.sound) == 0 })
+		h.allFree()
+		for _, p := range others {
+			for len(p.talking) != 0 {
+				<-p.talking
+			}
+		}
 	}
-	done()
-	answered(all[0].line)
-	if use.used != 0 || use.calls != 0 || len(use.lines) != 0 {
-		t.Fatal("left behind:", use.used, use.calls, use.lines)
+}
+
+// A phone that is slow to stop keeps its ports; the caller has its own.
+func TestASlowPhoneKeepsItsPorts(t *testing.T) {
+	share := make(soundShare, 2)
+	if first, second, third := share.takeNow(), share.takeNow(), share.takeNow(); !first || !second || third {
+		t.Fatal("not two")
 	}
-	gate, err := newCallGate("")
-	if err != nil {
-		t.Fatal(err)
+	ctx, stop := context.WithCancel(t.Context())
+	got := make(chan bool, 1)
+	go func() { got <- share.take(ctx) }()
+	select {
+	case <-got:
+		t.Fatal("a third")
+	case <-time.After(30 * time.Millisecond):
 	}
-	gate.atOnce = 3
-	lines := []*registrar{{}, {}, {}, {}}
-	_, _, first, rung := gate.ringLines(t.Context(), "group", lines[:2])
-	_, _, second, more := gate.ringLines(t.Context(), "group", lines)
-	if len(rung) != 2 || len(more) != 1 || more[0] != lines[2] {
-		t.Fatal("together", len(rung)+len(more))
+	share.give()
+	if !<-got {
+		t.Fatal("not taken when one was given back")
 	}
-	first()
-	second()
-	if !gate.acquire() {
-		t.Fatal("the line is not free")
+	stop()
+	if share.take(ctx) {
+		t.Fatal("taken for a call that is over")
 	}
+	var none soundShare
+	if !none.takeNow() || !none.take(ctx) {
+		t.Fatal("nil has no limit")
+	}
+	none.give()
 }
 
 // CodeRabbit, 2026-12-29: Add a phone lets a new address in through one login.

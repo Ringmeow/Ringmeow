@@ -393,6 +393,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 	})
 	dialogPeers := &sipDialogPeers{registrar: registry}
 	soundEnd, room := soundPorts(setting("MORE_SOUND_PORTS"), ports)
+	whatsappSound := make(soundShare, room.whatsapp)
 	media.RTPPortStart, media.RTPPortEnd = soundFirst, soundEnd
 	phone := diago.NewDiago(ua, diago.WithServer(server),
 		diago.WithTransport(diago.Transport{Transport: protocol, BindHost: bind.String(), BindPort: sipPort, TLSConf: sipTLS, MediaSRTP: secureRTP, TLSURINoSIPS: true, RewriteContact: true}),
@@ -424,8 +425,8 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 	connection.backupMailer = &backupMailer{backup: connection.backup, passwords: passwords, callers: callers, ports: connection.ports, send: sendMailWithFile, busy: callSlot.busy}
 	defer callSlot.close()
 	outgoing := &outgoingCalls{passwords: passwords, accounts: accounts, shared: registry, dialogs: dialogPeers, slot: callSlot, callers: callers, voicemail: voicemail,
-		ringer: phoneRinger{phone: phone, dialogs: dialogPeers, gate: callSlot, note: sipNote}}
-	outgoing.between.room, callSlot.atOnce = room.between, room.rings
+		ringer: phoneRinger{phone: phone, dialogs: dialogPeers, sound: make(soundShare, room.between), gate: callSlot, note: sipNote}}
+	outgoing.sound = whatsappSound
 	dialogPeers.outgoing = outgoing
 	alertRoute := func(pair *pairing) (*registrar, error) {
 		account := pair.sipIdentity()
@@ -451,6 +452,10 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		if err != nil {
 			return err
 		}
+		if !whatsappSound.take(ctx) {
+			return ctx.Err()
+		}
+		defer whatsappSound.give()
 		return ringForAlert(ctx, phone, dialogPeers, route, passwords.snapshot().Alerts.ringDuration(), alertCallerName)
 	}
 	accounts.lineRoute = alertRoute
@@ -465,6 +470,10 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		return lines
 	}
 	accounts.ringLine = func(ctx context.Context, route *registrar) error {
+		if !whatsappSound.take(ctx) {
+			return ctx.Err()
+		}
+		defer whatsappSound.give()
 		return ringForAlert(ctx, phone, dialogPeers, route, phoneTestRingFor, testCallerName)
 	}
 	// Call webhooks are queued from the first call; the sender starts below.
@@ -583,7 +592,7 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 				})
 			}
 		})
-		pair.calls = (&bridge{phone: phone, dialogs: dialogPeers, gate: callSlot, lines: func() []*registrar {
+		pair.calls = (&bridge{phone: phone, dialogs: dialogPeers, gate: callSlot, sound: whatsappSound, lines: func() []*registrar {
 			return passwords.forCall().ringLines(pair.sipIdentity(), registry)
 		}, route: func() *registrar {
 			target, _ := passwords.forCall().accountRoute(pair.sipIdentity(), registry)

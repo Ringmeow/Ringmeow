@@ -286,7 +286,7 @@ Every home phone has a number of its own, its **extension**: the username it sig
 - **Ring all phones:** dial **10**, and every other phone rings. The first to answer gets the call. Change the number, or leave it empty to turn this off, under **Phones**.
 - **Which phones ring for WhatsApp calls:** under **WhatsApp accounts**, open **Phones that ring** and tick them. They all ring together, and the first to answer gets the call. The account's own line, or the shared line if it has none, always rings. A phone that rings for an account can also hear its voicemail.
 - **Phones you already have** keep working without any change. Their usernames are their extensions, except for numbers of fewer than 2 or more than 6 digits and numbers people dial for help: 15, 17, 18, 000, 100 to 199, 900 to 999, 18000 and 116 with three more digits. Those never ring a home phone. If a phone already has the username 10, that phone rings, and there is no number for all phones until you choose one.
-- Up to four calls between phones can go on at once. A phone that is already in one is busy for others in the house.
+- Up to four calls between phones can go on at once. A phone that is already in one is busy for others in the house. Without the Debian package there are fewer ports for sound: one call between phones at a time, and up to four phones ring for a WhatsApp call.
 
 A phone behind a PBX or a FRITZ!Box counts as one phone. Keep your normal phone service for emergency calls.
 

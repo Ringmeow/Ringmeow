@@ -33,6 +33,7 @@ type outgoingCalls struct {
 	playing   atomic.Bool   // one phone listens at a time
 	ringer    phoneRinger   // for calls between phones
 	between   phonesInUse   // by calls between phones
+	sound     soundShare    // for calls to WhatsApp
 
 	mu         sync.Mutex
 	challenges map[string]inviteChallenge
@@ -193,6 +194,11 @@ func (o *outgoingCalls) invite(next func(), req *sip.Request, tx sip.ServerTrans
 		return
 	}
 	defer o.slot.release()
+	if !o.sound.takeNow() { // phones of the call before still have to let go
+		respond(486, "Busy Here")
+		return
+	}
+	defer o.sound.give()
 	if _, loaded := o.dialogs.active.LoadOrStore(id.Value(), peer); loaded {
 		respond(482, "Call already exists")
 		return

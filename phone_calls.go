@@ -28,6 +28,7 @@ type phoneCall struct {
 	phones   []readyPhone
 	from     *sip.FromHeader // what the ringing phones show
 	answered func(*registrar)
+	ringing  bool // the first phone's share of the ports is in use
 }
 
 // phonesInUse are the phones that calls between phones ring or connect, so that
@@ -37,8 +38,6 @@ type phoneCall struct {
 // of a talk within the house.
 type phonesInUse struct {
 	mu    sync.Mutex
-	room  int // for sound, see soundRoom; 0 is no limit
-	used  int // of room: one for each phone that rings, two for a call
 	calls int
 	lines map[*registrar]int
 }
@@ -57,17 +56,9 @@ func (p *phonesInUse) take(caller *registrar, phones []readyPhone) (free []ready
 			free = append(free, phone)
 		}
 	}
-	if p.room > 0 {
-		if p.room-p.used < 2 {
-			return nil, nil, nil
-		}
-		free = free[:min(len(free), p.room-p.used)]
-	}
 	if len(free) == 0 {
 		return nil, nil, nil
 	}
-	sound := max(2, len(free))
-	p.used += sound
 	if p.lines == nil {
 		p.lines = make(map[*registrar]int)
 	}
@@ -92,15 +83,11 @@ func (p *phonesInUse) take(caller *registrar, phones []readyPhone) (free []ready
 		}
 	}
 	return free, func(winner *registrar) {
-			p.mu.Lock()
-			p.used, sound = p.used-sound+2, 2
-			p.mu.Unlock()
 			release(func(line *registrar) bool { return line == caller || line == winner })
 		}, sync.OnceFunc(func() {
 			release(func(*registrar) bool { return false })
 			p.mu.Lock()
 			p.calls--
-			p.used, sound = p.used-sound, 2
 			p.mu.Unlock()
 		})
 }
@@ -123,6 +110,23 @@ func (o *outgoingCalls) invitePhones(next func(), req *sip.Request, respond func
 		return
 	}
 	defer done()
+	// Ports for the caller, which are then there when a phone answers, and for
+	// one phone at least.
+	if !o.ringer.sound.takeNow() {
+		respond(486, "Busy Here")
+		return
+	}
+	defer o.ringer.sound.give()
+	if !o.ringer.sound.takeNow() {
+		respond(486, "Busy Here")
+		return
+	}
+	call := &phoneCall{phones: phones, answered: answered}
+	defer func() {
+		if !call.ringing {
+			o.ringer.sound.give()
+		}
+	}()
 	if !o.slot.hold() { // an update is being installed
 		respond(503, "Service Unavailable")
 		return
@@ -139,7 +143,8 @@ func (o *outgoingCalls) invitePhones(next func(), req *sip.Request, respond func
 		name = strings.TrimSpace("All phones: " + name)
 	}
 	from := &sip.FromHeader{DisplayName: name, Address: sip.Uri{User: route.login(), Host: "ringmeow.local"}}
-	o.authorized.Store(id, outgoingTarget{peer: peer, phones: &phoneCall{phones: phones, from: from, answered: answered}})
+	call.from = from
+	o.authorized.Store(id, outgoingTarget{peer: peer, phones: call})
 	defer o.authorized.Delete(id)
 	req.SetBody(offer)
 	next()
@@ -154,7 +159,8 @@ func (o *outgoingCalls) connectPhones(d *diago.DialogServerSession, target outgo
 	}
 	ring, stopRing := context.WithTimeout(ctx, phoneRingFor)
 	defer stopRing()
-	phone, ok := o.ringer.ring(ring, target.phones.phones, target.phones.from)
+	target.phones.ringing = true
+	phone, ok := o.ringer.ring(ring, target.phones.phones, target.phones.from, true)
 	if !ok {
 		if ctx.Err() == nil {
 			_ = d.Respond(480, "Phone not answered", nil)

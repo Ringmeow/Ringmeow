@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"net/netip"
-	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -32,20 +31,12 @@ func readyPhones(lines []*registrar) (phones []readyPhone) {
 	return phones
 }
 
-// readyLines leaves out the lines without a phone now, unless that is all.
-func readyLines(lines []*registrar) []*registrar {
-	ready := slices.DeleteFunc(slices.Clone(lines), func(line *registrar) bool { _, ok := line.target(); return !ok })
-	if len(ready) == 0 {
-		return lines
-	}
-	return ready
-}
-
 // phoneRinger rings home phones, for calls from WhatsApp and between phones.
 type phoneRinger struct {
 	phone   *diago.Diago
 	dialogs *sipDialogPeers
-	gate    *callGate // keeps updates waiting; nil in tests
+	sound   soundShare // one for each phone, from ringing until it is hung up
+	gate    *callGate  // keeps updates waiting; nil in tests
 	note    func(string)
 }
 
@@ -60,12 +51,21 @@ type answeredPhone struct {
 // ring rings every phone at once and returns the first that answers; the others
 // stop ringing. ok is false when none did: all refused, or ctx is over. It does
 // not wait for phones that say nothing or are slow to stop.
-func (r phoneRinger) ring(ctx context.Context, phones []readyPhone, from *sip.FromHeader) (answeredPhone, bool) {
+//
+// With more phones than there are ports for sound, the others ring as soon as
+// one is free again. taken says that the first phone's is taken already.
+func (r phoneRinger) ring(ctx context.Context, phones []readyPhone, from *sip.FromHeader, taken bool) (answeredPhone, bool) {
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	answers := make(chan *answeredPhone, len(phones))
-	for _, phone := range phones {
-		go func() { answers <- r.ringOne(ctx, phone, from) }()
+	for i, phone := range phones {
+		go func() {
+			if !(taken && i == 0) && !r.sound.take(ctx) {
+				answers <- nil
+				return
+			}
+			answers <- r.ringOne(ctx, phone, from)
+		}()
 	}
 	// One may be picked up at the moment another is, or the caller hangs up.
 	// An update waits for that too: the call itself, which holds it off until
@@ -100,14 +100,15 @@ func (r phoneRinger) ring(ctx context.Context, phones []readyPhone, from *sip.Fr
 }
 
 // ringOne rings one phone, and returns nil unless it answered with sound that
-// goes to and comes from that phone alone.
+// goes to and comes from that phone alone. It gives back the phone's share of
+// the ports once they are closed.
 func (r phoneRinger) ringOne(ctx context.Context, phone readyPhone, from *sip.FromHeader) *answeredPhone {
 	secure := phone.line.protocol == "tls"
 	callID := sip.CallIDHeader(rand.Text() + "@ringmeow.local")
-	over := func() {}
+	over := r.sound.give
 	if r.dialogs != nil {
 		r.dialogs.active.Store(callID.Value(), phone.peer)
-		over = func() { r.dialogs.active.Delete(callID.Value()) }
+		over = func() { r.dialogs.active.Delete(callID.Value()); r.sound.give() }
 	}
 	header := sip.HeaderClone(from) // each call puts its own tag in it
 	dialog, err := r.phone.NewDialog(phone.target, diago.NewDialogOptions{Transport: phone.line.protocol})

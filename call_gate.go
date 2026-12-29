@@ -20,7 +20,6 @@ type callGate struct {
 	answered bool
 	lock     *os.File
 	holdMu   sync.Mutex
-	atOnce   int // the most lines that ring for WhatsApp calls; 0 is no limit
 	holds    int // calls, also between phones, that keep updates waiting
 }
 
@@ -128,9 +127,6 @@ func (g *callGate) ringLines(parent context.Context, group string, routes []*reg
 	}
 	var lines []*registrar
 	for _, route := range routes {
-		if g.atOnce > 0 && len(g.ringing)+len(lines) >= g.atOnce {
-			break
-		}
 		if g.ringing[route] == nil && !slices.Contains(lines, route) {
 			lines = append(lines, route)
 		}

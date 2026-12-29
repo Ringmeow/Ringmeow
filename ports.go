@@ -27,17 +27,51 @@ const (
 	soundLastMore = 17127
 )
 
-// soundRoom shares them out: how many phones can ring for a WhatsApp call, and
-// how many calls between phones can use, ringing or talking. One is left for a
-// phone that listens to voicemail.
-type soundRoom struct{ rings, between int }
+// soundRoom shares them out, so that none takes what another needs: phones that
+// ring or talk for WhatsApp, and calls between phones. One is left for a phone
+// that listens to voicemail.
+type soundRoom struct{ whatsapp, between int }
+
+// soundShare is a part of them. Each user takes one before its ports are opened
+// and gives it back after they are closed. nil is without a limit.
+type soundShare chan struct{}
+
+func (s soundShare) take(ctx context.Context) bool {
+	if s == nil {
+		return true
+	}
+	select {
+	case s <- struct{}{}:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+func (s soundShare) takeNow() bool {
+	if s == nil {
+		return true
+	}
+	select {
+	case s <- struct{}{}:
+		return true
+	default:
+		return false
+	}
+}
+
+func (s soundShare) give() {
+	if s != nil {
+		<-s
+	}
+}
 
 func soundPorts(more string, ports servicePorts) (last int, room soundRoom) {
 	taken := func(port int) bool { return port > soundLast && port <= soundLastMore }
 	if more != "1" || taken(ports.Web) || taken(ports.SIP) {
-		return soundLast, soundRoom{rings: 4, between: 3}
+		return soundLast, soundRoom{whatsapp: 4, between: 3}
 	}
-	return soundLastMore, soundRoom{rings: maxPhones + 10, between: maxPhones + 13}
+	return soundLastMore, soundRoom{whatsapp: maxPhones + 10, between: maxPhones + 13}
 }
 
 func validHighPort(port int) bool {
