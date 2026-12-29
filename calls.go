@@ -143,7 +143,8 @@ func (p *adminPasswords) noteCall(ctx context.Context, entry callLogEntry) error
 	err := p.update(ctx, func(v *passwordValues) {
 		// Newest first by when the call ended: one with a voicemail to save can
 		// be noted after a call that came later. Older versions saved such calls
-		// out of order, so the whole list is put right.
+		// out of order, so the whole list is put right. Of two calls that ended at
+		// the same time, the one noted last comes first.
 		calls := append([]callLogEntry{entry}, v.RecentCalls...)
 		slices.SortStableFunc(calls, func(a, b callLogEntry) int { return b.At.Compare(a.At) })
 		// The oldest goes when there are too many. Calls dated later than now

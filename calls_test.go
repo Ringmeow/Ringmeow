@@ -65,8 +65,8 @@ func TestCallHistoryIsInTheOrderOfItsTimes(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := time.Date(2026, 12, 28, 9, 0, 0, 0, time.UTC)
-	for _, minute := range []int{1, 5, 3, 3, 0, 6} {
-		if err := p.noteCall(t.Context(), callLogEntry{At: start.Add(time.Duration(minute) * time.Minute), Caller: fmt.Sprint(minute), Outcome: callAnswered}); err != nil {
+	for i, minute := range []int{1, 5, 3, 3, 0, 6} {
+		if err := p.noteCall(t.Context(), callLogEntry{At: start.Add(time.Duration(minute) * time.Minute), Caller: fmt.Sprintf("%d#%d ", minute, i), Outcome: callAnswered}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -74,7 +74,7 @@ func TestCallHistoryIsInTheOrderOfItsTimes(t *testing.T) {
 	for _, call := range p.snapshot().RecentCalls {
 		got += call.Caller
 	}
-	if got != "653310" {
+	if got != "6#5 5#1 3#3 3#2 1#0 0#4 " {
 		t.Fatalf("order %s", got)
 	}
 
