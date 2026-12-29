@@ -45,7 +45,7 @@ trap 'exit 143' TERM
 
 # The setup script's own version: shown in the menu, saved when setup
 # installs or repairs, and reported by health diagnostics.
-setup_version=2026.12.27.2
+setup_version=2026.12.29.1
 setup_record=/var/lib/ringmeow-setup/version
 
 # Reads an answer into the variable named $1. Express setup answers by itself
@@ -3208,28 +3208,45 @@ def staging(backup):
     return backup.with_name(backup.name + ".partial")
 
 
+# For root alone, whatever the folder above says: a default ACL there would
+# otherwise let others in, in spite of the umask.
+def private_folder(path):
+    os.mkdir(path, 0o700)
+    os.chmod(path, 0o700)
+
+
+def private_file(path):
+    handle = os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb")
+    os.fchmod(handle.fileno(), 0o600)
+    return handle
+
+
 def make_backup(backup, pending):
     """Copy the originals and a list of them (with checksums, also of the
     switched contents) into a staging folder, then rename it into place: the
     backup exists only when complete."""
     partial = staging(backup)
     shutil.rmtree(partial, ignore_errors=True)
+    private_folder(partial)
     files = []
     for path in sorted(pending):
         data = snapshot(path)
         info = path.stat()
         target = partial / path.relative_to("/")
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with open(target, "wb") as handle:
+        folder = partial
+        for part in path.relative_to("/").parts[:-1]:
+            folder /= part
+            if not folder.is_dir():
+                private_folder(folder)
+        with private_file(target) as handle:
             handle.write(data)
             handle.flush()
             os.fsync(handle.fileno())
         files.append({"path": str(path), "sha256": hashlib.sha256(data).hexdigest(),
                       "switched": hashlib.sha256(switched(path, pending[path])).hexdigest(),
                       "mode": info.st_mode & 0o7777, "uid": info.st_uid, "gid": info.st_gid})
-    partial.mkdir(parents=True, exist_ok=True)
-    with open(partial / MANIFEST, "w") as handle:
-        json.dump(files, handle)
+    with private_file(partial / MANIFEST) as handle:
+        handle.write(json.dumps(files).encode())
         handle.flush()
         os.fsync(handle.fileno())
     for folder in sorted({p for p in partial.rglob("*") if p.is_dir()} | {partial}, reverse=True):
@@ -3602,7 +3619,8 @@ half_installed() {
 }
 
 # Finishes packages after a stop with apt-get's arguments, after a dry run:
-# returns 1 if apt cannot work it out (its answer is in finish_plan). The
+# returns 1 if apt cannot work it out (its answer is in finish_plan), and 2 if
+# it tried and failed. The
 # same rule as the upgrade steps: Ringmeow must stay. Debian 13 replaces some
 # packages with renamed ones (libssl3 by libssl3t64, for example), so
 # finishing part way through can remove the old ones. A failure before any
@@ -3630,7 +3648,14 @@ finish_packages() {
     record_packages || fail 'could not record the installed packages'
     touch "$state/upgrading" || fail 'could not record the upgrade step'
   fi
-  apt_get "$@" || finish_failed 'could not finish installing packages that were half installed'
+  apt_get "$@" || return 2
+}
+
+# Stops the repair, with what finish_packages returned.
+unfinished() {
+  [ "$1" = 1 ] || finish_failed 'could not finish installing packages that were half installed'
+  printf '%s\n' "$finish_plan"
+  finish_failed 'apt could not work out how to finish the packages that were half installed'
 }
 
 # Finishes what a stop left half done, on Debian 12 as well as on the way to
@@ -3641,22 +3666,21 @@ repair_packages() {
   # repair goes first: naming such packages while others still wait for a
   # newer library makes apt refuse. Only if apt cannot repair without them
   # are they named; anything still half installed afterwards is installed
-  # again once the rest is in place.
-  if ! finish_packages -f install; then
+  # again once the rest is in place. Stopped at the very end of unpacking, a
+  # package counts as unpacked but still needs a reinstall: apt then plans to
+  # set it up only, which dpkg refuses, so that failure is no reason to stop.
+  finished=0
+  finish_packages -f install || finished=$?
+  if [ "$finished" != 0 ]; then
     reinstall=$(half_installed)
+    [ -n "$reinstall" ] || unfinished "$finished"
     # shellcheck disable=SC2086 # package names, one word each
-    [ -n "$reinstall" ] && finish_packages -f install --reinstall $reinstall || {
-      printf '%s\n' "$finish_plan"
-      finish_failed 'apt could not work out how to finish the packages that were half installed'
-    }
+    finish_packages -f install --reinstall $reinstall || unfinished $?
   fi
   reinstall=$(half_installed)
   if [ -n "$reinstall" ]; then
     # shellcheck disable=SC2086 # package names, one word each
-    finish_packages install --reinstall $reinstall || {
-      printf '%s\n' "$finish_plan"
-      finish_failed 'apt could not work out how to install the half-installed packages again'
-    }
+    finish_packages install --reinstall $reinstall || unfinished $?
   fi
   dpkg --configure -a || finish_failed 'could not finish installing packages that were half installed'
 }
@@ -3973,11 +3997,21 @@ cmd_after_restart() {
   # (security) updates go on again, also when something above needs fixing.
   release_updates
   remove_check_unit
-  if [ -n "$kept" ]; then
-    printf 'KEPT: %s\n' "$kept"
+  # Also when there is nothing: an earlier check's list no longer counts then.
+  printf 'KEPT: %s\n' "$kept"
+  # The copies of the package sources go first: they can hold passwords. Then
+  # the status: stopped after that, there is nothing left to check.
+  if [ -z "$problems" ] && ! { rm -rf --one-file-system -- "$state"/sources-backup* && rm -f "$state/status" && rm -rf --one-file-system -- "$state"; }; then
+    # Option 13 checks once more and removes them then.
+    # Nothing is left to tidy up or to wait for.
+    mkdir -p "$state" || :
+    : >> "$state/before" || :
+    : >> "$state/outstanding" || :
+    obsolete > "$state/obsolete-before" || :
+    : > "$state/tidy-ok" || :
+    problems="the notes of the upgrade in $state could not be removed"
   fi
   if [ -z "$problems" ]; then
-    rm -rf --one-file-system -- "$state"
     printf 'RESULT: %s The upgrade to Debian 13 finished and everything that was running before is running again.\n' "$(date -u '+%Y-%m-%d')"
   else
     # What was running before stays recorded, so option 13 can check again
@@ -4007,7 +4041,18 @@ RINGMEOW_OS_UPGRADE_HELPER
 # its check after the restart, of everything but Ringmeow, and keeps its log.
 os_upgrade_purge() {
   case "$(os_upgrade_status)" in
-    none) run_as_root rm -f -- "$os_upgrade_log" ;;
+    none)
+      # Also what a stop while the upgrade removed its own notes left behind.
+      # Under the lock an upgrade starts with, and only while none runs.
+      run_as_root sh -c '
+        exec 9> /run/ringmeow-os-upgrade.lock
+        if ! flock -n 9 || systemctl is-active --quiet "$3.service" "$4.service" 2>/dev/null || [ -e "$1/status" ]; then
+          echo "An upgrade to Debian 13 has started, so its files and log were kept." >&2
+          exit 0
+        fi
+        rm -rf --one-file-system -- "$1" || echo "Could not remove the notes of the upgrade in $1." >&2
+        rm -f -- "$2"
+      ' sh "$os_upgrade_state" "$os_upgrade_log" "$os_upgrade_unit" "$os_upgrade_check_unit" ;;
     restart-needed|check-stopped|check-failed)
       printf 'The upgrade to Debian 13 still checks the rest of the computer (option 13 shows how it went). Its log is %s.\n' "$os_upgrade_log" ;;
     *) printf 'The upgrade to Debian 13 has not finished, so its files and log (%s) were kept. Choose option 13 to finish it.\n' "$os_upgrade_log" ;;
@@ -4096,6 +4141,16 @@ os_upgrade_start() {
   ' sh "$os_upgrade_state" "$os_upgrade_log" "$os_upgrade_unit" "$os_upgrade_check_unit"
 }
 
+# Starts the check after the restart once more. The helper is written again
+# first: an attempt to remove the upgrade's notes may have taken it along.
+os_upgrade_check_again() {
+  os_upgrade_helper_text | run_as_root sh -c '
+    umask 022
+    mkdir -p "$1" && chmod 0755 "$1" && cat > "$1/helper.sh.new" && mv -f "$1/helper.sh.new" "$1/helper.sh" || [ -s "$1/helper.sh" ] || exit 1
+    systemd-run --unit="$2" --collect --quiet /bin/sh "$1/helper.sh" after-restart
+  ' sh "$os_upgrade_state" "$os_upgrade_check_unit" || { printf 'Could not start the check.\n' >&2; return 1; }
+}
+
 # Shows each step until the upgrade (or the check after the restart) stops.
 os_upgrade_watch() {
   printf 'You can close this window at any time: the upgrade carries on by itself.\n'
@@ -4125,6 +4180,7 @@ os_upgrade_show_steps() {
   fi
 }
 
+# With an argument (a run nobody answers) it tells, and asks nothing.
 os_upgrade_last_result() {
   [ -r "$os_upgrade_log" ] || return 0
   result=$(sed -n 's/^RESULT: //p' "$os_upgrade_log" | tail -n 1)
@@ -4137,6 +4193,7 @@ os_upgrade_last_result() {
   done
   [ -n "$still" ] || return 0
   printf '\nThese programs are still installed but are no longer part of Debian 13,\nso they will not get security updates:\n %s\n' "$still"
+  [ -z "${1:-}" ] || return 0
   printf 'Show what removing them would remove? [y/N] '
   ask_yes_no no || return 0
   [ "$answer" = yes ] || return 0
@@ -4217,7 +4274,7 @@ os_upgrade_menu() {
     checking)
       printf 'Ringmeow is checking everything after the restart and tidying up.\n'
       os_upgrade_watch
-      os_upgrade_last_result
+      os_upgrade_last_result "$confirmed"
       [ "$(os_upgrade_status)" = none ]
       return $?
       ;;
@@ -4236,10 +4293,10 @@ os_upgrade_menu() {
         ask_yes_no no || return 0
         [ "$answer" = yes ] || return 0
       fi
-      run_as_root systemd-run --unit="$os_upgrade_check_unit" --collect --quiet /bin/sh "$os_upgrade_state/helper.sh" after-restart
+      os_upgrade_check_again || return 1
       sleep 2
       os_upgrade_watch
-      os_upgrade_last_result
+      os_upgrade_last_result "$confirmed"
       [ "$(os_upgrade_status)" = none ]
       return $?
       ;;
@@ -4258,11 +4315,11 @@ os_upgrade_menu() {
         if run_as_root test -e "/etc/systemd/system/$os_upgrade_check_unit.service"; then
           run_as_root systemctl start --no-block "$os_upgrade_check_unit.service"
         else
-          run_as_root systemd-run --unit="$os_upgrade_check_unit" --collect --quiet /bin/sh "$os_upgrade_state/helper.sh" after-restart
+          os_upgrade_check_again || return 1
         fi
         sleep 2
         os_upgrade_watch
-        os_upgrade_last_result
+        os_upgrade_last_result "$confirmed"
         [ "$(os_upgrade_status)" = none ]
         return $?
       fi
@@ -4276,7 +4333,7 @@ os_upgrade_menu() {
   case "$kind" in
     debian13)
       printf 'This computer already runs Debian 13 (trixie), the latest version.\n'
-      os_upgrade_last_result
+      os_upgrade_last_result "$confirmed"
       return 0
       ;;
     raspios)
@@ -4829,7 +4886,7 @@ case "${1:-}" in
         fi
         if [ "$5" = yes ]; then apt-get -o DPkg::Lock::Timeout=600 "$4" -y -- ringmeow 9>&- || exit 1; fi
         # A check after the upgrade no longer expects Ringmeow to be running.
-        [ ! -e "$1/before" ] || /bin/sh "$1/helper.sh" ringmeow-removed 9>&- ||
+        [ ! -s "$1/before" ] || /bin/sh "$1/helper.sh" ringmeow-removed 9>&- ||
           echo "The check after the upgrade may still say that Ringmeow is not running." >&2
       ' sh "$os_upgrade_state" "$os_upgrade_unit" "$os_upgrade_check_unit" "$operation" "$there"
     fi
