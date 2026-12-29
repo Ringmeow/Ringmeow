@@ -3999,8 +3999,9 @@ cmd_after_restart() {
   remove_check_unit
   # Also when there is nothing: an earlier check's list no longer counts then.
   printf 'KEPT: %s\n' "$kept"
-  # The status goes first: stopped part way, there is nothing left to check.
-  if [ -z "$problems" ] && ! { rm -f "$state/status" && rm -rf --one-file-system -- "$state"; }; then
+  # The copies of the package sources go first: they can hold passwords. Then
+  # the status: stopped after that, there is nothing left to check.
+  if [ -z "$problems" ] && ! { rm -rf --one-file-system -- "$state"/sources-backup* && rm -f "$state/status" && rm -rf --one-file-system -- "$state"; }; then
     # Option 13 checks once more and removes them then.
     # Nothing is left to tidy up or to wait for.
     mkdir -p "$state" || :
@@ -4040,7 +4041,18 @@ RINGMEOW_OS_UPGRADE_HELPER
 # its check after the restart, of everything but Ringmeow, and keeps its log.
 os_upgrade_purge() {
   case "$(os_upgrade_status)" in
-    none) run_as_root rm -f -- "$os_upgrade_log" ;;
+    none)
+      # Also what a stop while the upgrade removed its own notes left behind.
+      # Under the lock an upgrade starts with, and only while none runs.
+      run_as_root sh -c '
+        exec 9> /run/ringmeow-os-upgrade.lock
+        if ! flock -n 9 || systemctl is-active --quiet "$3.service" "$4.service" 2>/dev/null || [ -e "$1/status" ]; then
+          echo "An upgrade to Debian 13 has started, so its files and log were kept." >&2
+          exit 0
+        fi
+        rm -rf --one-file-system -- "$1" || echo "Could not remove the notes of the upgrade in $1." >&2
+        rm -f -- "$2"
+      ' sh "$os_upgrade_state" "$os_upgrade_log" "$os_upgrade_unit" "$os_upgrade_check_unit" ;;
     restart-needed|check-stopped|check-failed)
       printf 'The upgrade to Debian 13 still checks the rest of the computer (option 13 shows how it went). Its log is %s.\n' "$os_upgrade_log" ;;
     *) printf 'The upgrade to Debian 13 has not finished, so its files and log (%s) were kept. Choose option 13 to finish it.\n' "$os_upgrade_log" ;;

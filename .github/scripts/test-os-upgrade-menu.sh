@@ -127,8 +127,31 @@ rm -rf "$T/state" "$T/log"; mkdir -p "$T/state/helper.sh.new"
 if sh "$T/again.sh" > "$T/out" 2>&1; then fail 'no error without a helper'; fi
 [ ! -e "$T/log" ] && grep -q 'Could not start the check' "$T/out" || fail 'it does not say that the check did not start'
 [ "$(grep -c 'os_upgrade_check_again || return 1' "$script")" = 2 ] && [ "$(grep -c 'helper.sh" after-restart' "$script")" = 1 ] || fail 'the check is started without its helper somewhere'
-grep -qF '{ rm -f "$state/status" && rm -rf --one-file-system -- "$state"; }' "$script" || fail 'a stop while the notes are removed leaves a check that never ends'
+grep -qF '{ rm -rf --one-file-system -- "$state"/sources-backup* && rm -f "$state/status" && rm -rf --one-file-system -- "$state"; }' "$script" || fail 'a stop while the notes are removed leaves a check that never ends'
 rm -rf "$T/state" "$T/log"
+
+# Deleting everything also takes what a stop while those notes were removed
+# left behind, but never the files of an upgrade that has just begun
+# (CodeRabbit, PR #35).
+{
+  echo 'os_upgrade_state="$T/state"; os_upgrade_log="$T/upgrade.log"; os_upgrade_unit=up; os_upgrade_check_unit=check'
+  echo 'run_as_root() { "$@"; }; os_upgrade_status() { cat "$T/status"; }'
+  sed -n '/^os_upgrade_purge() {/,/^}/p' "$script" | sed "s#/run/ringmeow-os-upgrade.lock#$T/lock#"
+  echo os_upgrade_purge
+} > "$T/purge.sh"
+grep -qF "$T/lock" "$T/purge.sh"
+leftover() { rm -rf "$T/state"; mkdir -p "$T/state/sources-backup"; : > "$T/state/before"; : > "$T/upgrade.log"; echo none > "$T/status"; }
+leftover; sh "$T/purge.sh" > "$T/out" 2>&1 || fail 'the purge failed'
+[ ! -e "$T/state" ] && [ ! -e "$T/upgrade.log" ] && [ ! -s "$T/out" ] || fail 'files of the finished upgrade were left behind'
+sh "$T/purge.sh" > "$T/out" 2>&1 && [ ! -s "$T/out" ] || fail 'the purge fails with nothing there'
+kept() { [ -d "$T/state/sources-backup" ] && [ -e "$T/upgrade.log" ] || fail "files were deleted although $1"; }
+leftover; flock "$T/lock" sh "$T/purge.sh" > "$T/out" 2>&1; kept 'an upgrade is being started'; grep -q 'were kept' "$T/out" || fail 'kept without a word'
+leftover; : > "$T/active"; sh "$T/purge.sh" > "$T/out" 2>&1; rm "$T/active"; kept 'an upgrade runs'
+leftover; echo running > "$T/state/status"; sh "$T/purge.sh" > "$T/out" 2>&1; kept 'an upgrade has begun'
+for status in failed running check-failed restart-needed; do
+  leftover; echo "$status" > "$T/status"; sh "$T/purge.sh" > "$T/out" 2>&1; kept "it is not finished ($status)"
+done
+rm -rf "$T/state" "$T/upgrade.log" "$T/status"
 
 # Watching an upgrade: while the C library is replaced, systemctl and sleep
 # can fail to start. That is not the end of it (seen in CI, 2026-12-28).
