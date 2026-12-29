@@ -573,7 +573,7 @@ func TestWhichPhonesRing(t *testing.T) {
 	if account, _ := from(sarah); account != sarah {
 		t.Error("an account's own line calls from that account, not", account)
 	}
-	if err := p.setCallsFrom(t.Context(), "phone/201", sarah); err != nil {
+	if err := p.setCallsFrom(t.Context(), map[string]string{"phone/201": sarah}); err != nil {
 		t.Fatal(err)
 	}
 	if account, _ := from("phone/201"); account != sarah {
@@ -659,6 +659,9 @@ func TestPhonesOnTheDashboard(t *testing.T) {
 	post("/phones/all", 400, url.Values{"number": {"999"}})
 	post("/phones/calls-from", 200, url.Values{"line": {"phone/201"}, "from-phone/201": {"b-1"}})
 	post("/phones/calls-from", 400, url.Values{"line": {"phone/201"}, "from-phone/201": {"gone"}})
+	// One row that is out of date changes none.
+	post("/phones/calls-from", 400, url.Values{"line": {"phone/201", "shared"}, "from-phone/201": {"a-1"}, "from-shared": {"gone"}})
+	post("/phones/calls-from", 400, url.Values{"line": {"phone/201", "phone/999"}, "from-phone/201": {"a-1"}, "from-phone/999": {"a-1"}})
 
 	view := p.phonesView(shared, linked)
 	if view.RingAll != "20" || view.Next != "202" || len(view.Lines) != 3 || len(view.From) != 1 || view.From[0].Chosen != "b-1" || view.Lines[0].Label != "Office" {
@@ -985,4 +988,52 @@ func TestEveryPhoneGetsAShortExtension(t *testing.T) {
 	if err := p.setExtension(t.Context(), john, "30"); err != nil {
 		t.Error("a number that is free again:", err)
 	}
+}
+
+// Codex and CodeRabbit, 2026-12-29: phones can dial an extension and a username,
+// so no line may sign in with the extension of another.
+func TestAUsernameIsNotAnotherPhonesExtension(t *testing.T) {
+	const john = "447700900123@s.whatsapp.net"
+	p, admin := testPasswords(t)
+	p.values.SharedSIPDisabled = false
+	shared := &registrar{user: "6001"}
+	p.initializeRoutes(shared)
+	if err := p.startExtensions(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []*adminPasswords{p, restarted(t, p)} { // the shared line has 201
+		password := phoneTestPassword + "dedicated"
+		if err := p.changeAccountSIP(t.Context(), shared, john, admin, "201", password, password, "", false); err == nil {
+			t.Fatal("an account's own line signs in as 201, the shared line's extension")
+		}
+	}
+	password := phoneTestPassword + "dedicated"
+	if err := p.changeAccountSIP(t.Context(), shared, john, admin, "102", password, password, "", false); err != nil {
+		t.Fatal("a username that people dial for help still works for signing in:", err)
+	}
+	if got := p.forCall().extension(john); got != "202" {
+		t.Fatal(got)
+	}
+	replacement := phoneTestPassword + "shared, new"
+	for _, p := range []*adminPasswords{p, restarted(t, p)} {
+		if err := p.change(admin, replacement, replacement, "202", shared); err == nil {
+			t.Fatal("the shared line signs in as 202, the extension of John's line")
+		}
+	}
+	// A line's own extension is no obstacle.
+	if err := p.change(admin, replacement, replacement, "201", shared); err != nil {
+		t.Fatal(err)
+	}
+	if lines, _, ok := p.forCall().dialled("201", nil, shared); !ok || lines[0] != shared {
+		t.Fatal("201 does not ring the shared line")
+	}
+}
+
+func restarted(t *testing.T, p *adminPasswords) *adminPasswords {
+	t.Helper()
+	again, err := loadAdminPasswords(t.Context(), p.db, "", "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return again
 }

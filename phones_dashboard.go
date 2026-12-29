@@ -163,21 +163,19 @@ func registerPhones(mux *http.ServeMux, passwords *adminPasswords, shared *regis
 		return "Saved which phones ring for this account.", passwords.setRings(r.Context(), accounts[at].identity, lines)
 	}))
 	mux.HandleFunc("POST /phones/calls-from", save(func(r *http.Request) (string, error) {
-		chosen, accounts := make(map[string]string), linked()
+		known, accounts := map[string]string{"": ""}, linked()
 		for _, account := range accounts {
-			chosen[account.ID] = account.identity
+			known[account.ID] = account.identity
 		}
+		chosen := make(map[string]string)
 		for _, key := range r.PostForm["line"] {
-			id := r.PostForm.Get("from-" + key)
-			identity, known := chosen[id]
-			if id != "" && !known {
+			identity, ok := known[r.PostForm.Get("from-"+key)]
+			if !ok {
 				return "", errPairFirst
 			}
-			if err := passwords.setCallsFrom(r.Context(), lineFromKey(key, accounts), identity); err != nil {
-				return "", err
-			}
+			chosen[lineFromKey(key, accounts)] = identity
 		}
-		return "Saved which account each phone calls from.", nil
+		return "Saved which account each phone calls from.", passwords.setCallsFrom(r.Context(), chosen)
 	}))
 }
 

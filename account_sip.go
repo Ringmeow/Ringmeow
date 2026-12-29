@@ -181,6 +181,9 @@ func (p *adminPasswords) changeAccountSIP(ctx context.Context, shared *registrar
 		if username == next.SIPUser {
 			return errors.New("This username is already used by the shared SIP line.")
 		}
+		if err := next.usernameFree(username, account); err != nil {
+			return err
+		}
 		if password == admin || fingerprint == next.SIPFingerprint {
 			return errors.New("Choose a password distinct from the admin and shared SIP passwords.")
 		}

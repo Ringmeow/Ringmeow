@@ -172,6 +172,17 @@ func (v *passwordValues) giveExtensions() bool {
 	return changed
 }
 
+// usernameFree says whether a line can sign in with a username: not if another
+// line has it as its extension, because phones can dial both.
+func (v passwordValues) usernameFree(username, line string) error {
+	for name, extension := range v.Extensions {
+		if name != line && extension == username {
+			return errors.New("Another phone has the extension " + username + ". Choose another username, or change that extension under Phones first.")
+		}
+	}
+	return nil
+}
+
 // startExtensions gives lines from before there were extensions theirs.
 func (p *adminPasswords) startExtensions(ctx context.Context) error {
 	p.mu.Lock()
@@ -504,24 +515,29 @@ func (p *adminPasswords) setRings(ctx context.Context, account string, chosen []
 	return nil
 }
 
-// setCallsFrom saves the account a phone calls out from; "" leaves it open.
-func (p *adminPasswords) setCallsFrom(ctx context.Context, line, account string) error {
+// setCallsFrom saves the accounts phones call out from; "" leaves it open. If
+// one of the phones is gone, nothing is changed.
+func (p *adminPasswords) setCallsFrom(ctx context.Context, chosen map[string]string) error {
 	p.mu.Lock()
 	defer p.unlock()
-	if _, saved := p.values.AccountSIP[line]; line != sharedLine && !saved {
-		return errPhoneGone
+	for line := range chosen {
+		if _, saved := p.values.AccountSIP[line]; line != sharedLine && !saved {
+			return errPhoneGone
+		}
 	}
 	next := p.values
 	next.CallsFrom = maps.Clone(next.CallsFrom)
 	if next.CallsFrom == nil {
 		next.CallsFrom = make(map[string]string)
 	}
-	next.CallsFrom[line] = account
-	if account == "" {
-		delete(next.CallsFrom, line)
+	for line, account := range chosen {
+		next.CallsFrom[line] = account
+		if account == "" {
+			delete(next.CallsFrom, line)
+		}
 	}
 	if err := p.saveNow(ctx, next); err != nil {
-		return errors.New("Could not save which account this phone calls from.")
+		return errors.New("Could not save which accounts the phones call from.")
 	}
 	return nil
 }

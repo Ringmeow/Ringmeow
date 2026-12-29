@@ -295,7 +295,11 @@ func (p *adminPasswords) replacePassword(current, replacement, confirmation, sip
 		if !digits.MatchString(sipUser) {
 			return errors.New("Enter a SIP username containing 1 to 20 digits.")
 		}
+		if err := next.usernameFree(sipUser, sharedLine); err != nil {
+			return err
+		}
 		next.setSIP(sipUser, replacement)
+		next.giveExtensions()
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
