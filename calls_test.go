@@ -77,6 +77,25 @@ func TestCallHistoryIsInTheOrderOfItsTimes(t *testing.T) {
 	if got != "653310" {
 		t.Fatalf("order %s", got)
 	}
+
+	// Older versions could save calls out of order: the next call puts all of
+	// them right.
+	at := func(minute int) callLogEntry {
+		return callLogEntry{At: start.Add(time.Duration(minute) * time.Minute), Caller: fmt.Sprint(minute), Outcome: callAnswered}
+	}
+	if err := p.update(t.Context(), func(v *passwordValues) { v.RecentCalls = []callLogEntry{at(1), at(5)} }); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.noteCall(t.Context(), at(3)); err != nil {
+		t.Fatal(err)
+	}
+	got = ""
+	for _, call := range p.snapshot().RecentCalls {
+		got += call.Caller
+	}
+	if got != "531" {
+		t.Fatalf("order after an older version %s", got)
+	}
 }
 
 func TestRecentCallRowsNameAccounts(t *testing.T) {

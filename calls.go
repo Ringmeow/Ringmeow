@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -141,13 +142,10 @@ func (p *adminPasswords) noteCall(ctx context.Context, entry callLogEntry) error
 	var alerts alertSettings
 	err := p.update(ctx, func(v *passwordValues) {
 		// Newest first by when the call ended: one with a voicemail to save can
-		// be noted after a call that came later.
-		at := 0
-		for at < len(v.RecentCalls) && v.RecentCalls[at].At.After(entry.At) {
-			at++
-		}
-		calls := make([]callLogEntry, 0, len(v.RecentCalls)+1)
-		calls = append(append(append(calls, v.RecentCalls[:at]...), entry), v.RecentCalls[at:]...)
+		// be noted after a call that came later. Older versions saved such calls
+		// out of order, so the whole list is put right.
+		calls := append([]callLogEntry{entry}, v.RecentCalls...)
+		slices.SortStableFunc(calls, func(a, b callLogEntry) int { return b.At.Compare(a.At) })
 		v.RecentCalls = calls[:min(len(calls), maxRecentCalls)]
 		// Read under the same lock as the call is recorded, so a webhook
 		// change saved afterwards cannot apply to this call.
