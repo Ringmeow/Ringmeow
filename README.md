@@ -338,7 +338,7 @@ The lists come from Call history, oldest call first, with missed calls listed se
 
 ### Backup by e-mail
 
-Tick **E-mail me an encrypted backup** and choose a **backup password** of at least 16 characters. Ringmeow then e-mails you the same encrypted backup as under **Backup and restore**, every week or every month, and also the morning after you change a setting. **Send a backup now** sends one straight away.
+Tick **E-mail me an encrypted backup** and choose a **backup password** of at least 12 characters. Ringmeow then e-mails you the same encrypted backup as under **Backup and restore**, every week or every month, and also the morning after you change a setting. **Send a backup now** sends one straight away.
 
 - To use one, open **Backup and restore**, choose the file under **Restore a backup** and enter the backup password. WhatsApp may need linking again.
 - **Keep the backup password somewhere safe, away from this computer.** Without it a backup cannot be opened, and nobody can recover it. Ringmeow does not keep the password itself, only the key made from it, in the encrypted settings database. A new password works for new backups only.
@@ -399,7 +399,7 @@ On Debian installations, **System** shows the host name, operating system, archi
 
 ## Dashboard backup and restore
 
-Open **Backup and restore** in the Dashboard over either HTTP or HTTPS. The backup file is encrypted in both modes. Use HTTPS over the network to encrypt the admin password and backup passphrase in transit. Download an encrypted backup using a separate passphrase of at least 16 characters. This includes linked WhatsApp sessions, admin and SIP credentials, MFA, global and per-account caller lists, call policies, the recent calls list, alert settings (including the SMTP password), HTTP access preference, and ports. The download is limited to 64 MiB. Host-specific installation settings, firewall rules, and TLS certificate files are maintained separately.
+Open **Backup and restore** in the Dashboard over either HTTP or HTTPS. The backup file is encrypted in both modes. Use HTTPS over the network to encrypt the admin password and backup passphrase in transit. Download an encrypted backup using a separate passphrase of at least 12 characters. This includes linked WhatsApp sessions, admin and SIP credentials, MFA, global and per-account caller lists, call policies, the recent calls list, alert settings (including the SMTP password), HTTP access preference, and ports. The download is limited to 64 MiB. Host-specific installation settings, firewall rules, and TLS certificate files are maintained separately.
 
 The overview reminds you to download a backup if you have never downloaded one from the Dashboard or the last one is more than 90 days old. **Backup and restore** shows the date of the last download.
 

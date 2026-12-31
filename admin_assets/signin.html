@@ -80,7 +80,7 @@
       <form action="/reset" method="post">
         <input type="hidden" name="token" value="{{.FormToken}}">
         <label>Code<input name="code" type="text" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="30" placeholder="XXXX-XXXX-XXXX-XXXX" required></label>
-        <label>New admin password<input name="replacement" type="password" autocomplete="new-password" minlength="12" maxlength="128" required><small>At least 24 characters.</small></label>
+        <label>New admin password<input name="replacement" type="password" autocomplete="new-password" minlength="12" maxlength="128" required><small>At least 12 characters.</small></label>
         <label>Confirm new password<input name="confirmation" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
         <button>Change password</button>
       </form>

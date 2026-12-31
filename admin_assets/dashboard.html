@@ -1014,7 +1014,7 @@
           <label>Backup password<input type="password" name="backup-mail-password" minlength="12" maxlength="256" autocomplete="new-password"{{if .BackupMailSaved}} placeholder="Saved. Leave blank to keep it."{{end}}></label>
           <label>Confirm backup password<input type="password" name="backup-mail-confirm" minlength="12" maxlength="256" autocomplete="new-password"{{if .BackupMailSaved}} placeholder="Leave blank to keep it."{{end}}></label>
           </div>
-          <p class="detail"><strong>Keep this password somewhere safe, away from this computer.</strong> A backup cannot be opened without it, and nobody can recover it for you, Ringmeow included. It needs at least 16 characters, for example four random words. A new password works for new backups only; older ones still need the old password.</p>
+          <p class="detail"><strong>Keep this password somewhere safe, away from this computer.</strong> A backup cannot be opened without it, and nobody can recover it for you, Ringmeow included. It needs at least 12 characters, for example four random words. A new password works for new backups only; older ones still need the old password.</p>
           <button name="action" value="test-backup" class="logout test-button"><span aria-hidden="true">✉</span> Send a backup now</button>
         </div>
         </div>{{end}}
