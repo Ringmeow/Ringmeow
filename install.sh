@@ -45,7 +45,7 @@ trap 'exit 143' TERM
 
 # The setup script's own version: shown in the menu, saved when setup
 # installs or repairs, and reported by health diagnostics.
-setup_version=2026.12.29.1
+setup_version=2026.12.29.2
 setup_record=/var/lib/ringmeow-setup/version
 
 # Reads an answer into the variable named $1. Express setup answers by itself
@@ -4050,8 +4050,8 @@ os_upgrade_purge() {
           echo "An upgrade to Debian 13 has started, so its files and log were kept." >&2
           exit 0
         fi
-        rm -rf --one-file-system -- "$1" || echo "Could not remove the notes of the upgrade in $1." >&2
-        rm -f -- "$2"
+        # Should that fail, the log stays too: it may be needed to see why.
+        rm -rf --one-file-system -- "$1" && rm -f -- "$2"
       ' sh "$os_upgrade_state" "$os_upgrade_log" "$os_upgrade_unit" "$os_upgrade_check_unit" ;;
     restart-needed|check-stopped|check-failed)
       printf 'The upgrade to Debian 13 still checks the rest of the computer (option 13 shows how it went). Its log is %s.\n' "$os_upgrade_log" ;;
@@ -4910,7 +4910,11 @@ case "${1:-}" in
     fi
     if [ "$operation" = purge ]; then
       run_as_root rm -rf --one-file-system -- /var/lib/ringmeow
-      os_upgrade_purge
+      if ! os_upgrade_purge; then
+        # No rm -rf to copy: it would skip the guards above.
+        printf 'Ringmeow and its data were removed, but not all notes of the upgrade to Debian 13 in %s (see the error above). Once that is fixed, uninstall Ringmeow with all its data again to finish.\n' "$os_upgrade_state" >&2
+        exit 1
+      fi
       printf 'Ringmeow and its local data were removed.\n'
     else
       printf 'Ringmeow has been uninstalled successfully.\n'
