@@ -535,7 +535,7 @@ var errLegacyDatabase = errors.New("this installation is from before 1.0.5 and c
 
 // one-time move: begin
 // legacyCredentialsTable is the credentials table name used before 1.0.5.
-const legacyCredentialsTable = "whatssip_credentials"
+const legacyCredentialsTable = "whatssip_credentials" // #nosec G101 -- a database table name, not a hardcoded credential
 
 // one-time move: end
 
