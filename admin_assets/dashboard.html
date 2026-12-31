@@ -816,15 +816,15 @@
     {{if .Opens "passwords"}}
     <details class="panel settings-view" id="passwords" data-dashboard-view="passwords" data-title="Passwords" data-description="Manage your dashboard and SIP credentials." {{if .ShowPasswords}}open{{end}}>
       <summary class="password-summary"><h2>Passwords</h2></summary>
-      <p class="detail">Choose distinct passwords of at least 24 characters.</p>
+      <p class="detail">Choose a distinct password for each.</p>
       <p class="detail"><a href="/mfa">Manage two-step verification</a></p>
       <div class="password-grid">
         <form action="/password" method="post"><input type="hidden" name="token" value="{{$.FormToken}}">
           <input type="hidden" name="account" value="admin">
           <h3>Admin password</h3><p>For signing in to this dashboard.</p>
           <label>Current admin password<input type="password" name="current" autocomplete="current-password" required></label>
-          <label>New admin password<input type="password" name="replacement" autocomplete="new-password" minlength="24" maxlength="128" required></label>
-          <label>Confirm new password<input type="password" name="confirmation" autocomplete="new-password" minlength="24" maxlength="128" required></label>
+          <label>New admin password<input type="password" name="replacement" autocomplete="new-password" minlength="12" maxlength="128" required></label>
+          <label>Confirm new password<input type="password" name="confirmation" autocomplete="new-password" minlength="12" maxlength="128" required></label>
           <button>{{template "save-icon"}} Save admin password</button>
         </form>
         <form action="/password" method="post"><input type="hidden" name="token" value="{{$.FormToken}}">
@@ -1011,10 +1011,10 @@
               <option value="month" {{if .Alerts.BackupMonthly}}selected{{end}}>Every month</option>
             </select>
           </label>
-          <label>Backup password<input type="password" name="backup-mail-password" minlength="16" maxlength="256" autocomplete="new-password"{{if .BackupMailSaved}} placeholder="Saved. Leave blank to keep it."{{end}}></label>
-          <label>Confirm backup password<input type="password" name="backup-mail-confirm" minlength="16" maxlength="256" autocomplete="new-password"{{if .BackupMailSaved}} placeholder="Leave blank to keep it."{{end}}></label>
+          <label>Backup password<input type="password" name="backup-mail-password" minlength="12" maxlength="256" autocomplete="new-password"{{if .BackupMailSaved}} placeholder="Saved. Leave blank to keep it."{{end}}></label>
+          <label>Confirm backup password<input type="password" name="backup-mail-confirm" minlength="12" maxlength="256" autocomplete="new-password"{{if .BackupMailSaved}} placeholder="Leave blank to keep it."{{end}}></label>
           </div>
-          <p class="detail"><strong>Keep this password somewhere safe, away from this computer.</strong> A backup cannot be opened without it, and nobody can recover it for you, Ringmeow included. It needs at least 16 characters, for example four random words. A new password works for new backups only; older ones still need the old password.</p>
+          <p class="detail"><strong>Keep this password somewhere safe, away from this computer.</strong> A backup cannot be opened without it, and nobody can recover it for you, Ringmeow included. It needs at least 12 characters, for example four random words. A new password works for new backups only; older ones still need the old password.</p>
           <button name="action" value="test-backup" class="logout test-button"><span aria-hidden="true">✉</span> Send a backup now</button>
         </div>
         </div>{{end}}
@@ -1199,8 +1199,8 @@
       {{end}}
         <div class="fields">
           <label>Current admin password<input name="password" type="password" autocomplete="current-password" required></label>
-          <label>Backup passphrase<input name="passphrase" type="password" autocomplete="new-password" minlength="16" maxlength="256" required></label>
-          <label>Confirm backup passphrase<input name="confirm-passphrase" type="password" autocomplete="new-password" minlength="16" maxlength="256" required></label>
+          <label>Backup passphrase<input name="passphrase" type="password" autocomplete="new-password" minlength="12" maxlength="256" required></label>
+          <label>Confirm backup passphrase<input name="confirm-passphrase" type="password" autocomplete="new-password" minlength="12" maxlength="256" required></label>
         </div>
         <button><span aria-hidden="true">⤓</span> Download encrypted backup</button>
       </form>

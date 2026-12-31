@@ -34,14 +34,14 @@
       <div id="setup-password-view"{{if .LinuxSetup}} data-linux-setup{{end}}>
       <h1>Create the admin password</h1>
       {{if .LinuxSetup}}<p>After signing in, follow the setup guide for two-step verification, network settings, SIP and WhatsApp pairing.</p>{{end}}
-      <p class="detail">Choose a password of at least 24 characters.</p>
+      <p class="detail">Choose a password of at least 12 characters.</p>
       {{if not .LinuxSetup}}<p id="setup-unavailable" class="notice" hidden>Open the Dashboard using the setup link.</p>{{end}}
       {{if .Message}}<p class="notice {{if .Failed}}error{{end}}" role="status">{{.Message}}</p>{{end}}
       <form action="/login" method="post">
         <input type="hidden" name="token" value="{{.FormToken}}">
         {{if not .LinuxSetup}}<input id="setup-code" name="setup-code" type="hidden">{{end}}
-        <label>Admin password<input name="replacement" type="password" autocomplete="new-password" minlength="24" maxlength="128" required></label>
-        <label>Confirm admin password<input name="confirmation" type="password" autocomplete="new-password" minlength="24" maxlength="128" required></label>
+        <label>Admin password<input name="replacement" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
+        <label>Confirm admin password<input name="confirmation" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
         <button id="setup-submit"{{if not .LinuxSetup}} disabled{{end}}>Create admin password</button>
       </form>
       {{if .CanBackup}}<p><a href="/login?setup=restore">Restore from backup</a></p>{{end}}
@@ -80,8 +80,8 @@
       <form action="/reset" method="post">
         <input type="hidden" name="token" value="{{.FormToken}}">
         <label>Code<input name="code" type="text" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="30" placeholder="XXXX-XXXX-XXXX-XXXX" required></label>
-        <label>New admin password<input name="replacement" type="password" autocomplete="new-password" minlength="24" maxlength="128" required><small>At least 24 characters.</small></label>
-        <label>Confirm new password<input name="confirmation" type="password" autocomplete="new-password" minlength="24" maxlength="128" required></label>
+        <label>New admin password<input name="replacement" type="password" autocomplete="new-password" minlength="12" maxlength="128" required><small>At least 12 characters.</small></label>
+        <label>Confirm new password<input name="confirmation" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
         <button>Change password</button>
       </form>
       <p class="detail">The code works once, for 15 minutes.{{if .MFAEnabled}} You still need your authenticator or a recovery code to sign in.{{end}}</p>

@@ -62,8 +62,8 @@ func (b *backupManager) backupInstallationID() string {
 
 // backupKey makes the encryption key from a backup passphrase.
 func backupKey(passphrase string, salt []byte) ([]byte, error) {
-	if len(passphrase) < 16 || len(passphrase) > 256 {
-		return nil, errors.New("Use a backup passphrase of 16 to 256 characters.")
+	if len(passphrase) < 12 || len(passphrase) > 256 {
+		return nil, errors.New("Use a backup passphrase of 12 to 256 characters.")
 	}
 	return argon2.IDKey([]byte(passphrase), salt, 3, 64*1024, 1, 32), nil
 }

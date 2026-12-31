@@ -1458,8 +1458,8 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 
 			passphrase := r.PostForm.Get("passphrase")
 			if r.URL.Path == "/backup" {
-				if passphrase != r.PostForm.Get("confirm-passphrase") || len(passphrase) < 16 || len(passphrase) > 256 {
-					render(w, r, 400, "Enter and confirm a backup passphrase of 16 to 256 characters.", false)
+				if passphrase != r.PostForm.Get("confirm-passphrase") || len(passphrase) < 12 || len(passphrase) > 256 {
+					render(w, r, 400, "Enter and confirm a backup passphrase of 12 to 256 characters.", false)
 					return
 				}
 				if callers.invalidFile() || callers.blocked.invalidFile() {

@@ -64,8 +64,8 @@ func checkBackupMailPassword(on, saved bool, password, confirmation string) erro
 		return errors.New("Not saved yet. Choose a backup password for the e-mailed backups. You need it to open them.")
 	case password != confirmation:
 		return errors.New("Not saved yet. The two backup passwords are not the same.")
-	case len(password) < 16 || len(password) > 256:
-		return errors.New("Not saved yet. The backup password needs 16 to 256 characters.")
+	case len(password) < 12 || len(password) > 256:
+		return errors.New("Not saved yet. The backup password needs 12 to 256 characters.")
 	}
 	return nil
 }
