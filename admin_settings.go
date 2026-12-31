@@ -222,6 +222,10 @@ func validNewPassword(value string) bool {
 	return len(value) >= 24 && plainPassword(value)
 }
 
+func validAdminPassword(value string) bool {
+	return len(value) >= 12 && plainPassword(value)
+}
+
 func plainPassword(value string) bool {
 	return len(value) <= 128 && strings.TrimSpace(value) == value && !strings.ContainsAny(value, "\x00\r\n")
 }
@@ -245,7 +249,11 @@ func (p *adminPasswords) replacePassword(current, replacement, confirmation, sip
 	if replacement != confirmation {
 		return errors.New("The new passwords do not match.")
 	}
-	if !validNewPassword(replacement) {
+	if sip == nil {
+		if !validAdminPassword(replacement) {
+			return errors.New("Use 12 to 128 characters without leading or trailing spaces.")
+		}
+	} else if !validNewPassword(replacement) {
 		return errors.New("Use 24 to 128 characters without leading or trailing spaces.")
 	}
 	p.mu.Lock()
@@ -395,7 +403,7 @@ func loadAdminPasswordsForSetup(ctx context.Context, db *sql.DB, legacyPath, use
 		switch {
 		case values.Admin == ([32]byte{}):
 			values.AdminSetupPending = setup
-			if !validNewPassword(admin) {
+			if !validAdminPassword(admin) {
 				return nil, errors.New("valid initial admin password is required")
 			}
 			if err = values.setAdmin(admin); err != nil {
