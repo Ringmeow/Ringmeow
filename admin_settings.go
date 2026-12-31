@@ -361,11 +361,6 @@ func loadAdminPasswords(ctx context.Context, db *sql.DB, legacyPath, user, admin
 }
 
 func loadAdminPasswordsForSetup(ctx context.Context, db *sql.DB, legacyPath, user, admin, sip string, setup bool) (*adminPasswords, error) {
-	// one-time move: begin
-	if err := renameTable(ctx, db, "whatssip_credentials", "ringmeow_credentials"); err != nil {
-		return nil, err
-	}
-	// one-time move: end
 	if _, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS ringmeow_credentials (id INTEGER PRIMARY KEY CHECK(id=1), value BLOB NOT NULL)`); err != nil {
 		return nil, err
 	}
@@ -507,16 +502,4 @@ func (p *adminPasswords) finishGuide(ctx context.Context) error {
 	}
 	p.values = next
 	return nil
-}
-
-// renameTable gives a table saved under an earlier name its current name, once.
-// One-time move for databases from before 1.0.5: remove once every
-// installation has started 1.0.5.
-func renameTable(ctx context.Context, db *sql.DB, old, current string) error {
-	var count int
-	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?", old).Scan(&count); err != nil || count == 0 {
-		return err
-	}
-	_, err := db.ExecContext(ctx, "ALTER TABLE "+old+" RENAME TO "+current)
-	return err
 }

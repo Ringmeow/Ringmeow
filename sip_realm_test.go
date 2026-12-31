@@ -4,14 +4,12 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 )
 
-// A database from before 1.0.5 keeps its settings: the credentials table is
-// moved to its current name, and SIP logins saved with the earlier realm are
-// listed until the same password is entered again.
+// A database from before 1.0.5 keeps its settings: SIP logins saved with the
+// earlier realm are listed until the same password is entered again.
 func TestEarlierDatabaseKeepsItsSettings(t *testing.T) {
 	ctx := t.Context()
 	db, err := openSessionDB(filepath.Join(t.TempDir(), "session.db"), strings.Repeat("a1", 32))
@@ -44,30 +42,10 @@ func TestEarlierDatabaseKeepsItsSettings(t *testing.T) {
 	if err := settings.persist(ctx, earlier); err != nil {
 		t.Fatal(err)
 	}
-	oldTable := "whats" + "sip_credentials"
-	if _, err := db.ExecContext(ctx, "ALTER TABLE ringmeow_credentials RENAME TO "+oldTable); err != nil {
-		t.Fatal(err)
-	}
 
 	reloaded, err := loadAdminPasswords(ctx, db, "", "6001", "", "")
 	if err != nil {
 		t.Fatal(err)
-	}
-	var tables []string
-	rows, err := db.QueryContext(ctx, "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE '%credentials'")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			t.Fatal(err)
-		}
-		tables = append(tables, name)
-	}
-	rows.Close()
-	if !slices.Equal(tables, []string{"ringmeow_credentials"}) {
-		t.Fatalf("credentials tables = %v", tables)
 	}
 	values := reloaded.snapshot()
 	if !values.matchesAdmin(admin) || values.SIPUser != "6001" || values.AccountSIP["second"].User != "6002" {

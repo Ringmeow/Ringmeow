@@ -1,64 +1,8 @@
 #!/bin/sh
 set -eu
 
-# one-time move: begin
-# Installations from before 1.0.5 used the product's earlier name for a few
-# leftovers. Give them the current names once. Remove this block when every
-# installation has run 1.0.5.
-tidy_earlier_name() {
-  old=whatssip
-  # Files Setup wrote under the earlier name: give each its current name, or
-  # drop it when a current file already exists (that one is read last and wins).
-  rename_or_drop() {
-    if [ -L "$1" ]; then
-      rm -f -- "$1"
-    elif [ -f "$1" ]; then
-      if [ -e "$2" ] || [ -L "$2" ]; then
-        rm -f -- "$1"
-      else
-        temporary=$(mktemp "$(dirname "$2")/.ringmeow-move.XXXXXX")
-        sed "s/$old-dashboard/ringmeow-dashboard/g; s/Managed by WhatsSIP Setup/Managed by Ringmeow Setup/" "$1" > "$temporary"
-        chmod 0644 "$temporary"
-        mv -T -- "$temporary" "$2"
-        rm -f -- "$1"
-      fi
-    fi
-  }
-  rename_or_drop "/etc/apt/apt.conf.d/99$old-reboot" /etc/apt/apt.conf.d/99ringmeow-reboot
-  rename_or_drop "/etc/apt/apt.conf.d/52$old-os-maintenance" /etc/apt/apt.conf.d/52ringmeow-os-maintenance
-  rename_or_drop "/etc/fail2ban/jail.d/$old-dashboard.local" /etc/fail2ban/jail.d/ringmeow-dashboard.local
-  # This package ships its own fail2ban filter; the earlier one only matched
-  # the earlier service. Setup's unfinished temporary files go too.
-  for file in "/etc/fail2ban/filter.d/$old-dashboard.conf" /etc/fail2ban/jail.d/."$old"-dashboard.* /etc/apt/apt.conf.d/."$old"-reboot.*; do
-    if [ -f "$file" ] || [ -L "$file" ]; then
-      rm -f -- "$file"
-    fi
-  done
-  for marker in '# Managed by WhatsSIP Setup' '// Managed by WhatsSIP Setup'; do
-    for file in /etc/fail2ban/jail.d/ringmeow-dashboard.local /etc/apt/apt.conf.d/99ringmeow-reboot; do
-      if [ -f "$file" ] && [ ! -L "$file" ] && grep -qx "$marker" "$file"; then
-        temporary=$(mktemp "$(dirname "$file")/.ringmeow-marker.XXXXXX")
-        sed "s|^$marker\$|$(printf '%s' "$marker" | sed 's/WhatsSIP/Ringmeow/')|" "$file" > "$temporary"
-        chmod 0644 "$temporary"
-        mv -T -- "$temporary" "$file"
-      fi
-    done
-  done
-  # Leftovers the 1.0 move kept: a link, a lock and empty folders.
-  rm -f -- "/var/lib/$old-call.lock" "/var/lib/$old-service-owner"
-  for link in /var/lib/"$old"-update-settings /var/lib/"$old"-updater /var/lib/"$old" /etc/"$old"; do
-    if [ -L "$link" ]; then
-      rm -f -- "$link"
-    elif [ -d "$link" ]; then
-      rmdir -- "$link" 2>/dev/null || :
-    fi
-  done
-}
-# one-time move: end
-
 if [ "$1" = configure ]; then
   umask 077
-  tidy_earlier_name
   data=/var/lib/ringmeow
   if ! getent passwd ringmeow >/dev/null; then
     install -d -m 0700 "$data"
