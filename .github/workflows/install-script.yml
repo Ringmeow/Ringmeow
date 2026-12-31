@@ -112,7 +112,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          persist-credentials: false
+          # Keep the checkout credentials: publish-installer.sh pushes the
+          # setup script to refs/heads/installer with `git push origin`, which
+          # needs them. Do not disable credential persistence here.
           fetch-depth: 0
       - name: Publish the scanned script
         run: .github/scripts/publish-installer.sh
