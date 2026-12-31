@@ -8,9 +8,10 @@ import (
 	"testing"
 )
 
-// A database from before 1.0.5 keeps its settings: SIP logins saved with the
-// earlier realm are listed until the same password is entered again.
-func TestEarlierDatabaseKeepsItsSettings(t *testing.T) {
+// A database whose SIP logins were saved with the earlier (empty) realm keeps
+// its settings: those logins are listed, and they are saved with the current
+// realm once the same password is entered again.
+func TestEarlierSIPRealmKeepsItsSettings(t *testing.T) {
 	ctx := t.Context()
 	db, err := openSessionDB(filepath.Join(t.TempDir(), "session.db"), strings.Repeat("a1", 32))
 	if err != nil {
@@ -33,7 +34,7 @@ func TestEarlierDatabaseKeepsItsSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Make it look like a database saved before 1.0.5.
+	// Make it look like a database whose SIP logins still have the earlier empty realm.
 	earlier := settings.snapshot()
 	earlier.SIPRealm = ""
 	route := earlier.AccountSIP["second"]
@@ -49,7 +50,7 @@ func TestEarlierDatabaseKeepsItsSettings(t *testing.T) {
 	}
 	values := reloaded.snapshot()
 	if !values.matchesAdmin(admin) || values.SIPUser != "6001" || values.AccountSIP["second"].User != "6002" {
-		t.Fatal("the settings did not survive the move")
+		t.Fatal("the settings did not survive the reload")
 	}
 	if values.SIPRealm == sipRealm || values.AccountSIP["second"].Realm == sipRealm {
 		t.Fatal("the moved settings claim the current realm")
