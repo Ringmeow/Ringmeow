@@ -369,6 +369,21 @@ func loadAdminPasswords(ctx context.Context, db *sql.DB, legacyPath, user, admin
 }
 
 func loadAdminPasswordsForSetup(ctx context.Context, db *sql.DB, legacyPath, user, admin, sip string, setup bool) (*adminPasswords, error) {
+	// A database from before 1.0.5 kept its settings in a table under the
+	// product's former name, which is no longer read (owner's decision,
+	// 31 Dec 2026). Detect it before touching anything and refuse to start,
+	// rather than create the current table or load a stale credentials.json
+	// over it and reset the box to a new installation. Its saved data is left
+	// untouched so it can still be opened by an older version or exported.
+	if legacy, err := tableExists(ctx, db, legacyCredentialsTable); err != nil {
+		return nil, err
+	} else if legacy {
+		if current, err := currentCredentialsPresent(ctx, db); err != nil {
+			return nil, err
+		} else if !current {
+			return nil, errLegacyDatabase
+		}
+	}
 	if _, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS ringmeow_credentials (id INTEGER PRIMARY KEY CHECK(id=1), value BLOB NOT NULL)`); err != nil {
 		return nil, err
 	}
@@ -389,16 +404,6 @@ func loadAdminPasswordsForSetup(ctx context.Context, db *sql.DB, legacyPath, use
 		return nil, errors.New("invalid saved credentials")
 	}
 	if migrate && os.IsNotExist(err) {
-		// An installation from before 1.0.5 kept its settings in a table under
-		// the product's former name, which is no longer read (owner's decision,
-		// 31 Dec 2026). Refuse to start rather than silently reset such a box to
-		// a new installation; its saved data stays untouched so it can still be
-		// opened by an older version or exported.
-		if present, terr := legacyTablePresent(ctx, db); terr != nil {
-			return nil, terr
-		} else if present {
-			return nil, errors.New("this installation is from before 1.0.5 and cannot be upgraded directly")
-		}
 		// Only a fresh installation defaults to accepting non-blocked callers.
 		values.AllowAllCalls = true
 		values.SharedSIPDisabled = true
@@ -522,14 +527,33 @@ func (p *adminPasswords) finishGuide(ctx context.Context) error {
 	return nil
 }
 
-// legacyTablePresent reports whether the database still holds the credentials
-// table saved under the product's former name, used before 1.0.5. Such an
-// installation can no longer be upgraded directly, so the loader refuses to
-// start rather than overwrite its saved settings.
-func legacyTablePresent(ctx context.Context, db *sql.DB) (bool, error) {
+// errLegacyDatabase is returned when the database is from before 1.0.5: its
+// credentials live in a table under the product's former name, which is no
+// longer read. Such an installation cannot be upgraded directly, so the loader
+// refuses to start rather than overwrite its saved settings.
+var errLegacyDatabase = errors.New("this installation is from before 1.0.5 and cannot be upgraded directly; its saved settings are left unchanged")
+
+// one-time move: begin
+// legacyCredentialsTable is the credentials table name used before 1.0.5.
+const legacyCredentialsTable = "whatssip_credentials"
+
+// one-time move: end
+
+// tableExists reports whether a table of the given name is present.
+func tableExists(ctx context.Context, db *sql.DB, name string) (bool, error) {
 	var count int
-	// one-time move: begin
-	err := db.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?", "whatssip_credentials").Scan(&count)
-	// one-time move: end
+	err := db.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?", name).Scan(&count)
+	return count > 0, err
+}
+
+// currentCredentialsPresent reports whether the current credentials table
+// exists and already holds the saved row.
+func currentCredentialsPresent(ctx context.Context, db *sql.DB) (bool, error) {
+	present, err := tableExists(ctx, db, "ringmeow_credentials")
+	if err != nil || !present {
+		return false, err
+	}
+	var count int
+	err = db.QueryRowContext(ctx, "SELECT count(*) FROM ringmeow_credentials WHERE id=1").Scan(&count)
 	return count > 0, err
 }

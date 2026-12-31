@@ -216,6 +216,9 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 	}
 	passwords, err := loadAdminPasswordsForSetup(ctx, db, filepath.Join(config, "credentials.json"), user, adminPassword, sipPassword, newLinuxSetup)
 	if err != nil {
+		if errors.Is(err, errLegacyDatabase) {
+			return err
+		}
 		return errors.New("could not load encrypted admin settings")
 	}
 
