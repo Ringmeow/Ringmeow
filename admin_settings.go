@@ -389,6 +389,16 @@ func loadAdminPasswordsForSetup(ctx context.Context, db *sql.DB, legacyPath, use
 		return nil, errors.New("invalid saved credentials")
 	}
 	if migrate && os.IsNotExist(err) {
+		// An installation from before 1.0.5 kept its settings in a table under
+		// the product's former name, which is no longer read (owner's decision,
+		// 31 Dec 2026). Refuse to start rather than silently reset such a box to
+		// a new installation; its saved data stays untouched so it can still be
+		// opened by an older version or exported.
+		if present, terr := legacyTablePresent(ctx, db); terr != nil {
+			return nil, terr
+		} else if present {
+			return nil, errors.New("this installation is from before 1.0.5 and cannot be upgraded directly")
+		}
 		// Only a fresh installation defaults to accepting non-blocked callers.
 		values.AllowAllCalls = true
 		values.SharedSIPDisabled = true
@@ -510,4 +520,16 @@ func (p *adminPasswords) finishGuide(ctx context.Context) error {
 	}
 	p.values = next
 	return nil
+}
+
+// legacyTablePresent reports whether the database still holds the credentials
+// table saved under the product's former name, used before 1.0.5. Such an
+// installation can no longer be upgraded directly, so the loader refuses to
+// start rather than overwrite its saved settings.
+func legacyTablePresent(ctx context.Context, db *sql.DB) (bool, error) {
+	var count int
+	// one-time move: begin
+	err := db.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?", "whatssip_credentials").Scan(&count)
+	// one-time move: end
+	return count > 0, err
 }
