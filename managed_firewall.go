@@ -164,6 +164,8 @@ func missingLocalBind(value string) bool {
 	if err != nil || !addr.IsPrivate() {
 		return false
 	}
-	_, err = dashboardSubnet(addr)
+	// sipSubnet is dashboardSubnet in production; the indirection lets startup
+	// tests simulate the address being absent or present on an interface.
+	_, err = sipSubnet(addr)
 	return err != nil
 }

@@ -223,6 +223,7 @@ const backupReminderAge = 90 * 24 * time.Hour
 // an entry get a plain "updated" note with a link to the release notes.
 func whatsNew(version string) string {
 	notes := map[string]string{
+		"2.1.3":  "After a power cut or restart, Ringmeow now waits for your network to finish coming back before pausing SIP, and recovers on its own if it takes a little longer, so your phones reconnect without needing a manual restart.",
 		"2.1.2":  "Security updates to the open-source libraries Ringmeow uses for calls, call audio and its web connection. Nothing changes in how Ringmeow works.",
 		"2.1.1":  "Admin and backup passwords can now be shorter — at least 12 characters. Your current passwords keep working, and SIP passwords are unchanged.",
 		"2.1.0":  "Every home phone now has a short extension, such as 201, shown under Phones. Dial it on another phone to talk within your home, or dial 200 to ring them all (the number is under Phones and can be changed); these calls do not use WhatsApp. Add more phones under Phones, tick which ones ring for each WhatsApp account, and choose which account a phone calls from. Dialling 1571 now says whose PIN it wants. If your mobile phone is in night mode at night, voicemail can answer at once in those hours, before WhatsApp on the mobile phone ends the call (Voicemail, More options). Security: a damaged answer from a device on your network can no longer stop Ringmeow. Your phones keep working without any change.",
@@ -295,7 +296,7 @@ func whatsNewSince(seen, version string) string {
 }
 
 // noteVersions lists the versions with a note, newest first.
-var noteVersions = []string{"2.1.2", "2.1.1", "2.1.0", "2.0.1", "2.0.0", "1.0.35", "1.0.34", "1.0.33", "1.0.32", "1.0.31", "1.0.30", "1.0.29", "1.0.28", "1.0.27", "1.0.26", "1.0.25", "1.0.24", "1.0.23", "1.0.22", "1.0.21", "1.0.20", "1.0.19", "1.0.18", "1.0.17", "1.0.16", "1.0.15", "1.0.14", "1.0.13", "1.0.12", "1.0.11", "1.0.10", "1.0.9", "1.0.8", "1.0.7", "1.0.6", "1.0.5", "1.0.4", "1.0.3", "1.0.2", "1.0.1", "1.0.0"}
+var noteVersions = []string{"2.1.3", "2.1.2", "2.1.1", "2.1.0", "2.0.1", "2.0.0", "1.0.35", "1.0.34", "1.0.33", "1.0.32", "1.0.31", "1.0.30", "1.0.29", "1.0.28", "1.0.27", "1.0.26", "1.0.25", "1.0.24", "1.0.23", "1.0.22", "1.0.21", "1.0.20", "1.0.19", "1.0.18", "1.0.17", "1.0.16", "1.0.15", "1.0.14", "1.0.13", "1.0.12", "1.0.11", "1.0.10", "1.0.9", "1.0.8", "1.0.7", "1.0.6", "1.0.5", "1.0.4", "1.0.3", "1.0.2", "1.0.1", "1.0.0"}
 
 func compareVersions(a, b string) int {
 	as, bs := strings.Split(a, "."), strings.Split(b, ".")
