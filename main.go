@@ -98,14 +98,24 @@ const (
 	sipRecoveryPoll = 15 * time.Second
 )
 
-// waitForLocalAddress waits until present reports the saved SIP address is up on
-// a local interface, up to timeout, re-checking every poll. After a power cut
-// the interface can take a few seconds to bring the address back, and Ringmeow
-// must not give up on SIP inside that window. It returns true once the address
-// is present, or false on timeout or context cancellation.
-func waitForLocalAddress(ctx context.Context, timeout, poll time.Duration, present func() bool) bool {
-	if present() {
-		return true
+// validBindConfig reports whether value is a usable saved bind setting (a
+// private or loopback IPv4). It looks at the setting only, not the interfaces,
+// so it never races with the address coming up — it distinguishes a genuinely
+// bad setting from an address that is simply not up yet.
+func validBindConfig(value string) bool {
+	_, err := localIP(value)
+	return err == nil
+}
+
+// awaitBindAddress retries savedDevices.bindAddress until it succeeds or the
+// deadline passes, re-checking every poll. After a power cut the interface can
+// take a few seconds to bring the saved address up; by driving the wait from the
+// bind attempt itself (not a separate availability check), a success that
+// appears mid-wait is always used and never discarded as a stale failure.
+func awaitBindAddress(ctx context.Context, savedDevices *sipDevices, bind netip.Addr, timeout, poll time.Duration) (netip.Addr, error) {
+	resolved, err := savedDevices.bindAddress(bind)
+	if err == nil {
+		return resolved, nil
 	}
 	log.Printf("Saved SIP address is not up yet; waiting up to %s for the network to settle.", timeout.Round(time.Second))
 	deadline := time.Now().Add(timeout)
@@ -114,15 +124,15 @@ func waitForLocalAddress(ctx context.Context, timeout, poll time.Duration, prese
 	for {
 		select {
 		case <-ctx.Done():
-			return false
+			return resolved, err
 		case <-ticker.C:
 		}
-		if present() {
+		if resolved, err = savedDevices.bindAddress(bind); err == nil {
 			log.Print("Saved SIP address is up; starting SIP.")
-			return true
+			return resolved, nil
 		}
 		if !time.Now().Before(deadline) {
-			return false
+			return resolved, err
 		}
 	}
 }
@@ -174,19 +184,22 @@ func chooseSIPBinding(ctx context.Context, savedDevices *sipDevices, bind, peer 
 		return choice, nil
 	}
 	resolved, err := savedDevices.bindAddress(bind)
-	if err != nil && linuxSetup && missingLocalBind(savedDevices.Bind) {
-		if waitForLocalAddress(ctx, waitTimeout, waitPoll, func() bool { return !missingLocalBind(savedDevices.Bind) }) {
-			resolved, err = savedDevices.bindAddress(bind)
-		}
-	}
-	if err != nil && linuxSetup && missingLocalBind(savedDevices.Bind) {
-		log.Print("Saved SIP address unavailable. SIP paused until the network settings are repaired.")
-		choice.bind = netip.MustParseAddr("127.0.0.1")
-		choice.peer, choice.peersSetting = choice.bind, ""
-		choice.recovery, choice.addressMissing = true, true
-		return choice, nil
+	if err != nil && linuxSetup && validBindConfig(savedDevices.Bind) {
+		// Valid saved address that isn't on an interface yet — the cold-boot
+		// race. Retry the bind through the deadline so a success is never missed.
+		resolved, err = awaitBindAddress(ctx, savedDevices, bind, waitTimeout, waitPoll)
 	}
 	if err != nil {
+		// Still failing. A valid saved address that stays absent means pause SIP
+		// and arm the watcher so it recovers when the address returns; anything
+		// else (such as a bad saved setting) is a hard configuration error.
+		if linuxSetup && validBindConfig(savedDevices.Bind) {
+			log.Print("Saved SIP address unavailable. SIP paused until the network settings are repaired.")
+			choice.bind = netip.MustParseAddr("127.0.0.1")
+			choice.peer, choice.peersSetting = choice.bind, ""
+			choice.recovery, choice.addressMissing = true, true
+			return choice, nil
+		}
 		return choice, err
 	}
 	choice.bind = resolved
