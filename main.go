@@ -148,6 +148,66 @@ func watchForLocalAddress(ctx context.Context, poll time.Duration, present func(
 	}
 }
 
+// sipBindChoice is how SIP should start from the saved devices: the address to
+// bind, the peer and additional peers, the home network, whether SIP is paused
+// (recovery), and whether that pause was specifically because the saved address
+// was missing (addressMissing) — the only case that arms the address watcher.
+type sipBindChoice struct {
+	bind           netip.Addr
+	peer           netip.Addr
+	peersSetting   string
+	homeNetwork    netip.Prefix
+	recovery       bool
+	addressMissing bool
+}
+
+// chooseSIPBinding decides how SIP starts. After a power cut the whole network
+// reboots at once and the saved SIP address can take a few seconds to appear, so
+// a missing saved address is waited for before SIP is paused. If it stays
+// missing, SIP is paused and the address watcher armed (addressMissing). If the
+// address is present but its home network no longer fits, SIP is paused with the
+// Dashboard reachable and the watcher NOT armed — the prefix is validated before
+// resolve so it never returns a hard error the watcher would restart into a loop.
+func chooseSIPBinding(ctx context.Context, savedDevices *sipDevices, bind, peer netip.Addr, peersSetting string, linuxSetup bool, waitTimeout, waitPoll time.Duration) (sipBindChoice, error) {
+	choice := sipBindChoice{bind: bind, peer: peer, peersSetting: peersSetting}
+	if savedDevices == nil {
+		return choice, nil
+	}
+	resolved, err := savedDevices.bindAddress(bind)
+	if err != nil && linuxSetup && missingLocalBind(savedDevices.Bind) {
+		if waitForLocalAddress(ctx, waitTimeout, waitPoll, func() bool { return !missingLocalBind(savedDevices.Bind) }) {
+			resolved, err = savedDevices.bindAddress(bind)
+		}
+	}
+	if err != nil && linuxSetup && missingLocalBind(savedDevices.Bind) {
+		log.Print("Saved SIP address unavailable. SIP paused until the network settings are repaired.")
+		choice.bind = netip.MustParseAddr("127.0.0.1")
+		choice.peer, choice.peersSetting = choice.bind, ""
+		choice.recovery, choice.addressMissing = true, true
+		return choice, nil
+	}
+	if err != nil {
+		return choice, err
+	}
+	choice.bind = resolved
+	if choice.homeNetwork, err = savedDevices.homeNetwork(resolved); err != nil {
+		if !linuxSetup {
+			return choice, err
+		}
+		log.Printf("Saved home network no longer fits this PC's network (%v). SIP paused until the SIP devices are saved again.", err)
+		choice.bind, choice.homeNetwork = netip.MustParseAddr("127.0.0.1"), netip.Prefix{}
+		choice.peer, choice.peersSetting = choice.bind, ""
+		choice.recovery = true
+		return choice, nil
+	}
+	p, _, err := savedDevices.resolve(resolved)
+	if err != nil {
+		return choice, err
+	}
+	choice.peer, choice.peersSetting = p, savedDevices.Additional
+	return choice, nil
+}
+
 func main() {
 	log.SetFlags(0)
 	slog.SetDefault(slog.New(sipDiagnostics{enabled: setting("SIP_DIAGNOSTICS") == "1"}))
@@ -314,47 +374,15 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		}
 	}
 	savedDevices := saved.SIPDevices
-	sipRecovery := false
-	sipAddressMissing := false
-	var homeNetwork netip.Prefix // set in home-network mode
 	peersSetting := setting("ADDITIONAL_SIP_PEERS")
-	if savedDevices != nil {
-		bind, err = savedDevices.bindAddress(bind)
-		if err != nil && linuxSetup && missingLocalBind(savedDevices.Bind) {
-			// After a power cut the whole network reboots at once, and this
-			// PC's interface can take a few seconds to bring the saved SIP
-			// address back up. Wait for it before pausing SIP, so a cold boot
-			// recovers on its own instead of needing a manual restart.
-			if waitForLocalAddress(ctx, sipAddressWait, sipAddressPoll, func() bool { return !missingLocalBind(savedDevices.Bind) }) {
-				bind, err = savedDevices.bindAddress(bind)
-			}
-		}
-		if err != nil && linuxSetup && missingLocalBind(savedDevices.Bind) {
-			sipRecovery = true
-			sipAddressMissing = true
-			log.Print("Saved SIP address unavailable. SIP paused until the network settings are repaired.")
-			bind = netip.MustParseAddr("127.0.0.1")
-			peer, peersSetting = bind, ""
-		} else if err != nil {
-			return err
-		} else {
-			peer, _, err = savedDevices.resolve(bind)
-			if err != nil {
-				return err
-			}
-			peersSetting = savedDevices.Additional
-			if homeNetwork, err = savedDevices.homeNetwork(bind); err != nil {
-				if !linuxSetup {
-					return err
-				}
-				// Keep the Dashboard reachable so the setting can be changed.
-				sipRecovery = true
-				log.Printf("Saved home network no longer fits this PC's network (%v). SIP paused until the SIP devices are saved again.", err)
-				bind, homeNetwork = netip.MustParseAddr("127.0.0.1"), netip.Prefix{}
-				peer, peersSetting = bind, ""
-			}
-		}
+	choice, err := chooseSIPBinding(ctx, savedDevices, bind, peer, peersSetting, linuxSetup, sipAddressWait, sipAddressPoll)
+	if err != nil {
+		return err
 	}
+	bind, peer, peersSetting = choice.bind, choice.peer, choice.peersSetting
+	homeNetwork := choice.homeNetwork
+	sipRecovery := choice.recovery
+	sipAddressMissing := choice.addressMissing
 	webPort, err := strconv.Atoi(adminPort)
 	if err != nil {
 		return errors.New("invalid RINGMEOW_WEB_PORT")
