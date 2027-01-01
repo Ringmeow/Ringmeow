@@ -4,11 +4,11 @@ go 1.27.5
 
 require (
 	github.com/emiago/diago v0.42.2
-	github.com/emiago/sipgo v1.7.5
+	github.com/emiago/sipgo v1.7.6
 	github.com/icholy/digest v1.2.1
 	github.com/mattn/go-sqlite3 v1.14.53
 	github.com/nyaruka/phonenumbers/v2 v2.1.0
-	github.com/pion/rtp v1.10.1
+	github.com/pion/rtp v1.10.6
 	github.com/polymorfa/hypermeow v0.0.0-20261217131137-56edee16afc1
 	github.com/purpshell/meowcaller v0.0.0-20261208073839-59cb69003f2b
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
@@ -21,7 +21,7 @@ require (
 require (
 	filippo.io/edwards25519 v1.2.0 // indirect
 	github.com/cloudflare/circl v1.6.5 // indirect
-	github.com/coder/websocket v1.8.15 // indirect
+	github.com/coder/websocket v1.8.16 // indirect
 	github.com/emiago/dtls/v3 v3.0.0-20260122183559-8b8d23e359c0 // indirect
 	github.com/go-audio/riff v1.0.0 // indirect
 	github.com/gobwas/httphead v0.1.0 // indirect
