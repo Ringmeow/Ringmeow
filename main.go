@@ -89,6 +89,65 @@ func listenRetrying(ctx context.Context, address string, tries int, pause time.D
 	}
 }
 
+const (
+	// How long to wait for the saved SIP address to appear on an interface
+	// before pausing SIP, and how often to re-check it while waiting.
+	sipAddressWait = 30 * time.Second
+	sipAddressPoll = 2 * time.Second
+	// How often to re-check for the address once SIP has been paused for it.
+	sipRecoveryPoll = 15 * time.Second
+)
+
+// waitForLocalAddress waits until present reports the saved SIP address is up on
+// a local interface, up to timeout, re-checking every poll. After a power cut
+// the interface can take a few seconds to bring the address back, and Ringmeow
+// must not give up on SIP inside that window. It returns true once the address
+// is present, or false on timeout or context cancellation.
+func waitForLocalAddress(ctx context.Context, timeout, poll time.Duration, present func() bool) bool {
+	if present() {
+		return true
+	}
+	log.Printf("Saved SIP address is not up yet; waiting up to %s for the network to settle.", timeout.Round(time.Second))
+	deadline := time.Now().Add(timeout)
+	ticker := time.NewTicker(poll)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-ticker.C:
+		}
+		if present() {
+			log.Print("Saved SIP address is up; starting SIP.")
+			return true
+		}
+		if !time.Now().Before(deadline) {
+			return false
+		}
+	}
+}
+
+// watchForLocalAddress restarts Ringmeow once present reports the saved SIP
+// address has come back, so a cold boot slower than the startup wait still
+// recovers SIP without a manual restart. It is used only when SIP was paused
+// because the address was missing, never for a home-network mismatch.
+func watchForLocalAddress(ctx context.Context, poll time.Duration, present func() bool, restart func()) {
+	ticker := time.NewTicker(poll)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		if present() {
+			log.Print("Saved SIP address is available again; restarting to start SIP.")
+			restart()
+			return
+		}
+	}
+}
+
 func main() {
 	log.SetFlags(0)
 	slog.SetDefault(slog.New(sipDiagnostics{enabled: setting("SIP_DIAGNOSTICS") == "1"}))
@@ -256,12 +315,23 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 	}
 	savedDevices := saved.SIPDevices
 	sipRecovery := false
+	sipAddressMissing := false
 	var homeNetwork netip.Prefix // set in home-network mode
 	peersSetting := setting("ADDITIONAL_SIP_PEERS")
 	if savedDevices != nil {
 		bind, err = savedDevices.bindAddress(bind)
 		if err != nil && linuxSetup && missingLocalBind(savedDevices.Bind) {
+			// After a power cut the whole network reboots at once, and this
+			// PC's interface can take a few seconds to bring the saved SIP
+			// address back up. Wait for it before pausing SIP, so a cold boot
+			// recovers on its own instead of needing a manual restart.
+			if waitForLocalAddress(ctx, sipAddressWait, sipAddressPoll, func() bool { return !missingLocalBind(savedDevices.Bind) }) {
+				bind, err = savedDevices.bindAddress(bind)
+			}
+		}
+		if err != nil && linuxSetup && missingLocalBind(savedDevices.Bind) {
 			sipRecovery = true
+			sipAddressMissing = true
 			log.Print("Saved SIP address unavailable. SIP paused until the network settings are repaired.")
 			bind = netip.MustParseAddr("127.0.0.1")
 			peer, peersSetting = bind, ""
@@ -414,6 +484,12 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 		case restartRequests <- struct{}{}:
 		default:
 		}
+	}
+	if sipAddressMissing {
+		// SIP was paused because the saved address was not up at startup (for
+		// example a power cut rebooting the whole network at once). Restart on
+		// our own once it comes back, so SIP recovers without a manual restart.
+		go watchForLocalAddress(ctx, sipRecoveryPoll, func() bool { return !missingLocalBind(savedDevices.Bind) }, restart)
 	}
 	accounts := &whatsappAccounts{}
 	titles := &lineTitles{accounts: accounts, settings: passwords.snapshot}
