@@ -38,13 +38,13 @@ type passwordValues struct {
 	HTTPDisabled          bool              `json:",omitempty"`
 	SIPTransport          string            `json:",omitempty"`
 	OutgoingCalls         bool              `json:",omitempty"`
-	NoMailReset           bool              `json:",omitempty"` // a forgotten admin password cannot be reset by e-mail
+	NoMailReset           bool              `json:",omitempty"` // a forgotten admin password cannot be reset by email
 	OutgoingRegion        string            `json:",omitempty"`
 	AllowAllCalls         bool              `json:",omitempty"`
 	UnlistedVoicemail     bool              `json:",omitempty"` // voicemail takes callers who are not on the allow list
 	Alerts                alertSettings     `json:",omitempty"`
 	CallListsSent         callListsSent     `json:",omitempty"`
-	UpdateMailVersion     string            `json:",omitempty"` // version the update e-mail was handled for
+	UpdateMailVersion     string            `json:",omitempty"` // version the update email was handled for
 	Webhook               webhookSettings   `json:",omitempty"`
 	Voicemail             voicemailSettings `json:",omitempty"`
 	Household             householdPassword `json:",omitzero"` // for others in the home
@@ -111,7 +111,7 @@ type adminPasswords struct {
 	setupCodePath   string
 	// onCall, when set, is told about every call added to Call history, with
 	// the webhook addresses and alert settings saved at that moment, for the
-	// call webhook and missed-call e-mails. It must not wait.
+	// call webhook and missed-call emails. It must not wait.
 	onCall func(callLogEntry, webhookSettings, alertSettings)
 	// webhookGeneration goes up whenever a saved webhook address is removed;
 	// see webhookSettings.Generation. Guarded by mu.

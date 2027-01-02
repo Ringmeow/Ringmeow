@@ -17,10 +17,10 @@ import (
 	"github.com/polymorfa/hypermeow/store/sqlstore"
 )
 
-// backupMail is what Ringmeow keeps to e-mail encrypted backups by itself.
+// backupMail is what Ringmeow keeps to email encrypted backups by itself.
 // The backup password is never kept: only the key made from it, which opens
 // backups made with it and nothing else. It is the same key a restore makes
-// from the password, so an e-mailed backup opens like a downloaded one.
+// from the password, so an emailed backup opens like a downloaded one.
 type backupMail struct {
 	Salt    []byte    `json:",omitempty"`
 	Key     []byte    `json:",omitempty"`
@@ -37,7 +37,7 @@ const (
 	// backupMailHour is when the morning check runs, by the clock here.
 	backupMailHour = 5
 	// maxBackupMail is the largest backup sent: most mail providers refuse
-	// more than about 25 MB, and e-mail makes a file a third larger.
+	// more than about 25 MB, and email makes a file a third larger.
 	maxBackupMail = 18 << 20
 )
 
@@ -61,7 +61,7 @@ func checkBackupMailPassword(on, saved bool, password, confirmation string) erro
 	case !on || (password == "" && confirmation == "" && saved):
 		return nil
 	case password == "" && confirmation == "":
-		return errors.New("Not saved yet. Choose a backup password for the e-mailed backups. You need it to open them.")
+		return errors.New("Not saved yet. Choose a backup password for the emailed backups. You need it to open them.")
 	case password != confirmation:
 		return errors.New("Not saved yet. The two backup passwords are not the same.")
 	case len(password) < 12 || len(password) > 256:
@@ -70,7 +70,7 @@ func checkBackupMailPassword(on, saved bool, password, confirmation string) erro
 	return nil
 }
 
-// backupMailer e-mails encrypted backups.
+// backupMailer emails encrypted backups.
 type backupMailer struct {
 	backup    *backupManager
 	passwords *adminPasswords
@@ -148,17 +148,17 @@ func (m *backupMailer) check(ctx context.Context, now time.Time) (retry bool) {
 	}
 	_, err := m.make(ctx, now, false)
 	if err != nil && ctx.Err() == nil {
-		log.Print("The backup could not be e-mailed; trying again in 30 minutes. ", err)
+		log.Print("The backup could not be emailed; trying again in 30 minutes. ", err)
 	}
 	return err != nil
 }
 
-// mail makes a backup and e-mails it now. to is where it went.
+// mail makes a backup and emails it now. to is where it went.
 func (m *backupMailer) mail(ctx context.Context, now time.Time) (to string, err error) {
 	return m.make(ctx, now, true)
 }
 
-// make copies the settings, and e-mails them as a backup if one is due or
+// make copies the settings, and emails them as a backup if one is due or
 // wanted now.
 func (m *backupMailer) make(ctx context.Context, now time.Time, wanted bool) (to string, err error) {
 	if !m.backup.mu.TryLock() {
@@ -206,13 +206,13 @@ func (m *backupMailer) make(ctx context.Context, now time.Time, wanted bool) (to
 		return "", err
 	}
 	if len(data) > maxBackupMail {
-		return "", fmt.Errorf("The backup is %d MB, too large to e-mail. Download it under Backup and restore instead.", len(data)>>20)
+		return "", fmt.Errorf("The backup is %d MB, too large to email. Download it under Backup and restore instead.", len(data)>>20)
 	}
 	// Making the backup takes a moment: send it by the settings as they are
 	// now, or not at all if it was turned off or has a new password.
 	latest := m.passwords.snapshot()
 	if !latest.Alerts.BackupMail || !latest.Alerts.mailReady() || !bytes.Equal(latest.BackupMail.Key, values.BackupMail.Key) {
-		return "", errors.New("The e-mail settings were changed while the backup was being made.")
+		return "", errors.New("The email settings were changed while the backup was being made.")
 	}
 	subject, text := backupMailText(now, latest.Alerts.BackupMonthly)
 	file := mailFile{Name: "ringmeow-" + now.UTC().Format("20060102-150405") + ".ringmeow-backup", Type: "application/octet-stream", Data: data}
@@ -226,7 +226,7 @@ func (m *backupMailer) make(ctx context.Context, now time.Time, wanted bool) (to
 			v.BackupMail.Sent, v.BackupMail.Checked, v.BackupMail.Settings = now.UTC(), today, settings
 		}
 	}); err != nil {
-		log.Print("The backup was e-mailed, but that could not be noted.")
+		log.Print("The backup was emailed, but that could not be noted.")
 	}
 	return latest.Alerts.To, nil
 }
@@ -241,7 +241,7 @@ func backupMailText(now time.Time, monthly bool) (subject, text string) {
 			"To use it: in the Ringmeow Dashboard open Backup and restore, choose this file under Restore a backup and enter your backup password. " +
 			"WhatsApp may need linking again.\n\n" +
 			"The backup cannot be opened without the backup password, and nobody can recover it for you. Voicemail messages are not in it.\n\n" +
-			"You get a backup every " + often + ", and the morning after you change a setting, because backup e-mails are ticked under Alerts in the Ringmeow Dashboard.\n"
+			"You get a backup every " + often + ", and the morning after you change a setting, because backup emails are ticked under Alerts in the Ringmeow Dashboard.\n"
 }
 
 // run checks every minute whether the morning check is due, until ctx ends.

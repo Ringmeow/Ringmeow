@@ -214,8 +214,8 @@
         <h3 class="option-title">Voicemail settings</h3>
         <label class="inline-choice option-choice"><input type="checkbox" name="voicemail" value="yes" {{if .Settings.On}}checked{{end}}> Take a message when nobody answers</label>
         <p class="detail">Your phones and your mobile ring first. {{if $.AllowAll}}Everyone who is not blocked can leave a message.{{else if $.UnlistedVoicemail}}Everyone who is not blocked can leave a message, on your allow list or not.{{else}}Only callers on your allow list can leave a message.{{end}} <a href="#callers">Change who</a></p>
-        <label class="inline-choice option-choice"><input type="checkbox" name="voicemail-mail" value="yes" {{if .Settings.Mail}}checked{{end}}> E-mail me each message as a sound file</label>
-        {{if not .MailReady}}<p class="detail">Fill in the e-mail settings under <a href="#alerts">Alerts</a> first.</p>{{end}}
+        <label class="inline-choice option-choice"><input type="checkbox" name="voicemail-mail" value="yes" {{if .Settings.Mail}}checked{{end}}> Email me each message as a sound file</label>
+        {{if not .MailReady}}<p class="detail">Fill in the email settings under <a href="#alerts">Alerts</a> first.</p>{{end}}
         <details class="more-options">
         <summary>More options <span class="detail">· answers after {{.Settings.AfterSeconds}} seconds, keeps messages {{.Settings.KeepDays}} days{{if .SomeOff}}, off for some accounts{{end}}</span></summary>
         <div class="fields">
@@ -240,10 +240,10 @@
           <label>Number to dial<input name="voicemail-dial" value="{{or .Settings.Dial "1571"}}" inputmode="tel" maxlength="7" pattern="\*?[0-9]{2,6}" autocomplete="off"><small>1571 is usual. Choose another, such as *97, if your phone system keeps it for itself.</small></label>
         </div>
         {{if gt (len .Greetings) 1}}<h3 class="option-title voicemail-accounts-title">WhatsApp accounts</h3>
-        <p class="detail">Untick an account that should not take messages. With e-mail on, its messages can go to someone else; leave the address blank for the one under Alerts. With a PIN, its messages can be heard on a home phone only by whoever knows it, and the household password does not show them; on a phone for several accounts, the PIN also chooses whose messages you hear.</p>
+        <p class="detail">Untick an account that should not take messages. With email on, its messages can go to someone else; leave the address blank for the one under Alerts. With a PIN, its messages can be heard on a home phone only by whoever knows it, and the household password does not show them; on a phone for several accounts, the PIN also chooses whose messages you hear.</p>
         <ul class="voicemail-accounts">{{range .Greetings}}{{if ne .ID "all"}}
           <li><input type="hidden" name="voicemail-account" value="{{.ID}}"><label class="inline-choice option-choice"><input type="checkbox" name="voicemail-for-{{.ID}}" value="yes" {{if .On}}checked{{end}}> {{.Name}}</label>
-          <input type="email" name="voicemail-to-{{.ID}}" value="{{.MailTo}}" maxlength="254" placeholder="The address under Alerts" autocomplete="off" aria-label="E-mail address for messages to {{.Name}}" data-alert-reveal="voicemail-mail">
+          <input type="email" name="voicemail-to-{{.ID}}" value="{{.MailTo}}" maxlength="254" placeholder="The address under Alerts" autocomplete="off" aria-label="Email address for messages to {{.Name}}" data-alert-reveal="voicemail-mail">
           <span class="voicemail-pin" data-alert-reveal="voicemail-phone"><input type="password" name="voicemail-pin-{{.ID}}" inputmode="numeric" pattern="[0-9]{4,12}" maxlength="12" autocomplete="off" placeholder="{{if .PIN}}PIN saved. Type a new one to change it.{{else}}PIN for home phones (none){{end}}" aria-label="PIN for messages to {{.Name}} on a home phone">{{if .PIN}}<label class="inline-choice"><input type="checkbox" name="voicemail-no-pin-{{.ID}}" value="yes"> Remove PIN</label>{{end}}</span></li>{{end}}{{end}}</ul>{{end}}
         <h3 class="option-title voicemail-accounts-title">Good to know</h3>
         <p class="detail">Voicemail also answers when no home phone is online and while Do Not Disturb is on. Blocked callers and group calls never reach it. While someone leaves a message, the line is busy for other calls. If your phone system has its own voicemail, make it wait longer than Ringmeow, or turn one of them off.</p>
@@ -854,8 +854,8 @@
         <input type="hidden" name="token" value="{{$.FormToken}}">
         <div class="option-card">
         <h3 class="option-title">Forgotten password</h3>
-        <label class="inline-choice"><input type="checkbox" name="mail-reset" value="yes" {{if .MailReset}}checked{{end}}> E-mail me a code if I forget the admin password</label>
-        <p class="detail"><strong>Forgot your password?</strong> on the sign-in page then sends a one-time code to the address under Alerts. Anyone who can read that mailbox could use it, so turn on two-step verification as well.{{if not .ResetMailReady}} This starts once your <a href="#alerts">e-mail settings under Alerts</a> are filled in.{{end}} Without it, the code can only be read on the server.</p>
+        <label class="inline-choice"><input type="checkbox" name="mail-reset" value="yes" {{if .MailReset}}checked{{end}}> Email me a code if I forget the admin password</label>
+        <p class="detail"><strong>Forgot your password?</strong> on the sign-in page then sends a one-time code to the address under Alerts. Anyone who can read that mailbox could use it, so turn on two-step verification as well.{{if not .ResetMailReady}} This starts once your <a href="#alerts">email settings under Alerts</a> are filled in.{{end}} Without it, the code can only be read on the server.</p>
         </div>
         <div class="fields form-footer">
           <label>Current admin password<input type="password" name="password" autocomplete="current-password" maxlength="128" required></label>
@@ -903,17 +903,17 @@
     </details>
     {{end}}
     {{if .Opens "alerts"}}
-    <details class="panel settings-view" id="alerts" data-dashboard-view="alerts" data-title="Alerts" data-description="E-mails about your calls, phones and updates, and alerts when WhatsApp disconnects." {{if .ShowAlerts}}open{{end}}>
+    <details class="panel settings-view" id="alerts" data-dashboard-view="alerts" data-title="Alerts" data-description="Emails about your calls, phones and updates, and alerts when WhatsApp disconnects." {{if .ShowAlerts}}open{{end}}>
       <summary class="password-summary"><h2>Alerts</h2></summary>
       <form class="add" action="/alerts" method="post">
         <button name="action" value="save" class="default-submit" tabindex="-1" aria-hidden="true">{{template "save-icon"}} Save alerts</button>
         <input type="hidden" name="token" value="{{.FormToken}}">
-        <p class="lead">Ringmeow can ring your phones when WhatsApp disconnects and send you e-mails about your calls, your phones and updates. Tick what you would like.</p>
+        <p class="lead">Ringmeow can ring your phones when WhatsApp disconnects and send you emails about your calls, your phones and updates. Tick what you would like.</p>
         <div class="option-card">
-        <h3 class="option-title">E-mail settings</h3>
-        <p class="detail">Every e-mail from Ringmeow is sent through your own e-mail account, straight from this Ringmeow. Choose your provider and Ringmeow fills in its server details, or choose Other to type them. The connection is always encrypted. A forgotten admin password can then be reset with a code sent to your address too, unless you switch that off under <a href="#passwords">Passwords</a>.</p>
+        <h3 class="option-title">Email settings</h3>
+        <p class="detail">Every email from Ringmeow is sent through your own email account, straight from this Ringmeow. Choose your provider and Ringmeow fills in its server details, or choose Other to type them. The connection is always encrypted. A forgotten admin password can then be reset with a code sent to your address too, unless you switch that off under <a href="#passwords">Passwords</a>.</p>
         <div class="fields">
-          <label>E-mail provider
+          <label>Email provider
             <select name="alert-provider">
               <option value="" {{if eq .MailProvider ""}}selected{{end}}>Choose your provider</option>
               {{range .MailProviders}}<option value="{{.ID}}" data-host="{{.Host}}" data-port="{{.Port}}" data-security="{{.Security}}" data-username="{{.Username}}" {{if eq .ID $.MailProvider}}selected{{end}}>{{.Name}}</option>{{end}}
@@ -933,7 +933,7 @@
           <p>Outlook.com, Hotmail and Live addresses cannot be used: Microsoft no longer lets apps like Ringmeow send with a password. Work Microsoft 365 accounts work only if your administrator allows SMTP sending.</p>
         </div>
         <div class="fields">
-          <label>Send e-mails to<input type="email" name="alert-to" value="{{.Alerts.To}}" maxlength="254" autocomplete="email"></label>
+          <label>Send emails to<input type="email" name="alert-to" value="{{.Alerts.To}}" maxlength="254" autocomplete="email"></label>
           <label>Send from<input type="email" name="alert-from" value="{{.Alerts.From}}" maxlength="254"></label>
           <label>SMTP username<input name="alert-username" value="{{.Alerts.Username}}" maxlength="256" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
           <label>SMTP password<input type="password" name="alert-password" maxlength="256" autocomplete="new-password"{{if .AlertPasswordSaved}} placeholder="Saved. Leave blank to keep it."{{end}}></label>
@@ -951,14 +951,14 @@
         </div>
         <div class="option-card">
         <h3 class="option-title">Call history</h3>
-        <p class="detail">E-mails about your calls, from the same list as Call history.</p>
-        <label class="inline-choice option-choice"><input type="checkbox" name="call-missed" value="yes" {{if .Alerts.Missed}}checked{{end}}> E-mail me about each missed call</label>
+        <p class="detail">Emails about your calls, from the same list as Call history.</p>
+        <label class="inline-choice option-choice"><input type="checkbox" name="call-missed" value="yes" {{if .Alerts.Missed}}checked{{end}}> Email me about each missed call</label>
         <div class="option-sub" data-alert-reveal="call-missed">
           <p class="detail">Straight after an incoming call that nobody answered: who called, on which line, when and why it was missed.</p>
           <label class="inline-choice"><input type="checkbox" name="call-missed-silenced" value="yes" {{if .Alerts.MissedSilenced}}checked{{end}}> Also calls silenced by Do Not Disturb</label>
           <button name="action" value="test-missed" class="logout test-button"><span aria-hidden="true">✉</span> Send a test</button>
         </div>
-        <label class="inline-choice option-choice"><input type="checkbox" name="call-blocked" value="yes" {{if .Alerts.Blocked}}checked{{end}}> E-mail me when a blocked caller tries to call</label>
+        <label class="inline-choice option-choice"><input type="checkbox" name="call-blocked" value="yes" {{if .Alerts.Blocked}}checked{{end}}> Email me when a blocked caller tries to call</label>
         <div class="option-sub" data-alert-reveal="call-blocked">
           <p class="detail">Straight after Ringmeow blocks a call: who tried to call, on which line and when. Your phones do not ring for them.</p>
           <button name="action" value="test-blocked" class="logout test-button"><span aria-hidden="true">✉</span> Send a test</button>
@@ -986,22 +986,22 @@
         </div>
         <div class="option-card">
         <h3 class="option-title">Phones and updates</h3>
-        <p class="detail">E-mails about Ringmeow itself.</p>
-        <label class="inline-choice option-choice"><input type="checkbox" name="phone-offline" value="yes" {{if .Alerts.PhoneOffline}}checked{{end}}> E-mail me when a phone goes offline</label>
+        <p class="detail">Emails about Ringmeow itself.</p>
+        <label class="inline-choice option-choice"><input type="checkbox" name="phone-offline" value="yes" {{if .Alerts.PhoneOffline}}checked{{end}}> Email me when a phone goes offline</label>
         <div class="option-sub" data-alert-reveal="phone-offline">
-          <p class="detail">When a phone on the Phones page has not logged in to Ringmeow for 10 minutes, and again when it is back. With a phone system such as a FRITZ!Box or a PBX, this is the box itself, not one handset behind it. The e-mail uses the name you gave it on the Phones page.</p>
+          <p class="detail">When a phone on the Phones page has not logged in to Ringmeow for 10 minutes, and again when it is back. With a phone system such as a FRITZ!Box or a PBX, this is the box itself, not one handset behind it. The email uses the name you gave it on the Phones page.</p>
           <button name="action" value="test-phone" class="logout test-button"><span aria-hidden="true">✉</span> Send a test</button>
         </div>
-        <label class="inline-choice option-choice"><input type="checkbox" name="update-mail" value="yes" {{if .Alerts.Updates}}checked{{end}}> E-mail me when Ringmeow updates</label>
+        <label class="inline-choice option-choice"><input type="checkbox" name="update-mail" value="yes" {{if .Alerts.Updates}}checked{{end}}> Email me when Ringmeow updates</label>
         <div class="option-sub" data-alert-reveal="update-mail">
           <p class="detail">A few minutes after Ringmeow installs an update: the new version and what's new.</p>
           <button name="action" value="test-update" class="logout test-button"><span aria-hidden="true">✉</span> Send a test</button>
         </div>
         </div>
         {{if .CanMailBackup}}<div class="option-card">
-        <h3 class="option-title">Backup by e-mail</h3>
+        <h3 class="option-title">Backup by email</h3>
         <p class="detail">The same encrypted backup as under <a href="#backup">Backup and restore</a>, sent by itself. Voicemail messages are not in it; your own voicemail greeting is.</p>
-        <label class="inline-choice option-choice"><input type="checkbox" name="backup-mail" value="yes" {{if .Alerts.BackupMail}}checked{{end}}> E-mail me an encrypted backup</label>
+        <label class="inline-choice option-choice"><input type="checkbox" name="backup-mail" value="yes" {{if .Alerts.BackupMail}}checked{{end}}> Email me an encrypted backup</label>
         <div class="option-sub" data-alert-reveal="backup-mail">
           <p class="detail">Sent early in the morning, and also the morning after you change a setting.{{if .LastBackupMail}} Last sent on {{.LastBackupMail}}.{{end}}</p>
           <div class="fields">
@@ -1033,9 +1033,9 @@
           </div>
           <button name="action" value="test-ring" class="logout test-button"><span aria-hidden="true">☎</span> Ring a test</button>
         </div>
-        <label class="inline-choice option-choice"><input type="checkbox" name="alerts" value="yes" {{if .Alerts.Enabled}}checked{{end}}> E-mail me</label>
+        <label class="inline-choice option-choice"><input type="checkbox" name="alerts" value="yes" {{if .Alerts.Enabled}}checked{{end}}> Email me</label>
         <div class="option-sub" data-alert-reveal="alerts">
-          <p class="detail">An e-mail when an account disconnects and another when it connects again.</p>
+          <p class="detail">An email when an account disconnects and another when it connects again.</p>
           <button name="action" value="test-disconnect" class="logout test-button"><span aria-hidden="true">✉</span> Send a test</button>
         </div>
         <div class="fields">
@@ -1048,7 +1048,7 @@
         </div>
         <div class="save-bar">
           <div class="fields" id="alerts-password"{{if .AlertsNotSaved}} data-needed{{end}}>
-          <label>Current admin password<input type="password" name="password" autocomplete="current-password" maxlength="128"><small>To change the e-mail settings or backup password.</small></label>
+          <label>Current admin password<input type="password" name="password" autocomplete="current-password" maxlength="128"><small>To change the email settings or backup password.</small></label>
           </div>
           <div class="form-actions"><button name="action" value="save">{{template "save-icon"}} Save alerts</button>
           <button name="action" value="test" class="logout"><span aria-hidden="true">✉</span> Save and test</button></div>
@@ -1191,8 +1191,8 @@
       <form class="option-card" action="/backup" method="post">
         <input type="hidden" name="token" value="{{.FormToken}}">
         <h3 class="option-title">Back up</h3>
-      <p class="backup-last" role="status">{{if .LastBackup}}Last backup downloaded on {{.LastBackup}}.{{else}}No backup has been downloaded from this Dashboard yet.{{end}}{{if .LastBackupMail}} Last backup e-mailed on {{.LastBackupMail}}.{{end}}</p>
-      {{if .CanMailBackup}}<p class="detail">Ringmeow can also e-mail you a backup by itself: see <a href="#alerts">Alerts</a>.</p>{{end}}
+      <p class="backup-last" role="status">{{if .LastBackup}}Last backup downloaded on {{.LastBackup}}.{{else}}No backup has been downloaded from this Dashboard yet.{{end}}{{if .LastBackupMail}} Last backup emailed on {{.LastBackupMail}}.{{end}}</p>
+      {{if .CanMailBackup}}<p class="detail">Ringmeow can also email you a backup by itself: see <a href="#alerts">Alerts</a>.</p>{{end}}
       <p class="detail">An encrypted backup includes linked WhatsApp sessions, admin and SIP credentials, MFA, global and per-account caller lists, Do Not Disturb settings, shared SIP line preference, ports, and your own voicemail greeting. Voicemail messages are not included. Keep the backup passphrase separately.</p>
       {{if not .BackupOverTLS}}
       <p class="detail">The downloaded file is encrypted. Over HTTP your admin password and backup passphrase travel unencrypted. Use HTTPS if anyone else can monitor the connection.</p>

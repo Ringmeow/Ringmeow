@@ -73,10 +73,10 @@
       <h1>{{if .Reset.Asked}}Enter your code{{else}}Forgot your password?{{end}}</h1>
       {{if .Message}}<p class="notice {{if .Failed}}error{{end}}" role="status">{{.Message}}</p>{{end}}
       {{if .Reset.Asked}}
-      {{if .Reset.Mail}}<p class="detail">Your code goes to the e-mail address saved under Alerts. It can take a minute to arrive; check your spam folder too.</p>{{end}}
+      {{if .Reset.Mail}}<p class="detail">Your code goes to the email address saved under Alerts. It can take a minute to arrive; check your spam folder too.</p>{{end}}
       {{if .Reset.File}}<p class="detail">{{if .Reset.Mail}}You can also read it on the server{{else}}Read the code on the server{{end}}{{if .Reset.Debian}} with this command:{{else}}, in this file in Ringmeow's data folder:{{end}}</p>
       <p class="reset-command"><code>{{if .Reset.Debian}}sudo cat {{.Reset.File}}{{else}}password-reset-code{{end}}</code></p>{{end}}
-      {{if not .Reset.Mail}}<p class="detail">To get codes by e-mail next time, fill in the e-mail settings under Alerts once you are signed in, and leave Forgotten password ticked under Passwords.</p>{{end}}
+      {{if not .Reset.Mail}}<p class="detail">To get codes by email next time, fill in the email settings under Alerts once you are signed in, and leave Forgotten password ticked under Passwords.</p>{{end}}
       <form action="/reset" method="post">
         <input type="hidden" name="token" value="{{.FormToken}}">
         <label>Code<input name="code" type="text" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="30" placeholder="XXXX-XXXX-XXXX-XXXX" required></label>
@@ -87,7 +87,7 @@
       <p class="detail">The code works once, for 15 minutes.{{if .MFAEnabled}} You still need your authenticator or a recovery code to sign in.{{end}}</p>
       <p class="login-links"><a href="/forgot">Get a new code</a><a href="/login">Back to sign in</a></p>
       {{else}}
-      <p class="detail">Get a one-time code to choose a new admin password.{{if .Reset.Mail}} It is e-mailed to the address saved under Alerts, and kept on the server.{{else}} It is kept on the server, so you need to be able to sign in there. To get it by e-mail next time, fill in the e-mail settings under Alerts once you are signed in, and leave Forgotten password ticked under Passwords.{{end}}</p>
+      <p class="detail">Get a one-time code to choose a new admin password.{{if .Reset.Mail}} It is emailed to the address saved under Alerts, and kept on the server.{{else}} It is kept on the server, so you need to be able to sign in there. To get it by email next time, fill in the email settings under Alerts once you are signed in, and leave Forgotten password ticked under Passwords.{{end}}</p>
       <form action="/forgot" method="post">
         <input type="hidden" name="token" value="{{.FormToken}}">
         <button>Get a code</button>

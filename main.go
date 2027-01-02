@@ -871,10 +871,10 @@ func runWithPaths(ctx context.Context, secrets, config, certificates, state stri
 	callMails.current = func() alertSettings { return passwords.snapshot().Alerts }
 	go callMails.run(ctx)
 	// The line's name is read without waiting (lineTitles), and only when
-	// an e-mail or the webhook needs it.
+	// an email or the webhook needs it.
 	passwords.onCall = func(entry callLogEntry, saved webhookSettings, alerts alertSettings) {
 		line := func() string { return titles.forAccount(entry.Account) }
-		// A message that is e-mailed itself needs no missed-call e-mail too.
+		// A message that is emailed itself needs no missed-call email too.
 		if !entry.Mailed {
 			callMails.callNotice(alerts, entry, line, time.Local)
 		}

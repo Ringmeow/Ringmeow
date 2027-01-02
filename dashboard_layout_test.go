@@ -64,11 +64,11 @@ func TestDashboardLayout(t *testing.T) {
 	if danger < 0 || danger < strings.Index(first, `class="qr-box"`) || !strings.Contains(first[danger:], `action="/unpair"`) || strings.Contains(first[:danger], `action="/unpair"`) || strings.Contains(first[:danger], `action="/account-recovery"`) {
 		t.Error("account danger actions are not at the end of the card")
 	}
-	// Only the e-mail settings are hidden by the script; the alert delay and
+	// Only the email settings are hidden by the script; the alert delay and
 	// admin password stay outside both reveal groups.
 	alerts := html[strings.Index(html, `data-alert-reveal="alerts"`):]
 	alerts = alerts[:strings.Index(alerts, "</div>")]
 	if strings.Contains(alerts, `name="alert-minutes"`) || strings.Contains(alerts, `name="password"`) {
-		t.Error("shared alert fields are inside the e-mail group")
+		t.Error("shared alert fields are inside the email group")
 	}
 }

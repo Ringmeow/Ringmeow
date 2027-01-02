@@ -60,7 +60,7 @@ func TestBackupMailPassword(t *testing.T) {
 	}
 }
 
-// An e-mailed backup opens with the backup password, like a downloaded one,
+// An emailed backup opens with the backup password, like a downloaded one,
 // is sent once a morning at most and again after a setting changed.
 func TestBackupMailSendsABackupThatOpens(t *testing.T) {
 	ctx := t.Context()
@@ -112,7 +112,7 @@ func TestBackupMailSendsABackupThatOpens(t *testing.T) {
 	}
 	problem = errors.New("mail server away")
 	if !mailer.check(ctx, morning) {
-		t.Fatal("a failed e-mail must be tried again")
+		t.Fatal("a failed email must be tried again")
 	}
 	problem = nil
 	if mailer.check(ctx, morning) || len(sent) != 1 {
@@ -126,10 +126,10 @@ func TestBackupMailSendsABackupThatOpens(t *testing.T) {
 
 	data, err := unsealBackup(sent[0].Data, password)
 	if err != nil || len(data.Database) == 0 {
-		t.Fatal("the e-mailed backup does not open with its password:", err)
+		t.Fatal("the emailed backup does not open with its password:", err)
 	}
 	if _, err := unsealBackup(sent[0].Data, "another long password"); err == nil {
-		t.Fatal("the e-mailed backup opens with another password")
+		t.Fatal("the emailed backup opens with another password")
 	}
 	if saved, _ := passwords.snapshot(), 0; strings.Contains(string(saved.BackupMail.Key), password) {
 		t.Fatal("the backup password itself is kept")

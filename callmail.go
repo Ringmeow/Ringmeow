@@ -11,8 +11,8 @@ import (
 	"time"
 )
 
-// Call history e-mails (Alerts): one for each missed call, and a daily and a
-// weekly list of calls. They use the e-mail settings in Alerts and are sent
+// Call history emails (Alerts): one for each missed call, and a daily and a
+// weekly list of calls. They use the email settings in Alerts and are sent
 // in the background: nothing here runs on a call's path or makes it wait.
 
 // callListTime is a time of day for the lists, "HH:MM" in local time.
@@ -53,7 +53,7 @@ func (s alertSettings) weeklyOn() string {
 	return s.WeeklyOn
 }
 
-// callMails reports whether any call history e-mail is switched on.
+// callMails reports whether any call history email is switched on.
 func (s alertSettings) callMails() bool {
 	return s.Missed || s.Blocked || s.Daily || s.Weekly || s.PhoneOffline || s.Updates || s.BackupMail
 }
@@ -93,7 +93,7 @@ func missedReason(outcome string) string {
 	return "Nobody answered."
 }
 
-// callWho is the caller as e-mails show it: the name with the number, or
+// callWho is the caller as emails show it: the name with the number, or
 // the number alone.
 func callWho(entry callLogEntry) string {
 	if entry.Number != "" && entry.Caller != entry.Number {
@@ -122,7 +122,7 @@ func blockedCallMail(entry callLogEntry, line string, zone *time.Location) (subj
 	fmt.Fprintf(&b, "When: %s\n", at.Format("Monday 2 January at 15:04"))
 	fmt.Fprintf(&b, "Line: %s\n\n", line)
 	b.WriteString("Ringmeow blocked the call, so your phones did not ring. Change who can ring your phones under Call forwarding in the Ringmeow Dashboard.\n\n")
-	b.WriteString("You get this e-mail because blocked-call e-mails are ticked under Alerts in the Ringmeow Dashboard.\n")
+	b.WriteString("You get this email because blocked-call emails are ticked under Alerts in the Ringmeow Dashboard.\n")
 	return subject, b.String()
 }
 
@@ -135,7 +135,7 @@ func missedCallMail(entry callLogEntry, line string, zone *time.Location) (subje
 	fmt.Fprintf(&b, "Line: %s\n", line)
 	fmt.Fprintf(&b, "Why: %s\n\n", missedReason(entry.Outcome))
 	b.WriteString("Every call is in Call history in the Ringmeow Dashboard.\n\n")
-	b.WriteString("You get this e-mail because missed-call e-mails are ticked under Alerts in the Ringmeow Dashboard.\n")
+	b.WriteString("You get this email because missed-call emails are ticked under Alerts in the Ringmeow Dashboard.\n")
 	return subject, b.String()
 }
 
@@ -172,7 +172,7 @@ func callListMail(s alertSettings, calls []callLogEntry, from, to time.Time, wee
 	}
 	if len(listed) == 0 {
 		subject = "Ringmeow: no calls " + period
-		text = "There were no calls " + period + ".\n" + health + "\nYou get this e-mail because the " + listName(weekly) + " is ticked under Alerts in the Ringmeow Dashboard.\n"
+		text = "There were no calls " + period + ".\n" + health + "\nYou get this email because the " + listName(weekly) + " is ticked under Alerts in the Ringmeow Dashboard.\n"
 		return subject, text, false
 	}
 	plural := func(n int, one string) string {
@@ -227,7 +227,7 @@ func callListMail(s alertSettings, calls []callLogEntry, from, to time.Time, wee
 		fmt.Fprintf(&b, "\nCall history keeps the last %d calls, so earlier calls in this period are not listed.\n", maxRecentCalls)
 	}
 	b.WriteString(health)
-	b.WriteString("\nYou get this e-mail because the " + listName(weekly) + " is ticked under Alerts in the Ringmeow Dashboard.\n")
+	b.WriteString("\nYou get this email because the " + listName(weekly) + " is ticked under Alerts in the Ringmeow Dashboard.\n")
 	return subject, b.String(), true
 }
 
@@ -238,16 +238,16 @@ func listName(weekly bool) string {
 	return "daily call list"
 }
 
-// callMail is one e-mail waiting to be sent, with the settings saved when
+// callMail is one email waiting to be sent, with the settings saved when
 // it was made.
 type callMail struct {
 	settings      alertSettings
 	entry         callLogEntry // the call, to check its box again before each try
-	blocked       bool         // a blocked-call e-mail, not a missed-call one
+	blocked       bool         // a blocked-call email, not a missed-call one
 	subject, text string
 }
 
-// callMailer sends missed-call and blocked-call e-mails one after another.
+// callMailer sends missed-call and blocked-call emails one after another.
 // add never waits, not even to log: when too many are waiting, the new one
 // is dropped and counted, and the worker logs that.
 type callMailer struct {
@@ -255,11 +255,11 @@ type callMailer struct {
 	dropped atomic.Uint64
 	send    func(context.Context, alertSettings, string, string) error
 	// current, when set, gives the alert settings saved now. Before each
-	// try the e-mail is sent with them, and only while its box is still
-	// ticked, so unticking it or changing the address stops e-mails
+	// try the email is sent with them, and only while its box is still
+	// ticked, so unticking it or changing the address stops emails
 	// already waiting from going to the old one.
 	current func() alertSettings
-	// retryWaits are the pauses before each new try of an e-mail that
+	// retryWaits are the pauses before each new try of an email that
 	// could not be sent. Tests shorten them.
 	retryWaits []time.Duration
 }
@@ -276,13 +276,13 @@ func (m *callMailer) add(mail callMail) {
 	}
 }
 
-// reportDropped logs how many e-mails were dropped since it last ran.
+// reportDropped logs how many emails were dropped since it last ran.
 func (m *callMailer) reportDropped() {
 	switch n := m.dropped.Swap(0); {
 	case n == 1:
-		log.Print("Too many call e-mails were waiting to be sent, so one was not sent.")
+		log.Print("Too many call emails were waiting to be sent, so one was not sent.")
 	case n > 1:
-		log.Printf("Too many call e-mails were waiting to be sent, so %d were not sent.", n)
+		log.Printf("Too many call emails were waiting to be sent, so %d were not sent.", n)
 	}
 }
 
@@ -318,17 +318,17 @@ func (m *callMailer) run(ctx context.Context) {
 				}
 			}
 			if wanted && err != nil && ctx.Err() == nil {
-				log.Print("A call e-mail could not be sent: ", err)
+				log.Print("A call email could not be sent: ", err)
 			}
 			m.reportDropped()
 		}
 	}
 }
 
-// callNotice queues the e-mail for a call just added to Call history: a
+// callNotice queues the email for a call just added to Call history: a
 // missed call when Missed calls is ticked, a blocked call when Blocked
 // callers is. It never waits, and line (which must not wait either) is
-// asked only when an e-mail is queued.
+// asked only when an email is queued.
 func (m *callMailer) callNotice(settings alertSettings, entry callLogEntry, line func() string, zone *time.Location) {
 	if !settings.mailReady() || entry.Outgoing {
 		return

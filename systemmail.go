@@ -11,12 +11,12 @@ import (
 	"time"
 )
 
-// Ringmeow e-mails under Alerts: a phone that stops logging in, an update
+// Ringmeow emails under Alerts: a phone that stops logging in, an update
 // that was installed, and the health check at the end of the weekly list.
-// They use the same e-mail settings as every other e-mail.
+// They use the same email settings as every other email.
 
 // phoneOfflineDelay is how long a phone must stay logged out before the
-// e-mail, so a phone or router that restarts sends nothing.
+// email, so a phone or router that restarts sends nothing.
 const phoneOfflineDelay = 10 * time.Minute
 
 // phoneLabel names a phone the way the Phones page does.
@@ -44,15 +44,15 @@ func phoneOfflineMail(device sipDeviceStatus, since time.Time, zone *time.Locati
 		fmt.Fprintf(&b, "SIP username: %s\n\n", numbers)
 	}
 	b.WriteString("Ringmeow sees whatever logs in to it: a SIP phone, or a phone system such as a FRITZ!Box or a PBX. For a phone system this means the box itself has stopped logging in, not one handset behind it. Check that it is switched on and connected to your network.\n\n")
-	b.WriteString("You will get another e-mail when it is back.\n\n")
-	b.WriteString("You get this e-mail because phone e-mails are ticked under Alerts in the Ringmeow Dashboard.\n")
+	b.WriteString("You will get another email when it is back.\n\n")
+	b.WriteString("You get this email because phone emails are ticked under Alerts in the Ringmeow Dashboard.\n")
 	return subject, b.String()
 }
 
 func phoneBackMail(device sipDeviceStatus, since, now time.Time, zone *time.Location) (subject, text string) {
 	label := phoneLabel(device)
 	subject = "Ringmeow: " + label + " is back online"
-	text = fmt.Sprintf("%s logged in to Ringmeow again at %s, after being offline since %s. WhatsApp calls can ring it again.\n\nYou get this e-mail because phone e-mails are ticked under Alerts in the Ringmeow Dashboard.\n",
+	text = fmt.Sprintf("%s logged in to Ringmeow again at %s, after being offline since %s. WhatsApp calls can ring it again.\n\nYou get this email because phone emails are ticked under Alerts in the Ringmeow Dashboard.\n",
 		label, now.In(zone).Format("15:04 on Monday 2 January"), since.In(zone).Format("15:04 on Monday 2 January"))
 	return subject, text
 }
@@ -70,20 +70,20 @@ type phoneWatch struct {
 type phoneState struct {
 	seenOnline   bool
 	offlineSince time.Time
-	emailed      bool // the "offline" e-mail was sent
+	emailed      bool // the "offline" email was sent
 	gaveUp       bool // it failed alertMailTries times
 	failures     int
-	backFailures int       // tries of the "back online" e-mail that failed
-	backSince    time.Time // when the phone was first seen back while that e-mail is due
-	offlineUsers []string  // the logins that were offline when the "offline" e-mail went
+	backFailures int       // tries of the "back online" email that failed
+	backSince    time.Time // when the phone was first seen back while that email is due
+	offlineUsers []string  // the logins that were offline when the "offline" email went
 	// seenUsers are the logins seen online at this address that are still
 	// set up. Only they make an outage, and only they must be back for the
-	// "back online" e-mail: a login that never registered is not missing.
+	// "back online" email: a login that never registered is not missing.
 	seenUsers map[string]bool
 }
 
 // restartOutage starts a new time offline at now when the phone came back
-// and went again before its "back online" e-mail could be sent. The logins
+// and went again before its "back online" email could be sent. The logins
 // it watches stay the same.
 func (st *phoneState) restartOutage(now time.Time) {
 	if !st.backSince.IsZero() {
@@ -150,7 +150,7 @@ func (st *phoneState) follow(device sipDeviceStatus) {
 	}
 	if gone && len(st.seenUsers) == 0 && device.State != "Registered" {
 		// None of the logins seen online is set up any more: an outage
-		// on the way (before its e-mail, too) is over; a replacement is
+		// on the way (before its email, too) is over; a replacement is
 		// watched once it logs in.
 		*st = phoneState{}
 		return
@@ -171,7 +171,7 @@ func (st *phoneState) follow(device sipDeviceStatus) {
 	*st = phoneState{seenOnline: device.State == "Registered", seenUsers: st.seenUsers}
 }
 
-// check sends the phone e-mails due now. It returns what it did, for tests.
+// check sends the phone emails due now. It returns what it did, for tests.
 func (w *phoneWatch) check(ctx context.Context, settings alertSettings, devices []sipDeviceStatus, now time.Time) []string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -197,7 +197,7 @@ func (w *phoneWatch) check(ctx context.Context, settings alertSettings, devices 
 		case "Registered":
 			if st.emailed && !loggedIn(device, st.offlineUsers) {
 				// Another phone at this address logged in; the one the
-				// e-mail was about is offline (again, if it had come back).
+				// email was about is offline (again, if it had come back).
 				st.restartOutage(now)
 				continue
 			}
@@ -207,7 +207,7 @@ func (w *phoneWatch) check(ctx context.Context, settings alertSettings, devices 
 				}
 				subject, text := phoneBackMail(device, st.offlineSince, st.backSince, zone)
 				if err := w.send(ctx, settings, subject, text); err != nil {
-					log.Print("A phone e-mail could not be sent: ", err)
+					log.Print("A phone email could not be sent: ", err)
 					// Kept, so the next checks try again, up to
 					// alertMailTries times in all.
 					st.backFailures++
@@ -234,7 +234,7 @@ func (w *phoneWatch) check(ctx context.Context, settings alertSettings, devices 
 			if err := w.send(ctx, settings, subject, text); err != nil {
 				st.failures++
 				st.gaveUp = st.failures >= alertMailTries
-				log.Print("A phone e-mail could not be sent: ", err)
+				log.Print("A phone email could not be sent: ", err)
 				continue
 			}
 			st.emailed = true
@@ -273,10 +273,10 @@ func watchPhones(ctx context.Context, passwords *adminPasswords, shared *registr
 	}
 }
 
-// updateMail is the e-mail after Ringmeow installed an update.
+// updateMail is the email after Ringmeow installed an update.
 func updateMail(previous, current string) (subject, text string) {
 	subject = "Ringmeow: updated to version " + current
-	text = fmt.Sprintf("Ringmeow updated itself from version %s to %s.\n\nWhat's new:\n\n%s\n\nYou get this e-mail because update e-mails are ticked under Alerts in the Ringmeow Dashboard.\n",
+	text = fmt.Sprintf("Ringmeow updated itself from version %s to %s.\n\nWhat's new:\n\n%s\n\nYou get this email because update emails are ticked under Alerts in the Ringmeow Dashboard.\n",
 		previous, current, whatsNewSince(previous, current))
 	return subject, text
 }
@@ -285,16 +285,16 @@ func (p *adminPasswords) noteUpdateMailVersion(ctx context.Context, version stri
 	return p.update(ctx, func(v *passwordValues) { v.UpdateMailVersion = version })
 }
 
-// updateMailSettle is how long Ringmeow runs before the update e-mail.
+// updateMailSettle is how long Ringmeow runs before the update email.
 // The updater checks the Dashboard answers for up to about 90 seconds after
 // an update and puts the previous version back if not, which stops this
-// one, so no e-mail claims an update that was undone.
+// one, so no email claims an update that was undone.
 const updateMailSettle = 5 * time.Minute
 
 // sendUpdateMail runs once at start. After an update, and with update
-// e-mails ticked, it waits settle and then sends what's new, trying again
+// emails ticked, it waits settle and then sends what's new, trying again
 // after each wait. The version is noted once sent, or straight away when
-// nothing is to be sent, so each update sends one e-mail and ticking the
+// nothing is to be sent, so each update sends one email and ticking the
 // box later sends none for an older update.
 func sendUpdateMail(ctx context.Context, passwords *adminPasswords, version string, send func(context.Context, alertSettings, string, string) error, settle time.Duration, waits []time.Duration) {
 	settings := passwords.snapshot()
@@ -305,7 +305,7 @@ func sendUpdateMail(ctx context.Context, passwords *adminPasswords, version stri
 	alerts := settings.Alerts
 	if previous == "" || !alerts.Updates || !alerts.mailReady() {
 		if err := passwords.noteUpdateMailVersion(ctx, version); err != nil {
-			log.Print("Could not note the installed version for update e-mails: ", err)
+			log.Print("Could not note the installed version for update emails: ", err)
 		}
 		return
 	}
@@ -317,7 +317,7 @@ func sendUpdateMail(ctx context.Context, passwords *adminPasswords, version stri
 	}
 	for try := 0; ; try++ {
 		// Each try uses the settings saved now, and stops if update
-		// e-mails were unticked meanwhile.
+		// emails were unticked meanwhile.
 		alerts = passwords.snapshot().Alerts
 		if !alerts.Updates || !alerts.mailReady() {
 			noteUpdateMailSent(ctx, passwords, version, waits)
@@ -328,7 +328,7 @@ func sendUpdateMail(ctx context.Context, passwords *adminPasswords, version stri
 			noteUpdateMailSent(ctx, passwords, version, waits)
 			return
 		}
-		log.Print("The update e-mail could not be sent: ", err)
+		log.Print("The update email could not be sent: ", err)
 		if try >= len(waits) {
 			return // tried again at the next start
 		}
@@ -341,7 +341,7 @@ func sendUpdateMail(ctx context.Context, passwords *adminPasswords, version stri
 }
 
 // noteUpdateMailSent notes version as done with, trying again after each
-// wait if that fails, so an update e-mail that was sent is not sent again
+// wait if that fails, so an update email that was sent is not sent again
 // at the next start. It never sends anything itself.
 func noteUpdateMailSent(ctx context.Context, passwords *adminPasswords, version string, waits []time.Duration) {
 	for try := 0; ; try++ {
@@ -350,7 +350,7 @@ func noteUpdateMailSent(ctx context.Context, passwords *adminPasswords, version 
 			return
 		}
 		if try >= len(waits) {
-			log.Print("The update e-mail was sent, but could not be noted as sent: ", err)
+			log.Print("The update email was sent, but could not be noted as sent: ", err)
 			return
 		}
 		select {
@@ -436,10 +436,10 @@ func storageSpace() (free, total uint64) {
 	return fs.Bavail * uint64(fs.Bsize), fs.Blocks * uint64(fs.Bsize) // #nosec G115 -- block size is always positive
 }
 
-// testMailNote starts every test e-mail, so it is never mistaken for news.
-const testMailNote = "This is a test from the Ringmeow Dashboard. A real e-mail looks like this:\n\n"
+// testMailNote starts every test email, so it is never mistaken for news.
+const testMailNote = "This is a test from the Ringmeow Dashboard. A real email looks like this:\n\n"
 
-// sampleMail is the test e-mail for one option under Alerts. The call
+// sampleMail is the test email for one option under Alerts. The call
 // lists use the real Call history and health check, so the test shows what
 // the next list would say; the others use made-up details.
 func sampleMail(kind string, settings passwordValues, now time.Time, zone *time.Location, line func(string) string, health func() string) (subject, text string, ok bool) {
@@ -472,7 +472,7 @@ func sampleMail(kind string, settings passwordValues, now time.Time, zone *time.
 	case "disconnect":
 		label := "WhatsApp account 1 (example)"
 		subject = "Ringmeow: " + label + " is disconnected from WhatsApp"
-		text = label + " has been disconnected from WhatsApp since " + now.Add(-alerts.delay()).In(zone).Format("15:04") + ".\n\nWhatsApp calls to this number cannot ring your phones until it connects again. Ringmeow keeps trying to reconnect.\n\nYou will get another e-mail when it connects again.\n\nThis message was sent by Ringmeow."
+		text = label + " has been disconnected from WhatsApp since " + now.Add(-alerts.delay()).In(zone).Format("15:04") + ".\n\nWhatsApp calls to this number cannot ring your phones until it connects again. Ringmeow keeps trying to reconnect.\n\nYou will get another email when it connects again.\n\nThis message was sent by Ringmeow."
 	default:
 		return "", "", false
 	}

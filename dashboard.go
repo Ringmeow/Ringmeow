@@ -202,7 +202,7 @@ type dashboardView struct {
 	Menu                  menuSettings
 	VoicemailOnly         bool // voicemail is on and no home phone is set up: nothing asks for one
 	MenuOffer             bool // ask a new installation about the simple view
-	ResetMailReady        bool // the e-mail settings it needs are saved
+	ResetMailReady        bool // the email settings it needs are saved
 }
 
 // Opens reports whether this visitor's page includes a section.
@@ -763,9 +763,9 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			render(w, r, http.StatusInternalServerError, "The setting could not be saved.", false)
 			return
 		}
-		message := "A forgotten password can now be reset by e-mail."
+		message := "A forgotten password can now be reset by email."
 		if !values.Alerts.mailReady() {
-			message = "A forgotten password can be reset by e-mail once the e-mail settings under Alerts are filled in."
+			message = "A forgotten password can be reset by email once the email settings under Alerts are filled in."
 		}
 		if !on {
 			message = "A forgotten password can now only be reset on the server."
@@ -1206,7 +1206,7 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 			Password:    r.PostForm.Get("alert-password"),
 			Minutes:     minutes,
 			RingSeconds: ringSeconds,
-			// Call history e-mails.
+			// Call history emails.
 			Missed:         r.PostForm.Get("call-missed") == "yes",
 			MissedSilenced: r.PostForm.Get("call-missed-silenced") == "yes",
 			Blocked:        r.PostForm.Get("call-blocked") == "yes",
@@ -1255,15 +1255,15 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 		} else if action == "test-backup" && connection.backupMailer != nil {
 			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(6 * time.Minute))
 			if !saved.BackupMail || !saved.mailReady() {
-				render(w, r, http.StatusBadRequest, "Settings saved. Tick E-mail me an encrypted backup and fill in the e-mail settings first.", false)
+				render(w, r, http.StatusBadRequest, "Settings saved. Tick Email me an encrypted backup and fill in the email settings first.", false)
 				return
 			}
 			to, err := connection.backupMailer.mail(r.Context(), time.Now())
 			if err != nil {
-				render(w, r, http.StatusBadGateway, "Settings saved. The backup could not be e-mailed. "+err.Error(), false)
+				render(w, r, http.StatusBadGateway, "Settings saved. The backup could not be emailed. "+err.Error(), false)
 				return
 			}
-			render(w, r, http.StatusOK, "Settings saved. A backup was e-mailed to "+to+".", false)
+			render(w, r, http.StatusOK, "Settings saved. A backup was emailed to "+to+".", false)
 			return
 		} else if kind, found := strings.CutPrefix(action, "test-"); found {
 			settings := passwords.snapshot()
@@ -1275,33 +1275,33 @@ func (p *pairing) dashboardHandlerWithLoginClock(passwords *adminPasswords, call
 				return
 			}
 			if !saved.mailReady() {
-				render(w, r, http.StatusBadRequest, "Settings saved. Fill in the e-mail settings before sending a test.", false)
+				render(w, r, http.StatusBadRequest, "Settings saved. Fill in the email settings before sending a test.", false)
 				return
 			}
 			if err := sendAlertEmail(r.Context(), saved, subject, text); err != nil {
-				render(w, r, http.StatusBadGateway, "Settings saved. The test e-mail could not be sent. "+err.Error(), false)
+				render(w, r, http.StatusBadGateway, "Settings saved. The test email could not be sent. "+err.Error(), false)
 				return
 			}
-			render(w, r, http.StatusOK, "Settings saved. A test e-mail was sent to "+saved.To+".", false)
+			render(w, r, http.StatusOK, "Settings saved. A test email was sent to "+saved.To+".", false)
 			return
 		}
 		if r.PostForm.Get("action") == "test" {
 			if !saved.Ring && !saved.mailReady() {
-				render(w, r, http.StatusBadRequest, "Settings saved. Fill in the e-mail settings or tick Ring my phones before sending a test.", false)
+				render(w, r, http.StatusBadRequest, "Settings saved. Fill in the email settings or tick Ring my phones before sending a test.", false)
 				return
 			}
 			// Test each chosen channel on its own and report each result.
 			var tested []string
 			status := http.StatusOK
 			if saved.mailReady() {
-				if err := sendAlertEmail(r.Context(), saved, "Ringmeow: test e-mail", "This is a test e-mail from Ringmeow.\n\nThe e-mails you ticked under Alerts in the Ringmeow Dashboard come to this address.\n\nThis message was sent by Ringmeow."); err != nil {
+				if err := sendAlertEmail(r.Context(), saved, "Ringmeow: test email", "This is a test email from Ringmeow.\n\nThe emails you ticked under Alerts in the Ringmeow Dashboard come to this address.\n\nThis message was sent by Ringmeow."); err != nil {
 					status = http.StatusBadGateway
-					tested = append(tested, "The test e-mail could not be sent. "+err.Error())
+					tested = append(tested, "The test email could not be sent. "+err.Error())
 				} else {
-					tested = append(tested, "A test e-mail was sent to "+saved.To+".")
+					tested = append(tested, "A test email was sent to "+saved.To+".")
 				}
 			} else {
-				tested = append(tested, "No test e-mail was sent, because the e-mail settings are not filled in.")
+				tested = append(tested, "No test email was sent, because the email settings are not filled in.")
 			}
 			if saved.Ring {
 				result, ok := startTestRing(accounts)

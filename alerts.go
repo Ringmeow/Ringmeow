@@ -30,12 +30,12 @@ import (
 	"github.com/emiago/sipgo/sip"
 )
 
-// alertSettings choose the optional alerts, phone ringing and e-mail, used to
+// alertSettings choose the optional alerts, phone ringing and email, used to
 // tell the owner when a linked WhatsApp account stays disconnected. They are kept with the other
 // settings in the encrypted database and are never shown back in full.
 type alertSettings struct {
 	Ring     bool   `json:",omitempty"` // ring the account's SIP phones
-	Enabled  bool   `json:",omitempty"` // send e-mail
+	Enabled  bool   `json:",omitempty"` // send email
 	To       string `json:",omitempty"`
 	From     string `json:",omitempty"`
 	Host     string `json:",omitempty"`
@@ -46,19 +46,19 @@ type alertSettings struct {
 	Minutes  int    `json:",omitempty"`
 	// RingSeconds is how long an alert call rings; 0 means the default.
 	RingSeconds int `json:",omitempty"`
-	// Call history e-mails (from 1.0.35), sent with the same e-mail settings.
-	Missed         bool   `json:",omitempty"` // an e-mail for each missed call
+	// Call history emails (from 1.0.35), sent with the same email settings.
+	Missed         bool   `json:",omitempty"` // an email for each missed call
 	MissedSilenced bool   `json:",omitempty"` // also calls silenced by Do Not Disturb
-	Blocked        bool   `json:",omitempty"` // an e-mail when a blocked caller tries to call
-	PhoneOffline   bool   `json:",omitempty"` // an e-mail when a phone stops logging in, and when it is back
-	Updates        bool   `json:",omitempty"` // an e-mail with what's new after an update
+	Blocked        bool   `json:",omitempty"` // an email when a blocked caller tries to call
+	PhoneOffline   bool   `json:",omitempty"` // an email when a phone stops logging in, and when it is back
+	Updates        bool   `json:",omitempty"` // an email with what's new after an update
 	Daily          bool   `json:",omitempty"` // a daily list of calls
 	DailyAt        string `json:",omitempty"` // its time, "HH:MM"; "" means 08:00
 	Weekly         bool   `json:",omitempty"` // a weekly list of calls
 	WeeklyOn       string `json:",omitempty"` // its day, such as "Monday"; "" means Monday
 	WeeklyAt       string `json:",omitempty"` // its time, "HH:MM"; "" means 08:00
 	QuietDays      bool   `json:",omitempty"` // send the lists also when there were no calls
-	BackupMail     bool   `json:",omitempty"` // e-mail encrypted backups (from 2.0.0)
+	BackupMail     bool   `json:",omitempty"` // email encrypted backups (from 2.0.0)
 	BackupMonthly  bool   `json:",omitempty"` // every month instead of every week
 }
 
@@ -100,8 +100,8 @@ func (s alertSettings) ringDuration() time.Duration {
 	return time.Duration(s.RingLength()) * time.Second
 }
 
-// mailReady reports whether e-mail settings are saved. ready reports whether
-// disconnect e-mails are switched on as well.
+// mailReady reports whether email settings are saved. ready reports whether
+// disconnect emails are switched on as well.
 func (s alertSettings) mailReady() bool {
 	return s.To != "" && s.From != "" && s.Host != "" && s.Port != 0
 }
@@ -155,13 +155,13 @@ func (s alertSettings) validate() (alertSettings, error) {
 	}
 	var err error
 	if strings.TrimSpace(s.To+s.From+s.Host) == "" {
-		return s, errors.New("Fill in the e-mail settings first: Ringmeow sends its e-mails with them.")
+		return s, errors.New("Fill in the email settings first: Ringmeow sends its emails with them.")
 	}
 	if s.To, err = plainAddress(s.To); err != nil {
-		return s, errors.New("Enter the e-mail address that should receive alerts, such as you@example.com.")
+		return s, errors.New("Enter the email address that should receive alerts, such as you@example.com.")
 	}
 	if s.From, err = plainAddress(s.From); err != nil {
-		return s, errors.New("Enter the sender address your mail provider allows, usually your own e-mail address.")
+		return s, errors.New("Enter the sender address your mail provider allows, usually your own email address.")
 	}
 	s.Host = strings.ToLower(strings.TrimSpace(s.Host))
 	if len(s.Host) > 253 || !mailHost.MatchString(s.Host) {
@@ -202,7 +202,7 @@ func (s alertSettings) mailAccount() [6]string {
 
 func errAlertAdmin(typed string) error {
 	if typed == "" {
-		return errors.New("Enter your admin password as well: it is needed to change the e-mail details or the backup password.")
+		return errors.New("Enter your admin password as well: it is needed to change the email details or the backup password.")
 	}
 	return errors.New("The current admin password is incorrect.")
 }
@@ -211,14 +211,14 @@ func (p *adminPasswords) saveAlerts(ctx context.Context, requested alertSettings
 	return p.saveAlertsAndBackupKey(ctx, requested, admin, nil)
 }
 
-// saveAlertsAndBackupKey also saves a new key for e-mailed backups, in one
+// saveAlertsAndBackupKey also saves a new key for emailed backups, in one
 // go: a new address never gets backups that open with the old password.
 func (p *adminPasswords) saveAlertsAndBackupKey(ctx context.Context, requested alertSettings, admin string, key *backupMail) error {
 	p.mu.Lock()
 	defer p.unlock()
 	saved := p.values.Alerts
 	// Ticking a box or sending a test needs no more than being signed in.
-	// Where the e-mails go, and what they are sent with, does.
+	// Where the emails go, and what they are sent with, does.
 	protected := requested.Password != "" || key != nil
 	if requested.Password == "" {
 		if strings.EqualFold(strings.TrimSpace(requested.Host), saved.Host) && strings.TrimSpace(requested.Username) == saved.Username {
@@ -246,7 +246,7 @@ func (p *adminPasswords) saveAlertsAndBackupKey(ctx context.Context, requested a
 	return nil
 }
 
-// mailFile is a file attached to an e-mail.
+// mailFile is a file attached to an email.
 type mailFile struct {
 	Name string // plain letters, digits, spaces, dots and dashes
 	Type string
@@ -293,7 +293,7 @@ var sendAlertEmail = func(ctx context.Context, s alertSettings, subject, text st
 	return deliverMail(ctx, s, 30*time.Second, subject, text)
 }
 
-// sendMailWithFile sends an e-mail with one file. It may take longer than
+// sendMailWithFile sends an email with one file. It may take longer than
 // an ordinary one, as home connections often send slowly.
 func sendMailWithFile(ctx context.Context, s alertSettings, subject, text string, file mailFile) error {
 	return deliverMail(ctx, s, 5*time.Minute, subject, text, file)
@@ -306,7 +306,7 @@ func deliverMail(ctx context.Context, s alertSettings, limit time.Duration, subj
 	check := s
 	check.Minutes = defaultAlertMinutes
 	if _, err := check.validate(); err != nil || !s.mailReady() || (s.Security != "tls" && s.Security != "starttls") {
-		return errors.New("The saved e-mail settings are not valid. Open Alerts, check them and save them again.")
+		return errors.New("The saved email settings are not valid. Open Alerts, check them and save them again.")
 	}
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
@@ -373,7 +373,7 @@ func deliverMail(ctx context.Context, s alertSettings, limit time.Duration, subj
 
 // linkWatch remembers, for each account, which alerts were sent for the
 // current outage, so each outage rings the phones at most once and sends at
-// most one "disconnected" and one "connected again" e-mail. An e-mail that
+// most one "disconnected" and one "connected again" email. An email that
 // cannot be sent is tried again at the next checks, up to alertMailTries times.
 type linkWatch struct {
 	mu    sync.Mutex
@@ -385,11 +385,11 @@ type linkWatch struct {
 const alertMailTries = 5
 
 type alertState struct {
-	emailed  bool // the "disconnected" e-mail is sent or being sent
-	gaveUp   bool // the "disconnected" e-mail failed alertMailTries times
+	emailed  bool // the "disconnected" email is sent or being sent
+	gaveUp   bool // the "disconnected" email failed alertMailTries times
 	rang     bool
-	recovery bool // a "connected again" e-mail is still to be sent
-	failures int  // failed tries of the e-mail now due
+	recovery bool // a "connected again" email is still to be sent
+	failures int  // failed tries of the email now due
 }
 
 func (s *alertState) idle() bool {
@@ -437,8 +437,8 @@ func (w *linkWatch) check(ctx context.Context, settings alertSettings, samples [
 		}
 		if sample.status.WhatsApp == "Connected" {
 			if state.emailed || state.gaveUp || state.rang {
-				// This outage just ended. If its "disconnected" e-mail went out,
-				// owe a "connected again" e-mail until it is sent or given up.
+				// This outage just ended. If its "disconnected" email went out,
+				// owe a "connected again" email until it is sent or given up.
 				state.recovery, state.failures = state.emailed, 0
 			}
 			state.emailed, state.gaveUp, state.rang = false, false, false
@@ -472,7 +472,7 @@ func (w *linkWatch) check(ctx context.Context, settings alertSettings, samples [
 				what = "The link was removed on the phone. Open the Ringmeow Dashboard, choose WhatsApp accounts and pair this number again. If it had its own SIP login, pairing it within 30 days brings it back."
 			}
 			mails = append(mails, pending{sample.id, "Ringmeow: " + sample.label + " is disconnected from WhatsApp",
-				sample.label + " has been disconnected from WhatsApp since " + sample.status.OfflineSince + ".\n\nWhatsApp calls to this number cannot ring your phones until it connects again. " + what + "\n\nYou will get another e-mail when it connects again.\n\nThis message was sent by Ringmeow.", false})
+				sample.label + " has been disconnected from WhatsApp since " + sample.status.OfflineSince + ".\n\nWhatsApp calls to this number cannot ring your phones until it connects again. " + what + "\n\nYou will get another email when it connects again.\n\nThis message was sent by Ringmeow.", false})
 		}
 	}
 	for id := range w.state {
@@ -514,9 +514,9 @@ func (w *linkWatch) check(ctx context.Context, settings alertSettings, samples [
 				state.gaveUp = last
 			}
 			if last {
-				log.Printf("Gave up sending a WhatsApp connection alert e-mail after %d tries: %v", alertMailTries, err)
+				log.Printf("Gave up sending a WhatsApp connection alert email after %d tries: %v", alertMailTries, err)
 			} else {
-				log.Print("Could not send a WhatsApp connection alert e-mail, trying again in a minute: ", err)
+				log.Print("Could not send a WhatsApp connection alert email, trying again in a minute: ", err)
 			}
 			if state.idle() {
 				delete(w.state, message.id)
