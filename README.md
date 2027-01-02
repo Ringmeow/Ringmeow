@@ -210,13 +210,13 @@ Ringmeow is licensed under [GNU GPL version 3](LICENSE). Its dependencies retain
 - Manage WhatsApp accounts and SIP registration from the dashboard. Protect dashboard sign-in with an admin password and optional authenticator MFA. The Dashboard signs out after 30 minutes without use (a page left open refreshing itself does not count) and 8 hours after signing in; signing in again returns to the section you were on. **Log out** signs you out on every device at once.
 - Turn off **Advanced** at the bottom of the menu for a simple view with only the pages you use every day; **Choose pages** says which. It tidies the menu and nothing else: hidden pages keep working, and anything that needs attention still shows on the main page. A new installation is asked once, after the setup guide.
 - Let others in your home use the Dashboard without your admin password: set a **household password** under **Passwords**. Whoever signs in with it sees the main page and the pages ticked under **Choose pages**, and Ringmeow refuses everything else, links and forms included. If Voicemail is one of them, they see the messages of every account without a PIN. It needs no two-step code. Changing it, or turning it off, signs them out.
-- Forgot the admin password? Select **Forgot your password?** on the sign-in page, then **Get a code**. The code is kept on the server for 15 minutes in a file only an administrator can read (Debian: `sudo cat /var/lib/ringmeow/state/password-reset-code`; elsewhere `password-reset-code` in the folder with Ringmeow's database), and works once. If the e-mail settings under **Alerts** are filled in, it is also e-mailed to the address there. Anyone who can read that mailbox could use the code, so turn on two-step verification, which stays on after a reset, or untick **E-mail me a code** under **Passwords**. Resetting signs out everyone who used the old password.
+- Forgot the admin password? Select **Forgot your password?** on the sign-in page, then **Get a code**. The code is kept on the server for 15 minutes in a file only an administrator can read (Debian: `sudo cat /var/lib/ringmeow/state/password-reset-code`; elsewhere `password-reset-code` in the folder with Ringmeow's database), and works once. If the email settings under **Alerts** are filled in, it is also emailed to the address there. Anyone who can read that mailbox could use the code, so turn on two-step verification, which stays on after a reset, or untick **Email me a code** under **Passwords**. Resetting signs out everyone who used the old password.
 - Back up and restore settings, credentials, and linked sessions with a passphrase-encrypted backup.
 - See your recent WhatsApp calls on the Dashboard and what happened to each one: answered, not answered, blocked, silenced by Do Not Disturb, or no phone online.
-- See a Dashboard warning when a linked WhatsApp account stays disconnected, and optionally ring your SIP phones or receive an encrypted e-mail alert.
-- Get e-mails about missed and blocked calls, a daily or weekly call list, phones that go offline and installed updates.
-- Take a voicemail message when nobody answers a WhatsApp call, listen in the Dashboard and get it by e-mail.
-- Get an encrypted backup by e-mail every week or month.
+- See a Dashboard warning when a linked WhatsApp account stays disconnected, and optionally ring your SIP phones or receive an encrypted email alert.
+- Get emails about missed and blocked calls, a daily or weekly call list, phones that go offline and installed updates.
+- Take a voicemail message when nobody answers a WhatsApp call, listen in the Dashboard and get it by email.
+- Get an encrypted backup by email every week or month.
 - Use the Dashboard in light or dark mode.
 - Send each call, and how many voicemail messages are waiting, to your home automation, such as Home Assistant, with a webhook, and read Ringmeow's latest messages on the Dashboard's Log page.
 - Install verified updates automatically or from the Dashboard, view system information, and restart or shut down the machine from the Dashboard on Debian installations.
@@ -305,56 +305,56 @@ Under **Voicemail**, tick **Take a message when nobody answers** to have Ringmeo
 - **PIN:** give a WhatsApp account a PIN of 4 to 12 digits under **More options**, and its messages can be heard on a home phone only by whoever knows it. On a phone for several accounts the PIN also chooses whose messages you hear; **#** alone plays those without a PIN. A phone takes only the PINs of accounts that ring on it. After six wrong PINs the line waits 15 minutes. Whoever signs in to the Dashboard with the household password does not see the messages, greeting or settings of an account with a PIN; with the admin password you see everything.
 - **Message light:** a phone that signs in to Ringmeow itself, such as a Yealink, lights up when there is a new message (SIP message waiting, sent without a subscription). On a Yealink, set **Account > Advanced > Voice Mail** to 1571 for its message key and leave **Subscribe for MWI** off. Phones behind a FRITZ!Box or PBX do not hear of it.
 - **Messages** are on the Voicemail page, with a number in the menu for new ones. Play, download or delete them there. They are kept for 30 days (or 7, 14, 90 or 365), at most 100 of them, encrypted on this computer and left out of backups. Each one shows which line (WhatsApp account) was called, also when accounts share one SIP line. Your own greetings are in backups.
-- **E-mail me each message as a sound file** sends each one with the e-mail settings under **Alerts**, to the address there or to a different address for each WhatsApp account. An e-mail that cannot be sent is tried again every 5 minutes for a day, also after a restart. A message that is e-mailed has no separate missed-call e-mail.
+- **Email me each message as a sound file** sends each one with the email settings under **Alerts**, to the address there or to a different address for each WhatsApp account. An email that cannot be sent is tried again every 5 minutes for a day, also after a restart. A message that is emailed has no separate missed-call email.
 - While someone leaves a message, the line is busy for other calls. If your phone system has its own voicemail, make it wait longer than Ringmeow or turn one of them off.
 
 Check the rules where you live: some places require that callers know they are being recorded. The ready-made greeting asks them to leave a message after the beep.
 
 ## Alerts
 
-**Alerts** has five parts: **E-mail settings**, **Call history**, **Phones and updates**, **Backup by e-mail** and **WhatsApp disconnected**. Every e-mail is off until you tick it, and each option has a **Send a test** button. Save with your current admin password; a test button saves first.
+**Alerts** has five parts: **Email settings**, **Call history**, **Phones and updates**, **Backup by email** and **WhatsApp disconnected**. Every email is off until you tick it, and each option has a **Send a test** button. Save with your current admin password; a test button saves first.
 
-### E-mail settings
+### Email settings
 
-Every e-mail is sent through your own e-mail account, straight from your Ringmeow; nothing passes through anyone else. Choose your **E-mail provider** (Gmail, iCloud Mail, Yahoo Mail, AOL Mail, BT Email, Brevo, SendGrid, Mailgun in the US or EU region, or SMTP2GO) and Ringmeow fills in the server, port and connection type. It also says what to use as username and password, and links to the provider's own help page. Choose **Other** to type the outgoing mail (SMTP) details yourself: **TLS** (usually port 465) or **STARTTLS** (usually port 587).
+Every email is sent through your own email account, straight from your Ringmeow; nothing passes through anyone else. Choose your **Email provider** (Gmail, iCloud Mail, Yahoo Mail, AOL Mail, BT Email, Brevo, SendGrid, Mailgun in the US or EU region, or SMTP2GO) and Ringmeow fills in the server, port and connection type. It also says what to use as username and password, and links to the provider's own help page. Choose **Other** to type the outgoing mail (SMTP) details yourself: **TLS** (usually port 465) or **STARTTLS** (usually port 587).
 
 Many providers want an **app password**: a separate password made just for Ringmeow, so your normal password stays private. You can delete it at any time to stop Ringmeow sending. Outlook.com, Hotmail and Live addresses cannot be used, because Microsoft no longer lets apps send with a password; work Microsoft 365 accounts work only if the administrator allows SMTP sending.
 
 The connection is always encrypted and the mail server's certificate is checked; Ringmeow never sends mail unencrypted. The SMTP password is stored in the encrypted settings database, included in encrypted backups, and never shown in the Dashboard. If you change the mail server or username, enter the password again: a saved password is never sent to a different server.
 
-### Call history e-mails
+### Call history emails
 
-- **E-mail me about each missed call**: straight after an incoming call nobody answered, saying who called, on which line, when and why (not answered, the caller hung up, no phone online, line busy or a video call). Tick **Also calls silenced by Do Not Disturb** to include those. If the mail server is unavailable, Ringmeow tries again after 1 and 5 minutes.
-- **E-mail me when a blocked caller tries to call**: who tried, on which line and when.
+- **Email me about each missed call**: straight after an incoming call nobody answered, saying who called, on which line, when and why (not answered, the caller hung up, no phone online, line busy or a video call). Tick **Also calls silenced by Do Not Disturb** to include those. If the mail server is unavailable, Ringmeow tries again after 1 and 5 minutes.
+- **Email me when a blocked caller tries to call**: who tried, on which line and when.
 - **Daily call list**: yesterday's calls at the time you choose (08:00 by default).
 - **Weekly call list**: the 7 days before, on the day and at the time you choose (Monday 08:00 by default). It ends with a **Ringmeow health** check: each phone and WhatsApp account, online or not, and the free storage, with a warning when less than a tenth is free.
 
-The lists come from Call history, oldest call first, with missed calls listed separately at the top and how long each answered call lasted. Without **Send the lists even when there were no calls**, a day or week without calls sends nothing. Each list sent is noted, so a restart does not send it again; if it cannot be sent, Ringmeow tries again every 15 minutes. Call history keeps the last 200 calls, and a list says so if earlier calls may be missing. E-mails are sent in the background and never hold up a call.
+The lists come from Call history, oldest call first, with missed calls listed separately at the top and how long each answered call lasted. Without **Send the lists even when there were no calls**, a day or week without calls sends nothing. Each list sent is noted, so a restart does not send it again; if it cannot be sent, Ringmeow tries again every 15 minutes. Call history keeps the last 200 calls, and a list says so if earlier calls may be missing. Emails are sent in the background and never hold up a call.
 
 ### Phones and updates
 
-- **E-mail me when a phone goes offline**: when a phone that was online has not logged in to Ringmeow for 10 minutes, and again when it is back. Ringmeow sees whatever logs in to it: with a phone system such as a FRITZ!Box or a PBX, this is the box itself, not a handset behind it. The e-mail uses the name you gave the phone on the Phones page.
-- **E-mail me when Ringmeow updates**: a few minutes after an update is installed and running, the new version and what's new. One e-mail per update.
+- **Email me when a phone goes offline**: when a phone that was online has not logged in to Ringmeow for 10 minutes, and again when it is back. Ringmeow sees whatever logs in to it: with a phone system such as a FRITZ!Box or a PBX, this is the box itself, not a handset behind it. The email uses the name you gave the phone on the Phones page.
+- **Email me when Ringmeow updates**: a few minutes after an update is installed and running, the new version and what's new. One email per update.
 
-### Backup by e-mail
+### Backup by email
 
-Tick **E-mail me an encrypted backup** and choose a **backup password** of at least 12 characters. Ringmeow then e-mails you the same encrypted backup as under **Backup and restore**, every week or every month, and also the morning after you change a setting. **Send a backup now** sends one straight away.
+Tick **Email me an encrypted backup** and choose a **backup password** of at least 12 characters. Ringmeow then emails you the same encrypted backup as under **Backup and restore**, every week or every month, and also the morning after you change a setting. **Send a backup now** sends one straight away.
 
 - To use one, open **Backup and restore**, choose the file under **Restore a backup** and enter the backup password. WhatsApp may need linking again.
 - **Keep the backup password somewhere safe, away from this computer.** Without it a backup cannot be opened, and nobody can recover it. Ringmeow does not keep the password itself, only the key made from it, in the encrypted settings database. A new password works for new backups only.
 - Backups are made from 05:00 by this computer's clock, not while a call is in progress, and copying the settings never holds up a call that comes in. If one cannot be sent, Ringmeow tries again every 30 minutes.
-- A backup larger than 18 MB is not e-mailed, because most mail providers refuse it; the Log says so.
+- A backup larger than 18 MB is not emailed, because most mail providers refuse it; the Log says so.
 
 ### WhatsApp disconnected
 
 While a linked WhatsApp account is disconnected, its WhatsApp calls cannot ring your phones. After two minutes, the Dashboard shows a red warning that names the account and says whether Ringmeow is reconnecting or the link was removed on the phone. A removed link stays in the warning until you pair that number again or remove that account. This also happens when WhatsApp ends the link itself, for example after the phone has been offline for a long time. If the number had its own SIP login, Ringmeow switches it off and keeps it: pair the same number again within 30 days and the login comes back, so the phone needs no new password. Removing the account deletes the login, and so does giving its username or password to another line before the number is paired again. A number on the shared line works again as soon as it is paired.
 
-Under **Alerts**, you can also choose **Ring my phones**, **E-mail me**, or both. Both are off by default. Choose how long an account must stay disconnected before an alert is sent: 5, 10 (the default), 30 or 60 minutes. Each alert is sent once per disconnection.
+Under **Alerts**, you can also choose **Ring my phones**, **Email me**, or both. Both are off by default. Choose how long an account must stay disconnected before an alert is sent: 5, 10 (the default), 30 or 60 minutes. Each alert is sent once per disconnection.
 
 - **Ring my phones** rings the SIP phones for that account, showing **WhatsApp offline** as the caller. Choose **Ring for** 15, 30 (the default), 45 or 60 seconds; your phone system may stop sooner, for example if it sends unanswered calls to voicemail. If someone answers, Ringmeow hangs up after two seconds; no audio is sent. Phones are not rung while Do Not Disturb applies.
-- **E-mail me** sends an e-mail when an account disconnects and another when it connects again, using the e-mail settings above. If the mail server is unavailable, Ringmeow tries again every minute, up to five attempts in all.
+- **Email me** sends an email when an account disconnects and another when it connects again, using the email settings above. If the mail server is unavailable, Ringmeow tries again every minute, up to five attempts in all.
 
-Your admin password is asked for only when you change the e-mail settings or the backup password, not to tick a box or send a test. **Save and test** at the bottom sends a test e-mail and, if **Ring my phones** is ticked, rings the first linked account whose SIP phone is registered. It reports each result separately and says when one was left out.
+Your admin password is asked for only when you change the email settings or the backup password, not to tick a box or send a test. **Save and test** at the bottom sends a test email and, if **Ring my phones** is ticked, rings the first linked account whose SIP phone is registered. It reports each result separately and says when one was left out.
 
 ## Webhook for calls
 

@@ -2,7 +2,7 @@ package main
 
 import "strings"
 
-// mailProvider holds the outgoing mail (SMTP) details of a well-known e-mail
+// mailProvider holds the outgoing mail (SMTP) details of a well-known email
 // service, so the Alerts page can fill them in. Each entry was checked
 // against the provider's own help pages; keep Link on the provider's site.
 type mailProvider struct {
@@ -43,7 +43,7 @@ var mailProviders = []mailProvider{
 	{ID: "bt", Name: "BT Email", Host: "mail.btinternet.com", Port: 465, Security: "tls",
 		UserHint:   "your full BT email address",
 		AccessHint: "your BT email password. BT does not use app passwords.",
-		Link:       "https://www.bt.com/help/email/manage-email-account/manual-settings/what-are-the-settings-for-outgoing-and-incoming-bt-email-servers", LinkText: "BT: e-mail server settings"},
+		Link:       "https://www.bt.com/help/email/manage-email-account/manual-settings/what-are-the-settings-for-outgoing-and-incoming-bt-email-servers", LinkText: "BT: email server settings"},
 	{ID: "brevo", Name: "Brevo", Host: "smtp-relay.brevo.com", Port: 587, Security: "starttls",
 		UserHint:   "the SMTP login shown under Settings, SMTP & API in Brevo",
 		AccessHint: "a Brevo SMTP key (not an API key). Brevo shows it only once, so copy it straight away.",

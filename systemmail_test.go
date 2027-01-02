@@ -33,30 +33,30 @@ func TestPhoneWatch(t *testing.T) {
 	}
 	w.check(ctx, s, box("Waiting for registration"), at(30))
 	if len(sent) != 0 {
-		t.Fatal("a phone never seen online sent an e-mail")
+		t.Fatal("a phone never seen online sent an email")
 	}
 	w.check(ctx, s, box("Registered"), at(31))
 	w.check(ctx, s, box("Waiting for registration"), at(32))
 	if w.check(ctx, s, box("Waiting for registration"), at(41)); len(sent) != 0 {
-		t.Fatal("e-mailed before 10 minutes offline")
+		t.Fatal("emailed before 10 minutes offline")
 	}
 	w.check(ctx, s, box("Waiting for registration"), at(42))
 	w.check(ctx, s, box("Waiting for registration"), at(50))
 	if len(sent) != 1 || !strings.HasPrefix(sent[0], "Ringmeow: FRITZ!Box (192.168.1.1) is offline\n") ||
 		!strings.Contains(sent[0], "since 20:32 on Sunday 27 December") || !strings.Contains(sent[0], "SIP username: 6001") || !strings.Contains(sent[0], "not one handset behind it") {
-		t.Fatalf("offline e-mail: %q", sent)
+		t.Fatalf("offline email: %q", sent)
 	}
 	w.check(ctx, s, box("Registered"), at(55))
 	if len(sent) != 2 || !strings.HasPrefix(sent[1], "Ringmeow: FRITZ!Box (192.168.1.1) is back online\n") {
-		t.Fatalf("back e-mail: %q", sent)
+		t.Fatalf("back email: %q", sent)
 	}
-	// A short drop sends nothing, and no "back" e-mail either.
+	// A short drop sends nothing, and no "back" email either.
 	w.check(ctx, s, box("Waiting for registration"), at(60))
 	w.check(ctx, s, box("Registered"), at(65))
 	if len(sent) != 2 {
-		t.Fatal("a short drop sent an e-mail")
+		t.Fatal("a short drop sent an email")
 	}
-	// Failing sends stop after alertMailTries, without a "back" e-mail.
+	// Failing sends stop after alertMailTries, without a "back" email.
 	fail = true
 	w.check(ctx, s, box("Waiting for registration"), at(70))
 	for i := 0; i < alertMailTries+3; i++ {
@@ -68,7 +68,7 @@ func TestPhoneWatch(t *testing.T) {
 	fail = false
 	w.check(ctx, s, box("Registered"), at(100))
 	if len(sent) != 2 {
-		t.Fatal("a back e-mail was sent without an offline e-mail")
+		t.Fatal("a back email was sent without an offline email")
 	}
 	// Not ticked: nothing. A phone without a number is not watched.
 	s.PhoneOffline = false
@@ -107,15 +107,15 @@ func TestSendUpdateMail(t *testing.T) {
 		return nil
 	}
 	ctx := t.Context()
-	// The first start with update e-mails notes the version and sends nothing.
+	// The first start with update emails notes the version and sends nothing.
 	sendUpdateMail(ctx, p, "1.0.33-1", send, 0, nil)
 	if len(subjects) != 0 || p.snapshot().UpdateMailVersion != "1.0.33-1" {
-		t.Fatal("first start sent an e-mail or did not note the version")
+		t.Fatal("first start sent an email or did not note the version")
 	}
-	// Not ticked: the update is noted without an e-mail.
+	// Not ticked: the update is noted without an email.
 	sendUpdateMail(ctx, p, "1.0.34-1", send, 0, nil)
 	if len(subjects) != 0 || p.snapshot().UpdateMailVersion != "1.0.34-1" {
-		t.Fatal("an update sent an e-mail without the box ticked")
+		t.Fatal("an update sent an email without the box ticked")
 	}
 	s := mailOK
 	s.Updates = true
@@ -126,16 +126,16 @@ func TestSendUpdateMail(t *testing.T) {
 	failing = true
 	sendUpdateMail(ctx, p, "1.0.35-1", send, 0, []time.Duration{time.Millisecond})
 	if p.snapshot().UpdateMailVersion != "1.0.34-1" {
-		t.Fatal("a failed update e-mail was noted as sent")
+		t.Fatal("a failed update email was noted as sent")
 	}
 	failing = false
 	sendUpdateMail(ctx, p, "1.0.35-1", send, 0, nil)
 	if len(subjects) != 1 || subjects[0] != "Ringmeow: updated to version 1.0.35-1" || !strings.Contains(texts[0], "from version 1.0.34-1 to 1.0.35-1") || !strings.Contains(texts[0], "What's new:") {
-		t.Fatalf("update e-mail: %q %q", subjects, texts)
+		t.Fatalf("update email: %q %q", subjects, texts)
 	}
 	sendUpdateMail(ctx, p, "1.0.35-1", send, 0, nil)
 	if len(subjects) != 1 || p.snapshot().UpdateMailVersion != "1.0.35-1" {
-		t.Fatal("the same update was e-mailed twice")
+		t.Fatal("the same update was emailed twice")
 	}
 }
 
@@ -191,9 +191,9 @@ func TestSampleMails(t *testing.T) {
 		}
 	}
 	if len(want) != len(testMailKinds) {
-		t.Error("a test e-mail kind is not checked")
+		t.Error("a test email kind is not checked")
 	}
 	if _, _, ok := sampleMail("nonsense", settings, now, time.UTC, nil, nil); ok {
-		t.Error("an unknown kind made an e-mail")
+		t.Error("an unknown kind made an email")
 	}
 }

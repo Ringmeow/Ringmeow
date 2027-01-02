@@ -234,7 +234,7 @@ func TestVoicemailMailsCarryTheMessageAndSurviveARestart(t *testing.T) {
 		t.Fatalf("sent %d: %v", len(sent), texts)
 	}
 
-	// Unticking the box stops an e-mail already waiting.
+	// Unticking the box stops an email already waiting.
 	if err := box.store(ctx, voicemailMessage{ID: "two", At: now, Caller: "Mum"}, pcm, true); err != nil {
 		t.Fatal(err)
 	}
@@ -243,10 +243,10 @@ func TestVoicemailMailsCarryTheMessageAndSurviveARestart(t *testing.T) {
 	again.settings.Store(&voicemailSettings{On: true, Mail: true})
 	again.sendMails(ctx, current, send, now)
 	if len(sent) != 1 {
-		t.Fatal("an e-mail was sent after its box was unticked")
+		t.Fatal("an email was sent after its box was unticked")
 	}
 
-	// The e-mail itself: text first, then the sound file, whole.
+	// The email itself: text first, then the sound file, whole.
 	parsed, err := mail.ReadMessage(bytes.NewReader(alertMessage(alerts, "Ringmeow: voicemail", "Hello\nthere", now, sent[0])))
 	if err != nil {
 		t.Fatal(err)
@@ -270,7 +270,7 @@ func TestVoicemailMailsCarryTheMessageAndSurviveARestart(t *testing.T) {
 	body, _ := io.ReadAll(file)
 	for _, line := range strings.Split(string(body), "\r\n") {
 		if len(line) > 76 {
-			t.Fatal("a line of the attachment is too long for e-mail")
+			t.Fatal("a line of the attachment is too long for email")
 		}
 	}
 	wav, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(string(body), "\r\n", ""))
@@ -278,11 +278,11 @@ func TestVoicemailMailsCarryTheMessageAndSurviveARestart(t *testing.T) {
 		t.Fatal("the attachment is not the message", err)
 	}
 	if _, err := parts.NextPart(); err != io.EOF {
-		t.Fatal("the e-mail does not end properly", err)
+		t.Fatal("the email does not end properly", err)
 	}
 }
 
-// Settings changed while one e-mail is being sent count for the next one.
+// Settings changed while one email is being sent count for the next one.
 func TestVoicemailMailsFollowTheSettingsBetweenMessages(t *testing.T) {
 	ctx, now := t.Context(), time.Now()
 	pcm := make([]byte, 1600)
@@ -318,7 +318,7 @@ func TestVoicemailMailsFollowTheSettingsBetweenMessages(t *testing.T) {
 	box.settings.Store(&voicemailSettings{On: true, Mail: true})
 	box.sendMails(ctx, func() alertSettings { return alerts }, func(context.Context, alertSettings, string, string, mailFile) error { count++; return nil }, now)
 	if count != 1 {
-		t.Fatalf("%d e-mails sent, want only the one before the box was unticked", count)
+		t.Fatalf("%d emails sent, want only the one before the box was unticked", count)
 	}
 
 	// Settings emptied in between: the second waits.
@@ -329,13 +329,13 @@ func TestVoicemailMailsFollowTheSettingsBetweenMessages(t *testing.T) {
 		return nil
 	}, now)
 	if count != 1 {
-		t.Fatalf("%d e-mails sent without an address", count)
+		t.Fatalf("%d emails sent without an address", count)
 	}
 }
 
 // CodeRabbit, PR #32: an address that does not work must not hold up the
 // messages for others, and a message nobody was told about still gets its
-// missed-call e-mail.
+// missed-call email.
 func TestOneBadVoicemailAddress(t *testing.T) {
 	ctx, now := t.Context(), time.Now()
 	box := voicemailTestBox(t)
@@ -425,7 +425,7 @@ func TestWaitingVoicemailMailsEndWithARestore(t *testing.T) {
 	if now, err := os.ReadFile(state); err != nil || string(now) != "from the backup" {
 		t.Fatal("not restored:", err)
 	}
-	// They cannot be taken off the list: no e-mails at all, also at the next
+	// They cannot be taken off the list: no emails at all, also at the next
 	// start.
 	break_ := func(sql string) {
 		t.Helper()
@@ -458,13 +458,13 @@ func TestWaitingVoicemailMailsEndWithARestore(t *testing.T) {
 	box.close()
 	box = start()
 	if sent != 1 {
-		t.Fatal("new messages are not e-mailed after a restore:", sent)
+		t.Fatal("new messages are not emailed after a restore:", sent)
 	}
 	box.close()
 }
 
 // CodeRabbit, PR #32: Call history must not name a message that is not
-// there, and the missed-call e-mail goes by what this message was saved with.
+// there, and the missed-call email goes by what this message was saved with.
 func TestCallHistoryWaitsForTheMessage(t *testing.T) {
 	type entry struct {
 		outcome string
@@ -858,7 +858,7 @@ func TestVoicemailPage(t *testing.T) {
 	}
 	post("/voicemail", url.Values{"voicemail": {"yes"}, "voicemail-after": {"15"}, "voicemail-keep": {"90"}, "voicemail-mail": {"yes"}})
 	if status != http.StatusBadRequest || box.on() {
-		t.Fatal("e-mail was switched on without e-mail settings", message)
+		t.Fatal("email was switched on without email settings", message)
 	}
 	post("/voicemail", url.Values{"voicemail": {"yes"}, "voicemail-after": {"3"}, "voicemail-keep": {"90"}})
 	if status != http.StatusBadRequest {

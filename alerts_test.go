@@ -43,7 +43,7 @@ func TestAlertSettingsValidation(t *testing.T) {
 		}
 	}
 	if off, err := (alertSettings{Port: 587, Security: "starttls", Minutes: 10}).validate(); err != nil || off.ready() {
-		t.Fatal("turning alerts off without e-mail details must be allowed")
+		t.Fatal("turning alerts off without email details must be allowed")
 	}
 }
 
@@ -163,12 +163,12 @@ func TestLinkWatchSendsOneAlertPerOutage(t *testing.T) {
 	settings.Enabled = false
 	watch.check(ctx, settings, offline(60))
 	if len(sent) != 2 {
-		t.Fatal("alert sent while e-mail alerts are off")
+		t.Fatal("alert sent while email alerts are off")
 	}
 }
 
-// A "connected again" e-mail that fails is tried again, and every failing
-// e-mail is given up after alertMailTries checks.
+// A "connected again" email that fails is tried again, and every failing
+// email is given up after alertMailTries checks.
 func TestLinkWatchRetriesRecoveryAndGivesUp(t *testing.T) {
 	var sent []string
 	failures := 0
@@ -195,18 +195,18 @@ func TestLinkWatchRetriesRecoveryAndGivesUp(t *testing.T) {
 		t.Fatalf("after a transient failure: %q, want %q", sent, want)
 	}
 
-	// Down again before the "connected again" e-mail could go: it is dropped.
+	// Down again before the "connected again" email could go: it is dropped.
 	sent = nil
 	watch.check(ctx, settings, offline)
 	failures = 1
 	watch.check(ctx, settings, connected)
 	failures = 100
-	watch.check(ctx, settings, offline) // still failing: the next disconnect e-mail is tried
+	watch.check(ctx, settings, offline) // still failing: the next disconnect email is tried
 	failures = 0
 	watch.check(ctx, settings, offline)
-	// One "disconnected" e-mail for each of the two outages, and no stale "connected again".
+	// One "disconnected" email for each of the two outages, and no stale "connected again".
 	if want := []string{"Ringmeow: Home is disconnected from WhatsApp", "Ringmeow: Home is disconnected from WhatsApp"}; !slices.Equal(sent, want) {
-		t.Fatalf("stale reconnect e-mail: %q, want %q", sent, want)
+		t.Fatalf("stale reconnect email: %q, want %q", sent, want)
 	}
 
 	// A mail server that never works: alertMailTries tries, then nothing more.
@@ -216,12 +216,12 @@ func TestLinkWatchRetriesRecoveryAndGivesUp(t *testing.T) {
 		watch.check(ctx, settings, offline)
 	}
 	if tried := 1000 - failures; tried != alertMailTries {
-		t.Fatalf("disconnect e-mail tried %d times, want %d", tried, alertMailTries)
+		t.Fatalf("disconnect email tried %d times, want %d", tried, alertMailTries)
 	}
 	failures = 0
 	watch.check(ctx, settings, connected)
 	if len(sent) != 0 {
-		t.Fatalf("a reconnect e-mail was sent although no disconnect e-mail went out: %q", sent)
+		t.Fatalf("a reconnect email was sent although no disconnect email went out: %q", sent)
 	}
 	// The next outage gets its full number of tries again.
 	failures = alertMailTries - 1
@@ -361,7 +361,7 @@ func TestAlertEmailIsSentOnlyOverEncryptedConnections(t *testing.T) {
 				return (&net.Dialer{}).DialContext(ctx, network, server.listener.Addr().String())
 			}
 			defer func() { alertDial = previous }()
-			err := sendAlertEmail(t.Context(), settings, "Ringmeow: test e-mail", "Café line one\nline two")
+			err := sendAlertEmail(t.Context(), settings, "Ringmeow: test email", "Café line one\nline two")
 			server.mu.Lock()
 			defer server.mu.Unlock()
 			for _, line := range server.log {
@@ -381,7 +381,7 @@ func TestAlertEmailIsSentOnlyOverEncryptedConnections(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, part := range []string{"From: Ringmeow <sender@example.com>\r\n", "To: <owner@example.com>\r\n", "Subject: Ringmeow: test e-mail\r\n", "Caf=C3=A9 line one\r\nline two"} {
+			for _, part := range []string{"From: Ringmeow <sender@example.com>\r\n", "To: <owner@example.com>\r\n", "Subject: Ringmeow: test email\r\n", "Caf=C3=A9 line one\r\nline two"} {
 				if !strings.Contains(server.message, part) {
 					t.Errorf("message missing %q:\n%s", part, server.message)
 				}
@@ -410,7 +410,7 @@ func TestDashboardEmailAlertsNeverShowPassword(t *testing.T) {
 func TestLinkWatchRingsPhonesOncePerOutage(t *testing.T) {
 	var rang []string
 	watch := &linkWatch{send: func(context.Context, alertSettings, string, string) error {
-		t.Fatal("no e-mail should be sent when only ringing is on")
+		t.Fatal("no email should be sent when only ringing is on")
 		return nil
 	}, ring: func(_ context.Context, id string) error {
 		rang = append(rang, id)
@@ -418,7 +418,7 @@ func TestLinkWatchRingsPhonesOncePerOutage(t *testing.T) {
 	}}
 	settings, err := (alertSettings{Ring: true, Minutes: 5}).validate()
 	if err != nil || !settings.Ring || settings.ready() {
-		t.Fatalf("ringing without e-mail must be allowed: %v", err)
+		t.Fatalf("ringing without email must be allowed: %v", err)
 	}
 	offline := func(minutes int) []linkSample {
 		return []linkSample{{id: "a", label: "Home", status: liveStatus{WhatsApp: "Reconnecting", LinkWarning: true}, offline: time.Duration(minutes) * time.Minute}}
@@ -479,7 +479,7 @@ func TestStartTestRingSkipsAccountsThatCannotRing(t *testing.T) {
 	}
 }
 
-// Ticking boxes needs no password; where e-mails go and how they are sent do.
+// Ticking boxes needs no password; where emails go and how they are sent do.
 func TestAlertsAskForThePasswordOnlyWhenItMatters(t *testing.T) {
 	const admin = "admin password for the alerts"
 	db, err := openSessionDB(filepath.Join(t.TempDir(), "state.db"), strings.Repeat("a1", 32))
@@ -497,7 +497,7 @@ func TestAlertsAskForThePasswordOnlyWhenItMatters(t *testing.T) {
 	}
 	account := alertSettings{To: "me@example.com", From: "me@example.com", Host: "smtp.example.com", Port: 587, Security: "starttls", Username: "me", Password: "mail password", Minutes: 10}
 	if passwords.saveAlerts(t.Context(), account, "") == nil {
-		t.Fatal("the first e-mail account was saved without the admin password")
+		t.Fatal("the first email account was saved without the admin password")
 	}
 	if err := passwords.saveAlerts(t.Context(), account, admin); err != nil {
 		t.Fatal(err)

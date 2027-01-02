@@ -18,8 +18,8 @@ import (
 // A forgotten admin password can be replaced with a one-time code. Asking
 // for one is open to anyone who can reach the sign-in page, so the code only
 // goes where the owner alone can read it: a file on the server that needs
-// administrator rights, and, if the owner turned that on, the e-mail address
-// saved under Alerts. The e-mail has a code and no link, as a link would
+// administrator rights, and, if the owner turned that on, the email address
+// saved under Alerts. The email has a code and no link, as a link would
 // have to trust the address the request came in on.
 
 const (
@@ -43,7 +43,7 @@ type passwordReset struct {
 // resetView is what the forgotten password page shows.
 type resetView struct {
 	Asked  bool   // a code was asked for: show where to enter it
-	Mail   bool   // codes are also e-mailed
+	Mail   bool   // codes are also emailed
 	File   string // the server's copy
 	Debian bool
 }
@@ -77,7 +77,7 @@ func (r *passwordReset) forget() {
 
 // ask makes a code, or keeps the one made less than 15 minutes ago: asking
 // again and again neither ends a code the owner is about to use nor sends
-// more than one e-mail.
+// more than one email.
 func (r *passwordReset) ask() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -123,9 +123,9 @@ func (r *passwordReset) ask() error {
 			"Someone asked to reset the admin password of your Ringmeow Dashboard.\n\n"+
 				"Code: "+code+"\n\n"+
 				"Enter it on the page where you asked for it, within 15 minutes. It works once.\n\n"+
-				"If this was not you, ignore this e-mail: your password stays the same. Never give the code to anyone.\n")
+				"If this was not you, ignore this email: your password stays the same. Never give the code to anyone.\n")
 		if err != nil {
-			log.Print("The password reset code could not be e-mailed. ", err)
+			log.Print("The password reset code could not be emailed. ", err)
 			r.mu.Lock()
 			if r.code == code {
 				r.mailed = false // asking again tries again
@@ -165,7 +165,7 @@ func (r *passwordReset) use(entered, replacement, confirmation string) error {
 			if err := r.send(ctx, values.Alerts, "Your Ringmeow password was reset",
 				"The admin password of your Ringmeow Dashboard was just replaced using a one-time code. Everyone who used the old one was signed out."+household+"\n\n"+
 					"If this was not you, reset the password again on the server and check who can read this mailbox.\n"); err != nil {
-				log.Print("The e-mail saying that the password was reset could not be sent. ", err)
+				log.Print("The email saying that the password was reset could not be sent. ", err)
 			}
 		}()
 	}
@@ -182,7 +182,7 @@ type resetKey struct {
 }
 
 // A code made before such a change never works again, even if the change is
-// undone: turning off reset by e-mail, or moving to another mailbox, also
+// undone: turning off reset by email, or moving to another mailbox, also
 // ends a code already sent.
 func (v passwordValues) resetCredential() resetKey {
 	return resetKey{admin: v.Admin, mfa: v.MFAVersion, mail: v.canMailReset(), to: v.Alerts.To}

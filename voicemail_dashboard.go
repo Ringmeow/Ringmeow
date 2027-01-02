@@ -38,7 +38,7 @@ type voicemailView struct {
 	Messages     []voicemailRow
 	New          int
 	Greetings    []greetingRow // what each account's callers hear
-	MailReady    bool          // the Alerts e-mail settings are filled in
+	MailReady    bool          // the Alerts email settings are filled in
 	Failed       bool          // the messages could not be read
 	Max          int
 	OwnGreetings bool   // some account has its own
@@ -202,7 +202,7 @@ func voicemailRoutes(mux *http.ServeMux, box *voicemailBox, passwords *adminPass
 			return
 		}
 		if wanted.Mail && !passwords.snapshot().Alerts.mailReady() {
-			render(w, r, http.StatusBadRequest, "Fill in the e-mail settings under Alerts first: Ringmeow sends voicemail e-mails with them.", false)
+			render(w, r, http.StatusBadRequest, "Fill in the email settings under Alerts first: Ringmeow sends voicemail emails with them.", false)
 			return
 		}
 		if _, err := box.changeSettings(r.Context(), passwords, func(p *passwordValues) error {
@@ -438,7 +438,7 @@ func startVoicemail(ctx context.Context, passwords *adminPasswords, path, key, r
 	if _, err := os.Lstat(restored); !errors.Is(err, fs.ErrNotExist) {
 		if err := box.dropMails(ctx, restored); err != nil {
 			box.mailStopped = true
-			log.Print("Voicemail e-mails are off until Ringmeow restarts: the messages from before the restore could not be taken off the list.")
+			log.Print("Voicemail emails are off until Ringmeow restarts: the messages from before the restore could not be taken off the list.")
 		}
 	}
 	saved := passwords.snapshot().Voicemail

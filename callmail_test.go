@@ -63,7 +63,7 @@ func TestCallNoticeQueuesOnlyTickedEmails(t *testing.T) {
 				t.Errorf("%s: subject %q, want %q", c.name, mail.subject, c.subject)
 			}
 			if !strings.Contains(mail.text, "Line: Home") || !strings.Contains(mail.text, "Sunday 27 December at 14:05") {
-				t.Errorf("%s: e-mail lacks the line or time:\n%s", c.name, mail.text)
+				t.Errorf("%s: email lacks the line or time:\n%s", c.name, mail.text)
 			}
 		default:
 			if c.subject != "" {
@@ -87,7 +87,7 @@ func TestMissedCallMailSaysWhoAndWhy(t *testing.T) {
 	// A caller without a name shows the number once.
 	_, text = missedCallMail(callLogEntry{At: entry.At, Caller: "+447700900123", Number: "+447700900123", Outcome: callNoPhone}, "Home", time.UTC)
 	if strings.Contains(text, "(+447700900123)") || !strings.Contains(text, "No home phone was online to ring.") {
-		t.Errorf("unexpected e-mail:\n%s", text)
+		t.Errorf("unexpected email:\n%s", text)
 	}
 }
 
@@ -278,19 +278,19 @@ func TestCallListSettingsValidation(t *testing.T) {
 			t.Errorf("accepted %+v", bad)
 		}
 	}
-	if _, err := (alertSettings{Minutes: 10, Missed: true}).validate(); err == nil || !strings.Contains(err.Error(), "e-mail settings") {
-		t.Errorf("call e-mails without e-mail settings: %v", err)
+	if _, err := (alertSettings{Minutes: 10, Missed: true}).validate(); err == nil || !strings.Contains(err.Error(), "email settings") {
+		t.Errorf("call emails without email settings: %v", err)
 	}
-	// Without e-mail, chosen times are kept for later.
+	// Without email, chosen times are kept for later.
 	got, err = alertSettings{Minutes: 10, DailyAt: "06:00", QuietDays: true}.validate()
 	if err != nil || got.DailyAt != "06:00" || !got.QuietDays {
 		t.Errorf("times not kept: %+v %v", got, err)
 	}
-	// E-mail settings without disconnect e-mails can still be used for call e-mails.
+	// Email settings without disconnect emails can still be used for call emails.
 	s = mailOK
 	s.Missed = true
 	if got, err := s.validate(); err != nil || got.ready() || !got.mailReady() {
-		t.Errorf("call e-mails alone: %+v %v", got, err)
+		t.Errorf("call emails alone: %+v %v", got, err)
 	}
 }
 
@@ -305,7 +305,7 @@ func TestCallMailerNeverWaitsAndRetries(t *testing.T) {
 		t.Fatal("add waited for a full queue")
 	}
 	if got := <-m.queue; got.subject != "one" {
-		t.Fatal("the first e-mail was replaced")
+		t.Fatal("the first email was replaced")
 	}
 
 	var mu sync.Mutex
@@ -330,7 +330,7 @@ func TestCallMailerNeverWaitsAndRetries(t *testing.T) {
 	select {
 	case <-sent:
 	case <-time.After(5 * time.Second):
-		t.Fatal("the e-mail was not tried again")
+		t.Fatal("the email was not tried again")
 	}
 }
 

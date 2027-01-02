@@ -85,7 +85,7 @@ func TestForgottenPassword(t *testing.T) {
 		case m := <-mails:
 			return m
 		case <-time.After(5 * time.Second):
-			t.Fatal("no e-mail arrived")
+			t.Fatal("no email arrived")
 			return mail{}
 		}
 	}
@@ -116,12 +116,12 @@ func TestForgottenPassword(t *testing.T) {
 	if info, err := os.Stat(file); err != nil || info.Mode().Perm() != 0o600 || len(first) != 19 {
 		t.Fatal(info, err, len(first))
 	}
-	if _, page, _ := get("/forgot?code=1"); strings.Contains(page, first) || strings.Contains(page, "e-mail address") || !strings.Contains(page, "sudo cat "+file) {
-		t.Fatal("the page shows the code, promises an e-mail, or lacks the command")
+	if _, page, _ := get("/forgot?code=1"); strings.Contains(page, first) || strings.Contains(page, "email address") || !strings.Contains(page, "sudo cat "+file) {
+		t.Fatal("the page shows the code, promises an email, or lacks the command")
 	}
 	select {
 	case m := <-mails:
-		t.Fatal("an e-mail although that is off:", m.subject)
+		t.Fatal("an email although that is off:", m.subject)
 	case <-time.After(100 * time.Millisecond):
 	}
 	// Asking again keeps the code, so nobody can end one in use.
@@ -144,14 +144,14 @@ func TestForgottenPassword(t *testing.T) {
 		t.Fatal("an old code still works:", status)
 	}
 
-	// John, 2026-12-28: by e-mail without being asked, once the e-mail settings
+	// John, 2026-12-28: by email without being asked, once the email settings
 	// are filled in. Signed in, it can be switched off with the password.
 	if status, _, _ := post("/login", url.Values{"password": {old}}); status != http.StatusSeeOther {
 		t.Fatal(status)
 	}
 	on := url.Values{"mail-reset": {"yes"}, "password": {old}}
 	if status, message, _ := post("/password-reset", on); status != http.StatusOK || passwords.snapshot().canMailReset() {
-		t.Fatal("without e-mail settings:", status, message)
+		t.Fatal("without email settings:", status, message)
 	}
 	if err := passwords.update(t.Context(), func(v *passwordValues) {
 		v.Alerts = alertSettings{To: "me@example.com", From: "b@example.com", Host: "smtp.example.com", Port: 465, Security: "tls", Minutes: 10}
@@ -162,8 +162,8 @@ func TestForgottenPassword(t *testing.T) {
 		t.Fatal("switched off with a wrong password:", status)
 	}
 
-	// Now the code is e-mailed too, once however often it is asked for, and
-	// the e-mail has no link.
+	// Now the code is emailed too, once however often it is asked for, and
+	// the email has no link.
 	post("/forgot", url.Values{})
 	post("/forgot", url.Values{})
 	second := code()
@@ -173,10 +173,10 @@ func TestForgottenPassword(t *testing.T) {
 	}
 	select {
 	case m := <-mails:
-		t.Fatal("a second e-mail:", m.subject)
+		t.Fatal("a second email:", m.subject)
 	case <-time.After(100 * time.Millisecond):
 	}
-	// Another address, or turning reset by e-mail off, ends a code that was
+	// Another address, or turning reset by email off, ends a code that was
 	// already sent, and the next one goes to the new address.
 	if err := passwords.update(t.Context(), func(v *passwordValues) { v.Alerts.To = "new@example.com" }); err != nil {
 		t.Fatal(err)
@@ -197,7 +197,7 @@ func TestForgottenPassword(t *testing.T) {
 	}
 	// Turning it on again does not bring the old code back.
 	if status, _, _ := reset(moved, fresh); status != http.StatusBadRequest {
-		t.Fatal("a mailed code still works after reset by e-mail was turned off:", status)
+		t.Fatal("a mailed code still works after reset by email was turned off:", status)
 	}
 	post("/forgot", url.Values{})
 	if second = code(); second == moved {
@@ -262,7 +262,7 @@ func TestForgottenPasswordWaitsForSetup(t *testing.T) {
 }
 
 // Codex, 2026-12-28: neither ticked nor unticked, as after a new installation
-// or an update, and switched off before there are any e-mail settings.
+// or an update, and switched off before there are any email settings.
 func TestResetByEmailNeedsNoTick(t *testing.T) {
 	mail := alertSettings{To: "me@example.com", From: "b@example.com", Host: "smtp.example.com", Port: 465, Security: "tls", Minutes: 10}
 	for _, c := range []struct {
@@ -274,10 +274,10 @@ func TestResetByEmailNeedsNoTick(t *testing.T) {
 			t.Fatal(err)
 		}
 		if values.canMailReset() {
-			t.Error(c.saved, "sends a code without e-mail settings")
+			t.Error(c.saved, "sends a code without email settings")
 		}
 		if values.Alerts = mail; values.canMailReset() == c.off {
-			t.Error(c.saved, "with e-mail settings:", !c.off)
+			t.Error(c.saved, "with email settings:", !c.off)
 		}
 	}
 }

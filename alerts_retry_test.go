@@ -67,7 +67,7 @@ func TestCallMailerUsesTheSettingsSavedNow(t *testing.T) {
 			return nil
 		}}
 	old := current
-	// The address changed after the call: the e-mail goes to the new one.
+	// The address changed after the call: the email goes to the new one.
 	mu.Lock()
 	current.To = "new@example.com"
 	mu.Unlock()
@@ -79,10 +79,10 @@ func TestCallMailerUsesTheSettingsSavedNow(t *testing.T) {
 	current.Missed = false
 	mu.Unlock()
 	if wanted, _ := m.try(t.Context(), callMail{settings: old, entry: callLogEntry{Outcome: callNotAnswered}, subject: "missed"}); wanted {
-		t.Fatal("an unticked e-mail was still sent")
+		t.Fatal("an unticked email was still sent")
 	}
 	// Unticking only "Also calls silenced by Do Not Disturb" stops a
-	// silenced call's e-mail, while other missed calls still send.
+	// silenced call's email, while other missed calls still send.
 	mu.Lock()
 	current.Missed, current.MissedSilenced = true, true
 	mu.Unlock()
@@ -103,9 +103,9 @@ func TestCallMailerUsesTheSettingsSavedNow(t *testing.T) {
 	mu.Lock()
 	current.Missed = false
 	mu.Unlock()
-	// A blocked-call e-mail needs Blocked callers ticked.
+	// A blocked-call email needs Blocked callers ticked.
 	if wanted, _ := m.try(t.Context(), callMail{settings: old, blocked: true, subject: "blocked"}); wanted {
-		t.Fatal("a blocked-call e-mail was sent without its box ticked")
+		t.Fatal("a blocked-call email was sent without its box ticked")
 	}
 	mu.Lock()
 	defer mu.Unlock()
@@ -311,7 +311,7 @@ func TestPhoneBackMailIsAboutThePhoneThatWentOffline(t *testing.T) {
 	w.check(ctx, s, row("Waiting for registration", sipExtensionStatus{"6001", "Waiting for registration"}), at(1))
 	w.check(ctx, s, row("Waiting for registration", sipExtensionStatus{"6001", "Waiting for registration"}), at(12))
 	if len(sent) != 1 {
-		t.Fatalf("offline e-mail: %q", sent)
+		t.Fatalf("offline email: %q", sent)
 	}
 	// Another phone takes the address and logs in with its own login.
 	other := row("Registered", sipExtensionStatus{"6001", "Waiting for registration"}, sipExtensionStatus{"6002", "Registered"})
@@ -319,7 +319,7 @@ func TestPhoneBackMailIsAboutThePhoneThatWentOffline(t *testing.T) {
 	if len(sent) != 1 {
 		t.Fatalf("another phone confirmed this one: %q", sent)
 	}
-	// It comes back at 14, the e-mail fails, and goes again before a retry.
+	// It comes back at 14, the email fails, and goes again before a retry.
 	fail = true
 	w.check(ctx, s, row("Registered", sipExtensionStatus{"6001", "Registered"}), at(14))
 	fail = false
@@ -370,13 +370,13 @@ func TestPhoneMailsFollowTheLoginsThatWereOnline(t *testing.T) {
 	online := func(user string) sipExtensionStatus { return sipExtensionStatus{user, "Registered"} }
 
 	// 6002 is set up for this phone but has never logged in: only 6001 has
-	// to be back for the "back online" e-mail, and later outages are sent.
+	// to be back for the "back online" email, and later outages are sent.
 	w.check(ctx, s, row("Registered", online("6001"), waiting("6002")), at(0))
 	w.check(ctx, s, row("Waiting for registration", waiting("6001"), waiting("6002")), at(1))
 	w.check(ctx, s, row("Waiting for registration", waiting("6001"), waiting("6002")), at(12))
 	w.check(ctx, s, row("Registered", online("6001"), waiting("6002")), at(13))
 	if len(sent) != 2 || !strings.Contains(sent[1], "again at 20:13") {
-		t.Fatalf("a login never used held back the back-online e-mail: %q", sent)
+		t.Fatalf("a login never used held back the back-online email: %q", sent)
 	}
 	w.check(ctx, s, row("Waiting for registration", waiting("6001"), waiting("6002")), at(20))
 	w.check(ctx, s, row("Waiting for registration", waiting("6001"), waiting("6002")), at(31))
@@ -408,10 +408,10 @@ func TestPhoneMailsFollowTheLoginsThatWereOnline(t *testing.T) {
 	}
 	w.check(ctx, s, row("Registered", online("6004")), at(91))
 	if len(sent) != 6 {
-		t.Fatalf("a back-online e-mail for a replaced login: %q", sent)
+		t.Fatalf("a back-online email for a replaced login: %q", sent)
 	}
 
-	// Replaced before the offline e-mail was due: that outage is over too,
+	// Replaced before the offline email was due: that outage is over too,
 	// and the replacement is not reported until it has been online.
 	w.check(ctx, s, row("Waiting for registration", waiting("6004")), at(100))
 	w.check(ctx, s, row("Waiting for registration", waiting("6005")), at(102))
