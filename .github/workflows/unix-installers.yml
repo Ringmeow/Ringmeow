@@ -1102,36 +1102,36 @@ jobs:
           - **Daily call list:** sent at midnight, it no longer misses a call that ended just before.
           - Nothing else changes. Calls, voicemail and your settings work as before.
 
-          ### Earlier in 2.0.0: voicemail, backups by e-mail and dark mode
+          ### Earlier in 2.0.0: voicemail, backups by email and dark mode
 
           - **Voicemail:** when nobody answers a WhatsApp call, Ringmeow can answer after 25 seconds (you can change that), play a greeting and take a message. It also answers when no home phone is online and while Do Not Disturb keeps your home phones quiet. Blocked callers and group calls never reach it. Turn it on under **Voicemail**.
           - **No home phone needed:** the setup guide first asks what you would like, **Home phones** or **Just voicemail**. With just voicemail, Ringmeow is an answering machine for WhatsApp.
           - **Unknown callers can leave a message too:** if only listed callers may ring, tick **Send everyone else to voicemail** under **Call forwarding**. Your phones stay quiet for them. Blocked callers still get nothing.
           - **Choose the accounts:** turn voicemail on or off for each WhatsApp account.
-          - **Your messages:** listen, download or delete them on the new Voicemail page, and tick a box to get each one by e-mail as a sound file, to a different address for each WhatsApp account if you like. They are encrypted on your computer and deleted after 30 days, or as long as you choose.
+          - **Your messages:** listen, download or delete them on the new Voicemail page, and tick a box to get each one by email as a sound file, to a different address for each WhatsApp account if you like. They are encrypted on your computer and deleted after 30 days, or as long as you choose.
           - **On your home phones:** dial **1571** to hear your messages, with keys to repeat, keep or delete them. Press **4** to record your greeting or change your PIN there and then. Give each WhatsApp account its own PIN if you like. Phones that sign in to Ringmeow themselves, such as a Yealink, also show their message light.
           - **Home automation:** the webhook can send how many new messages you have, each time that changes. Tick **Voicemail** under **Webhook for calls**.
           - **Your greeting:** a ready-made one, or your own recording, and a different one for each WhatsApp account if you like.
-          - **Backup by e-mail:** under **Alerts**, get an encrypted backup every week or month, and the morning after you change a setting. It opens only with the backup password you choose, which Ringmeow does not keep.
+          - **Backup by email:** under **Alerts**, get an encrypted backup every week or month, and the morning after you change a setting. It opens only with the backup password you choose, which Ringmeow does not keep.
           - **Call history** now says when you answered or declined a call on your mobile. Such calls no longer count as missed.
           - **Dark mode:** choose Dark under Appearance at the bottom of the menu, or Automatic to follow your phone or computer.
           - **Simple view:** turn off **Advanced** at the bottom of the menu to see only the pages you use, and choose which ones. Problems still show on the main page. Your menu stays as it is until you change it.
-          - **Forgotten password:** a link on the sign-in page gives you a one-time code to choose a new admin password. It is e-mailed to you if your e-mail settings under **Alerts** are filled in, and can be read on the server. Anyone who can read that mailbox could use it, so turn on two-step verification, which stays on, or switch the e-mail off under **Passwords**.
+          - **Forgotten password:** a link on the sign-in page gives you a one-time code to choose a new admin password. It is emailed to you if your email settings under **Alerts** are filled in, and can be read on the server. Anyone who can read that mailbox could use it, so turn on two-step verification, which stays on, or switch the email off under **Passwords**.
           - **Household password:** let others in your home use the Dashboard without your admin password. They see the main page and only the pages you ticked under **Choose pages**; Ringmeow refuses the rest. Voicemail of an account with a PIN stays private. Set it under **Passwords**.
           - **Factory reset:** on Debian, the last card under **Backup and restore** deletes everything in Ringmeow and goes back to the welcome screen. It asks for your admin password and the word RESET.
           - **Log out** now signs you out on every device, not only the one you are using.
           - **Tidier settings:** every settings page now has the same boxes as Alerts.
-          - **Alerts:** **Save** stays in view while you scroll, and your admin password is asked for only when you change the e-mail settings or the backup password, not to tick a box or send a test. **Save and test** says when the e-mail or the ringing was left out. If you change your mail server or username, Ringmeow asks for the SMTP password again instead of dropping the saved one without a word.
-          - Voicemail and backup e-mails are off until you turn them on. Voicemail never makes a call wait for the disk, your settings or the internet: a message is saved after the caller has hung up.
+          - **Alerts:** **Save** stays in view while you scroll, and your admin password is asked for only when you change the email settings or the backup password, not to tick a box or send a test. **Save and test** says when the email or the ringing was left out. If you change your mail server or username, Ringmeow asks for the SMTP password again instead of dropping the saved one without a word.
+          - Voicemail and backup emails are off until you turn them on. Voicemail never makes a call wait for the disk, your settings or the internet: a message is saved after the caller has hung up.
 
-          ### Earlier in 1.0.35: e-mails about your calls, phones and updates, and a tidier Alerts page
+          ### Earlier in 1.0.35: emails about your calls, phones and updates, and a tidier Alerts page
 
-          - **Call e-mails:** under **Alerts**, tick an e-mail for each missed call (who called, on which line, when and why it was missed), optionally also for calls silenced by Do Not Disturb, and one when a blocked caller tries to call.
+          - **Call emails:** under **Alerts**, tick an email for each missed call (who called, on which line, when and why it was missed), optionally also for calls silenced by Do Not Disturb, and one when a blocked caller tries to call.
           - **Call lists:** a daily list of yesterday's calls and a weekly list of the 7 days before, each at a time you choose (and a day for the weekly one). Missed calls come first, with how long each answered call lasted. Tick **Send the lists even when there were no calls** if you want one every time. Each list sent is noted, so a restart does not send it again.
-          - **Phones and updates:** an e-mail when a phone or phone system (such as a FRITZ!Box or PBX) has not logged in to Ringmeow for 10 minutes, and when it is back; and one after Ringmeow installs an update, with what's new. The weekly list ends with a health check: each phone, each WhatsApp account and the free storage.
-          - **E-mail settings:** now in their own card at the top, used by every e-mail. Choose your provider (Gmail, iCloud Mail, Yahoo Mail, AOL Mail, BT Email, Brevo, SendGrid, Mailgun or SMTP2GO) and Ringmeow fills in its server details, says what to use as username and password, explains app passwords and links to the provider's own help page. **Other** keeps typing the details yourself. Outlook.com and Hotmail addresses cannot be used: Microsoft no longer lets apps send with a password.
+          - **Phones and updates:** an email when a phone or phone system (such as a FRITZ!Box or PBX) has not logged in to Ringmeow for 10 minutes, and when it is back; and one after Ringmeow installs an update, with what's new. The weekly list ends with a health check: each phone, each WhatsApp account and the free storage.
+          - **Email settings:** now in their own card at the top, used by every email. Choose your provider (Gmail, iCloud Mail, Yahoo Mail, AOL Mail, BT Email, Brevo, SendGrid, Mailgun or SMTP2GO) and Ringmeow fills in its server details, says what to use as username and password, explains app passwords and links to the provider's own help page. **Other** keeps typing the details yourself. Outlook.com and Hotmail addresses cannot be used: Microsoft no longer lets apps send with a password.
           - **Send a test:** every option has its own button. The call lists' tests use your real Call history.
-          - E-mails go straight from your Ringmeow to your own e-mail provider, never through anyone else. They are sent in the background, so they never hold up a call. Your saved alert settings are kept, and nothing is e-mailed until you tick it.
+          - Emails go straight from your Ringmeow to your own email provider, never through anyone else. They are sent in the background, so they never hold up a call. Your saved alert settings are kept, and nothing is emailed until you tick it.
 
           ### Earlier in 1.0.34: incomplete call details from a phone are refused
 
@@ -1441,7 +1441,7 @@ jobs:
 
           ### Disconnect alerts
 
-          The Dashboard now shows a red warning when a linked WhatsApp account has been disconnected for two minutes or more. Under **Alerts**, you can also choose to ring your SIP phones or receive an e-mail when an account stays disconnected. Both are off by default. E-mail alerts always use an encrypted connection; use an app password from your mail provider.
+          The Dashboard now shows a red warning when a linked WhatsApp account has been disconnected for two minutes or more. Under **Alerts**, you can also choose to ring your SIP phones or receive an email when an account stays disconnected. Both are off by default. Email alerts always use an encrypted connection; use an app password from your mail provider.
 
           ### Recent calls, test tone and backup reminder
 
@@ -1457,7 +1457,7 @@ jobs:
 
           ### A tidier Dashboard
 
-          The **SIP phones** card shows how many devices are registered and the SIP server address. Badges are shorter, accounts and SIP devices have a small **Rename** button, and **Fix**, **Remove** and **Unpair** now sit at the bottom of each account card. If a phone removes the WhatsApp link, the warning offers **Pair again**. Under **Alerts**, the ring length and e-mail settings appear only when their option is ticked.
+          The **SIP phones** card shows how many devices are registered and the SIP server address. Badges are shorter, accounts and SIP devices have a small **Rename** button, and **Fix**, **Remove** and **Unpair** now sit at the bottom of each account card. If a phone removes the WhatsApp link, the warning offers **Pair again**. Under **Alerts**, the ring length and email settings appear only when their option is ticked.
 
           ### Device names on the Dashboard
 
@@ -1469,7 +1469,7 @@ jobs:
 
           ### Security and reliability fixes
 
-          Machine shutdown and restart requests from the Dashboard are now checked more strictly and can never be acted on after a restart. Alert calls end at once if a phone answers with an unexpected media address. A WhatsApp link removed on the phone now stays visible as a warning until the number is paired again. Failed alert e-mails are retried, and **Save and test** reports e-mail and ringing separately. The live setup script is only replaced after it is verified against the release it came from.
+          Machine shutdown and restart requests from the Dashboard are now checked more strictly and can never be acted on after a restart. Alert calls end at once if a phone answers with an unexpected media address. A WhatsApp link removed on the phone now stays visible as a warning until the number is paired again. Failed alert emails are retried, and **Save and test** reports email and ringing separately. The live setup script is only replaced after it is verified against the release it came from.
 
           ### Experimental outgoing WhatsApp calls
 

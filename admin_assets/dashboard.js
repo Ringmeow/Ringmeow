@@ -853,7 +853,7 @@ function setupDND(form) {
 for (const form of document.querySelectorAll('form[action="/dnd"]')) setupDND(form);
 
 
-// Alerts: show the ring and e-mail settings only while their box is ticked.
+// Alerts: show the ring and email settings only while their box is ticked.
 // Without this script every field stays visible.
 for (const fields of document.querySelectorAll("[data-alert-reveal]")) {
   const box = fields.closest("form").querySelector('input[name="' + fields.dataset.alertReveal + '"]');
@@ -863,7 +863,7 @@ for (const fields of document.querySelectorAll("[data-alert-reveal]")) {
   update();
 }
 
-// Alerts: the e-mail provider list fills in the server details, shows the
+// Alerts: the email provider list fills in the server details, shows the
 // provider's tips, and shows the typed details only for Other. Without this
 // script the saved provider's tips and the server fields stay as sent.
 const provider = document.querySelector('select[name="alert-provider"]');
@@ -885,7 +885,7 @@ if (provider) {
   provider.addEventListener("change", () => update(true));
   update(false);
 
-  // The admin password is asked for only when the e-mail settings or the
+  // The admin password is asked for only when the email settings or the
   // backup password change. The server decides the same way.
   const admin = document.getElementById("alerts-password");
   const guarded = ["alert-to", "alert-from", "alert-username", "alert-password", "alert-host", "alert-port", "alert-security", "alert-provider", "backup-mail-password"].map(field).filter(Boolean);
